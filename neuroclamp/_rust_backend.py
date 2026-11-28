@@ -1,10 +1,14 @@
 """Current- and voltage-clamp simulation on the compiled Rust core.
 
 :func:`simulate_current_clamp_rust` and :func:`simulate_voltage_clamp_rust`
-are what the library's simulation entry points run with ``backend="rust"``.
-Each lowers the neuron to a model spec (:func:`neuroclamp._spec.lower`),
-integrates it in ``neuroclamp._core``, and returns the same structured array
-the Python backend does, with the same fields in the same order.
+are what the library's simulation entry points run with ``backend="rust"``,
+and their ``*_batch_rust`` counterparts are what
+:func:`~neuroclamp.simulate_current_clamp_batch` and
+:func:`~neuroclamp.simulate_voltage_clamp_batch` run, with the sweeps in
+parallel on the core's thread pool.  Each lowers the neuron to a model spec
+(:func:`neuroclamp._spec.lower`), integrates it in ``neuroclamp._core``, and
+returns the same structured arrays the Python backend does, with the same
+fields in the same order.
 
 The Rust integrators follow the Python integrators' order of floating-point
 operations, so the two agree to within rounding.  The remaining differences
@@ -16,6 +20,7 @@ order 1e-12 relative.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -62,7 +67,7 @@ def simulate_current_clamp_rust(
             ``initial_gating_state`` does not have exactly the neuron's gate
             names.
     """
-    model, gates0 = _prepare(neuron, initial_gating_state)
+    model, (gates0,) = _prepare(neuron, [initial_gating_state])
     columns = model.simulate_current_clamp(
         np.ascontiguousarray(current_external, dtype=np.float64),
         float(initial_V),
@@ -70,9 +75,56 @@ def simulate_current_clamp_rust(
         float(initial_ca_i),
         _DT_MS,
     )
-    channels = [ch.current_name for ch in neuron.channels]
-    order = ["voltage", *channels, "Itotal"]
-    return _to_structured(neuron, columns, order)
+    return _to_structured(neuron, columns)
+
+
+def simulate_current_clamp_batch_rust(
+    neuron: Neuron,
+    protocols: Sequence[np.ndarray],
+    initial_V: float,
+    initial_gating_state: dict[str, float],
+    initial_ca_i: float,
+    num_threads: int | None = None,
+) -> list[SimulationResult]:
+    """Run current-clamp sweeps in parallel on the Rust core.
+
+    Every sweep starts from the same state, as every fresh current-clamp run
+    does.  The sweeps run on a thread pool inside one call, so the neuron is
+    lowered and compiled once.
+
+    Args:
+        neuron: The neuron to simulate.  Every gate must be built from the
+            rate expressions in :mod:`neuroclamp.rates`.
+        protocols: Injected current per time step in µA/cm², one array per
+            sweep; already checked to be non-empty and finite.  Sweeps may
+            differ in length.
+        initial_V: Initial membrane voltage in mV.
+        initial_gating_state: Initial gate values keyed by gate name.
+        initial_ca_i: Initial intracellular Ca²⁺ in mM.
+        num_threads: Number of threads to run the sweeps on.  ``None``
+            (default) uses one per CPU core.
+
+    Returns:
+        One structured array per sweep, in protocol order, each identical to
+        :func:`simulate_current_clamp_rust` on that protocol.
+
+    Raises:
+        neuroclamp._spec.UnloweredRateError: If a gate's rate is not built
+            from the standard expression forms.
+        ValueError: If gate names repeat across channels, or if
+            ``initial_gating_state`` does not have exactly the neuron's gate
+            names.
+    """
+    model, (gates0,) = _prepare(neuron, [initial_gating_state])
+    blocks = model.simulate_current_clamp_batch(
+        [np.ascontiguousarray(p, dtype=np.float64) for p in protocols],
+        float(initial_V),
+        gates0,
+        float(initial_ca_i),
+        _DT_MS,
+        num_threads,
+    )
+    return [_to_structured(neuron, columns) for columns in blocks]
 
 
 def simulate_voltage_clamp_rust(
@@ -102,67 +154,111 @@ def simulate_voltage_clamp_rust(
             ``initial_gating_state`` does not have exactly the neuron's gate
             names.
     """
-    model, gates0 = _prepare(neuron, initial_gating_state)
+    model, (gates0,) = _prepare(neuron, [initial_gating_state])
     columns = model.simulate_voltage_clamp(
         np.ascontiguousarray(voltage_protocol, dtype=np.float64),
         gates0,
         float(initial_ca_i),
         _DT_MS,
     )
-    channels = [ch.current_name for ch in neuron.channels]
-    order = ["voltage", "Itotal", *channels]
-    return _to_structured(neuron, columns, order)
+    return _to_structured(neuron, columns)
+
+
+def simulate_voltage_clamp_batch_rust(
+    neuron: Neuron,
+    protocols: Sequence[np.ndarray],
+    initial_gating_states: Sequence[dict[str, float]],
+    initial_ca_i: float,
+    num_threads: int | None = None,
+) -> list[SimulationResult]:
+    """Run voltage-clamp sweeps in parallel on the Rust core.
+
+    Each sweep has its own initial gate values, because a fresh voltage-clamp
+    run starts at steady state at its protocol's first voltage.  The sweeps
+    run on a thread pool inside one call, so the neuron is lowered and
+    compiled once.
+
+    Args:
+        neuron: The neuron to simulate.  Every gate must be built from the
+            rate expressions in :mod:`neuroclamp.rates`.
+        protocols: Prescribed voltage per time step in mV, one array per
+            sweep; already checked to be non-empty and finite.  Sweeps may
+            differ in length.
+        initial_gating_states: Initial gate values keyed by gate name, one
+            dict per sweep.
+        initial_ca_i: Initial intracellular Ca²⁺ in mM, shared by every sweep.
+        num_threads: Number of threads to run the sweeps on.  ``None``
+            (default) uses one per CPU core.
+
+    Returns:
+        One structured array per sweep, in protocol order, each identical to
+        :func:`simulate_voltage_clamp_rust` on that protocol.
+
+    Raises:
+        neuroclamp._spec.UnloweredRateError: If a gate's rate is not built
+            from the standard expression forms.
+        ValueError: If gate names repeat across channels, or if a gating
+            state does not have exactly the neuron's gate names.
+    """
+    model, gates0 = _prepare(neuron, initial_gating_states)
+    blocks = model.simulate_voltage_clamp_batch(
+        [np.ascontiguousarray(p, dtype=np.float64) for p in protocols],
+        gates0,
+        [float(initial_ca_i)] * len(protocols),
+        _DT_MS,
+        num_threads,
+    )
+    return [_to_structured(neuron, columns) for columns in blocks]
 
 
 def _prepare(
-    neuron: Neuron, gating_state: dict[str, float]
-) -> tuple[_core.Model, list[float]]:
-    """Compile a neuron and order its initial gate values for the Rust core.
+    neuron: Neuron, gating_states: Sequence[dict[str, float]]
+) -> tuple[_core.Model, list[list[float]]]:
+    """Compile a neuron and order initial gate values for the Rust core.
 
     The neuron is lowered first: lowering rejects duplicate gate names, which
     would otherwise surface as a confusing gating-state key mismatch.
 
     Args:
         neuron: The neuron to compile.
-        gating_state: Initial gate values keyed by gate name.
+        gating_states: Initial gate values keyed by gate name, one dict per
+            simulation.
 
     Returns:
-        The compiled model and the gate values in
+        The compiled model and, for each dict, its gate values in
         ``neuron.all_gating_variables`` order.
 
     Raises:
-        ValueError: If gate names repeat across channels, or the keys of
-            ``gating_state`` are not exactly the neuron's gate names.
+        ValueError: If gate names repeat across channels, or the keys of a
+            gating state are not exactly the neuron's gate names.
     """
     from . import _core
 
     spec = lower(neuron)
     gates = neuron.all_gating_variables
     expected = sorted(g.name for g in gates)
-    if sorted(gating_state) != expected:
-        raise ValueError(
-            "gating_state keys do not match the neuron's gating variables: "
-            f"got {sorted(gating_state)}, expected {expected}"
-        )
-    gates0 = [float(gating_state[g.name]) for g in gates]
-    return _core.Model(json.dumps(spec)), gates0
+    ordered: list[list[float]] = []
+    for gating_state in gating_states:
+        if sorted(gating_state) != expected:
+            raise ValueError(
+                "gating_state keys do not match the neuron's gating variables: "
+                f"got {sorted(gating_state)}, expected {expected}"
+            )
+        ordered.append([float(gating_state[g.name]) for g in gates])
+    return _core.Model(json.dumps(spec)), ordered
 
 
-def _to_structured(
-    neuron: Neuron, columns: np.ndarray, leading: list[str]
-) -> SimulationResult:
+def _to_structured(neuron: Neuron, columns: np.ndarray) -> SimulationResult:
     """Wrap the Rust core's column block in the library's structured array.
 
-    The Rust core always returns the columns ``voltage``, one current per
-    channel, ``Itotal``, one value per gate, and ``ca_i`` with Ca²⁺ dynamics.
-    The result lists ``time`` first, then ``leading`` (the clamp mode's order
-    of voltage, total current and channel currents), then the gates and
-    ``ca_i``, matching the Python backend's fields.
+    The Rust core returns the columns ``voltage``, one current per channel,
+    ``Itotal``, one value per gate, and ``ca_i`` with Ca²⁺ dynamics, in both
+    clamp modes.  The result has the same fields in the same order, after a
+    ``time`` field, matching the Python backend.
 
     Args:
         neuron: The simulated neuron, which fixes the column names.
         columns: ``(n_steps, n_columns)`` output of the Rust core.
-        leading: Field order for the voltage, ``Itotal`` and channel columns.
 
     Returns:
         The structured result.
@@ -170,22 +266,18 @@ def _to_structured(
     Raises:
         RuntimeError: If the Rust core returned an unexpected number of columns.
     """
-    trailing = [g.name for g in neuron.all_gating_variables]
+    names = ["voltage", *(ch.current_name for ch in neuron.channels), "Itotal"]
+    names += [g.name for g in neuron.all_gating_variables]
     if neuron.calcium_dynamics is not None:
-        trailing.append("ca_i")
-    rust_order = ["voltage"]
-    rust_order += [ch.current_name for ch in neuron.channels]
-    rust_order += ["Itotal", *trailing]
-    if columns.shape[1] != len(rust_order):
+        names.append("ca_i")
+    if columns.shape[1] != len(names):
         raise RuntimeError(
-            f"Rust core returned {columns.shape[1]} columns, expected {len(rust_order)}"
+            f"Rust core returned {columns.shape[1]} columns, expected {len(names)}"
         )
-    index = {name: i for i, name in enumerate(rust_order)}
-    names = [*leading, *trailing]
     n_steps = columns.shape[0]
     dtype = np.dtype([("time", np.float64)] + [(name, np.float64) for name in names])
     result = np.empty(n_steps, dtype=dtype)
     result["time"] = np.linspace(0.0, (n_steps - 1) * _DT_MS, n_steps)
-    for name in names:
-        result[name] = columns[:, index[name]]
+    for i, name in enumerate(names):
+        result[name] = columns[:, i]
     return cast("SimulationResult", result)

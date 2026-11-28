@@ -119,17 +119,18 @@ def _compute_simulation(
         A :class:`_SimResult` containing sweeps, figure token, and all
         analysis data ready for :meth:`~SimulationState._do_apply_simulation`.
     """
-    sim_fn = (
-        neuroclamp.simulate_current_clamp
-        if mode == CURRENT_CLAMP
-        else neuroclamp.simulate_voltage_clamp
-    )
+    if mode == CURRENT_CLAMP:
+        sim_fn = neuroclamp.simulate_current_clamp
+        batch_fn = neuroclamp.simulate_current_clamp_batch
+    else:
+        sim_fn = neuroclamp.simulate_voltage_clamp
+        batch_fn = neuroclamp.simulate_voltage_clamp_batch
     is_multi = len(protocols) > 1
 
     if is_multi:
         new_sweeps: list[Sweep] = []
         for sweep_result, (protocol, label) in zip(
-            neuroclamp.simulate_batch(neuron, [p for p, _ in protocols], sim_fn),
+            batch_fn(neuron, [p for p, _ in protocols]),
             protocols,
         ):
             color_index = len(new_sweeps) % len(constants.SWEEP_COLORS)

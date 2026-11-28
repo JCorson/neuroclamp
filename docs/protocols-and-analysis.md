@@ -88,17 +88,31 @@ channel, and the gating variables. Related entry points:
 
 - `simulate_current_clamp_from_state` / `simulate_voltage_clamp_from_state` —
   resume a simulation from a saved gating state (used for continuous mode).
-- `simulate_batch` — run many protocols efficiently.
+- `simulate_current_clamp_batch` / `simulate_voltage_clamp_batch` — run a
+  protocol family (a 2-D array, or a list of arrays that may differ in
+  length), one sweep per protocol, in parallel.
+- `simulate_batch` — run any simulation function over many protocols on a
+  process pool.
 
 ### Compiled simulation
 
-Every runner above except `simulate_batch` takes `backend="rust"` to run the
-same integrator compiled in Rust, typically 30 to 90 times faster:
+Every runner above takes `backend="rust"` to run the same integrator compiled
+in Rust. A single run is typically 30 to 90 times faster than with the default
+backend, and a batch family typically 35 to 80 times faster than the process
+pool:
 
 ```python
 result = neuroclamp.simulate_current_clamp(neuron, stimulus, backend="rust")
 result = neuroclamp.simulate_voltage_clamp(neuron, command, backend="rust")
+results = list(neuroclamp.simulate_current_clamp_batch(neuron, sweeps, backend="rust"))
 ```
+
+With the batch functions, the Rust backend runs the whole family in one call,
+its sweeps in parallel on a thread pool instead of in separate processes.
+`max_workers` caps the number of threads, as it caps the number of processes
+for the pool. The results are yielded once every sweep has finished, rather
+than one by one as with the process pool. `simulate_batch` runs on the process
+pool only, since it takes an arbitrary `simulate_fn`.
 
 The result has the same fields and agrees with the default `backend="python"`
 to within rounding. The Rust backend needs every gate's rates to be built from

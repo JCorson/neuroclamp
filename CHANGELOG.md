@@ -29,6 +29,14 @@ listed under **Changed** or **Removed**.
   rounding.
   The default stays `backend="python"`. Every gate must be built from rate
   expressions, as all built-in channels are.
+- `simulate_current_clamp_batch()` and `simulate_voltage_clamp_batch()` run a
+  protocol family, one sweep per protocol, each as the matching single run
+  would. Protocols may be a 2-D array or a list of arrays of different
+  lengths. They take `backend="rust"` too: the whole family then runs in one
+  call on the compiled core, its sweeps in parallel on a thread pool,
+  typically 35 to 80 times faster than the process pool. `max_workers` caps
+  the worker processes or threads. `simulate_batch()` stays the process-pool
+  runner for any `simulate_fn`.
 - `Rate.uses_calcium` reports whether a rate depends on intracellular Ca²⁺.
   Expressions derive it automatically; a custom `Rate` subclass that does not
   declare it is treated as Ca²⁺-dependent.
@@ -40,6 +48,12 @@ listed under **Changed** or **Removed**.
   silicon) and Windows (x86_64). Each wheel serves Python 3.12 and later.
   Installing from the source distribution on any other platform needs a Rust
   toolchain.
+- **Breaking:** `simulate_voltage_clamp()` lists its result fields in the same
+  order as `simulate_current_clamp()`: `time`, `voltage`, the channel
+  currents, `Itotal`, the gating variables, then `ca_i`. `Itotal` used to come
+  right after `voltage`. Values and field names are unchanged; only code that
+  relies on field position, such as `result.dtype.names` or the columns of
+  `pd.DataFrame(result)`, sees a difference.
 - **Breaking:** every built-in channel's gating rates are now rate
   expressions. Public rate objects such as `neuroclamp.channels.alpha_m`,
   `pospischil_alpha_m` and `mainen_sejnowski_beta_h` are `neuroclamp.rates`
@@ -64,6 +78,10 @@ listed under **Changed** or **Removed**.
 
 ### Fixed
 
+- `simulate_batch()` accepts the 2-D array from `build_protocol_from_preset()`
+  directly, one sweep per row, instead of raising a `ValueError` about an
+  ambiguous truth value. A `max_workers` below 1 now raises when
+  `simulate_batch()` is called rather than when its results are first read.
 - A neuron with Ca²⁺ channels but no `calcium_dynamics` now holds
   intracellular Ca²⁺ at its `Ca_in` instead of at zero. Before, its Ca²⁺
   channels saw an E_Ca of about +286 mV instead of about +125 mV, so their

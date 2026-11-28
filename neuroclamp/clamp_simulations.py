@@ -8,7 +8,7 @@ Both clamp modes use a unified gating-state dictionary that covers all channels
 """
 
 import logging
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -29,9 +29,10 @@ if TYPE_CHECKING:
     class SimulationResult(np.ndarray[Any, Any]):
         """A NumPy structured array with named dtype fields.
 
-        Each element represents one time step. Fields include ``"time"``,
-        ``"voltage"``, ``"Itotal"``, per-channel currents (e.g. ``"INa"``,
-        ``"IK"``), gating variables, and optionally ``"ca_i"``.
+        Each element represents one time step. In both clamp modes the fields
+        are, in order, ``"time"``, ``"voltage"``, per-channel currents (e.g.
+        ``"INa"``, ``"IK"``), ``"Itotal"``, gating variables, and optionally
+        ``"ca_i"``.
         """
 
         dtype: _StructuredDtype  # type: ignore[assignment]
@@ -565,13 +566,10 @@ def _simulate_voltage_clamp_core(
         I_total[i] = sum(ch_currents_i)
 
     # Assemble output structured array
-    fields: list[tuple[str, type]] = [
-        ("time", np.float64),
-        ("voltage", np.float64),
-        ("Itotal", np.float64),
-    ]
+    fields: list[tuple[str, type]] = [("time", np.float64), ("voltage", np.float64)]
     for ch in neuron.channels:
         fields.append((ch.current_name, np.float64))
+    fields.append(("Itotal", np.float64))
     for gv in neuron.all_gating_variables:
         fields.append((gv.name, np.float64))
     if ca_arr is not None:
@@ -755,7 +753,7 @@ def simulate_voltage_clamp(
     Returns:
         Structured array with one element per time step. Field ``"time"`` holds
         the time axis in milliseconds. Remaining fields: ``"voltage"``,
-        ``"Itotal"``, per-channel current fields, gating variable fields, and
+        per-channel current fields, ``"Itotal"``, gating variable fields, and
         optionally ``"ca_i"``.
 
     Raises:
@@ -1057,41 +1055,264 @@ def simulate_current_clamp_from_state(
 
 def simulate_batch(
     neuron: "Neuron",
-    protocols: Sequence[np.ndarray],
+    protocols: Iterable[np.ndarray],
     simulate_fn: Callable[
         ["Neuron", np.ndarray], SimulationResult
     ] = simulate_voltage_clamp,
     max_workers: int | None = None,
 ) -> Iterator[SimulationResult]:
-    """Run multiple simulation protocols in parallel and yield results in order.
+    """Run any simulation function over many protocols on a process pool.
 
-    Each protocol is submitted to a process pool and executed independently
-    (fresh initial conditions per protocol).  Results are yielded in submission
-    order so callers can process them progressively as simulations complete.
+    Each protocol runs independently, with fresh initial conditions, exactly
+    as ``simulate_fn(neuron, protocol)`` would, in its own worker process.
+    Results are yielded in protocol order as they complete, so callers can
+    process them progressively.  For the two clamp runners,
+    :func:`simulate_current_clamp_batch` and
+    :func:`simulate_voltage_clamp_batch` do the same and can also run on the
+    compiled Rust core.
 
-    An empty *protocols* sequence yields nothing.  A single-element sequence
-    is equivalent to calling *simulate_fn* directly, but still routed through
-    the pool.
+    ``max_workers`` is checked when ``simulate_batch`` is called; the
+    simulations start when the returned iterator is first advanced.  An empty
+    *protocols* yields nothing.
 
     Args:
         neuron: The conductance-based neuron model to simulate.
-        protocols: Sequence of protocol arrays, each passed individually to
-            *simulate_fn*.
+        protocols: Protocol arrays, each passed individually to
+            *simulate_fn*: a sequence of 1-D arrays, which may differ in
+            length, or a 2-D array with one protocol per row.
         simulate_fn: The simulation function to apply to each protocol.
-            Defaults to :func:`simulate_voltage_clamp`; pass
-            :func:`simulate_current_clamp` for current-clamp batch runs.
+            Defaults to :func:`simulate_voltage_clamp`.  It must be picklable,
+            since it runs in worker processes.
         max_workers: Maximum number of worker processes.  ``None`` (default)
             uses the CPU count.
 
+    Returns:
+        An iterator over structured arrays in the same order as *protocols*,
+        one per protocol.
+
+    Raises:
+        ValueError: If ``max_workers`` is less than 1.
+    """
+    _check_max_workers(max_workers)
+    return _simulate_batch_pool(neuron, list(protocols), simulate_fn, max_workers)
+
+
+def simulate_current_clamp_batch(
+    neuron: "Neuron",
+    protocols: Iterable[np.ndarray],
+    max_workers: int | None = None,
+    *,
+    backend: Backend = "python",
+) -> Iterator[SimulationResult]:
+    """Run a current-clamp protocol family, one sweep per protocol.
+
+    Each sweep starts at rest, exactly as
+    ``simulate_current_clamp(neuron, protocol, backend=backend)`` would, and
+    the results are yielded in protocol order.
+
+    With ``backend="python"`` (default), the sweeps run on a process pool
+    (see :func:`simulate_batch`) and results are yielded as they complete.
+    With ``backend="rust"``, the whole family runs in one call to the
+    compiled core, its sweeps in parallel on a thread pool; it is typically
+    tens of times faster, and the results are yielded once all sweeps have
+    finished.
+
+    ``backend`` and ``max_workers`` are checked when the function is called;
+    the simulations start when the returned iterator is first advanced.  An
+    empty *protocols* yields nothing.
+
+    Args:
+        neuron: The conductance-based neuron model to simulate.
+        protocols: Injected current per time step in µA/cm²: a sequence of
+            1-D arrays, which may differ in length, or a 2-D array with one
+            sweep per row.
+        max_workers: Maximum number of worker processes (Python backend) or
+            threads (Rust backend).  ``None`` (default) uses the CPU count.
+        backend: ``"python"`` (default) or ``"rust"``.  The Rust backend
+            needs every gate to be built from the rate expressions in
+            :mod:`neuroclamp.rates`.
+
+    Returns:
+        An iterator over structured arrays in the same order as *protocols*,
+        one per sweep, each as :func:`simulate_current_clamp` returns.
+
+    Raises:
+        ValueError: At the call, if ``backend`` is not a known backend or
+            ``max_workers`` is less than 1.  While iterating, if a protocol
+            is empty or not finite.
+        TypeError: While iterating, with ``backend="rust"``, if a gate's rate
+            cannot be compiled.
+    """
+    _check_backend(backend)
+    _check_max_workers(max_workers)
+    sweeps = list(protocols)
+    if backend == "rust":
+        return _current_clamp_batch_rust(neuron, sweeps, max_workers)
+    return _simulate_batch_pool(neuron, sweeps, simulate_current_clamp, max_workers)
+
+
+def simulate_voltage_clamp_batch(
+    neuron: "Neuron",
+    protocols: Iterable[np.ndarray],
+    max_workers: int | None = None,
+    *,
+    backend: Backend = "python",
+) -> Iterator[SimulationResult]:
+    """Run a voltage-clamp protocol family, one sweep per protocol.
+
+    Each sweep starts at steady state at its own first voltage, exactly as
+    ``simulate_voltage_clamp(neuron, protocol, backend=backend)`` would, and
+    the results are yielded in protocol order.
+
+    With ``backend="python"`` (default), the sweeps run on a process pool
+    (see :func:`simulate_batch`) and results are yielded as they complete.
+    With ``backend="rust"``, the whole family runs in one call to the
+    compiled core, its sweeps in parallel on a thread pool; it is typically
+    tens of times faster, and the results are yielded once all sweeps have
+    finished.
+
+    ``backend`` and ``max_workers`` are checked when the function is called;
+    the simulations start when the returned iterator is first advanced.  An
+    empty *protocols* yields nothing.
+
+    Args:
+        neuron: The conductance-based neuron model to simulate.
+        protocols: Command voltage per time step in mV: a sequence of 1-D
+            arrays, which may differ in length, or a 2-D array with one sweep
+            per row.
+        max_workers: Maximum number of worker processes (Python backend) or
+            threads (Rust backend).  ``None`` (default) uses the CPU count.
+        backend: ``"python"`` (default) or ``"rust"``.  The Rust backend
+            needs every gate to be built from the rate expressions in
+            :mod:`neuroclamp.rates`.
+
+    Returns:
+        An iterator over structured arrays in the same order as *protocols*,
+        one per sweep, each as :func:`simulate_voltage_clamp` returns.
+
+    Raises:
+        ValueError: At the call, if ``backend`` is not a known backend or
+            ``max_workers`` is less than 1.  While iterating, if a protocol
+            is empty or not finite.
+        TypeError: While iterating, with ``backend="rust"``, if a gate's rate
+            cannot be compiled.
+    """
+    _check_backend(backend)
+    _check_max_workers(max_workers)
+    sweeps = list(protocols)
+    if backend == "rust":
+        return _voltage_clamp_batch_rust(neuron, sweeps, max_workers)
+    return _simulate_batch_pool(neuron, sweeps, simulate_voltage_clamp, max_workers)
+
+
+def _check_max_workers(max_workers: int | None) -> None:
+    """Reject a worker count below 1.
+
+    Args:
+        max_workers: Requested number of worker processes or threads, or
+            ``None`` for the CPU count.
+
+    Raises:
+        ValueError: If ``max_workers`` is less than 1.
+    """
+    if max_workers is not None and max_workers < 1:
+        raise ValueError(f"max_workers must be at least 1, got {max_workers}.")
+
+
+def _simulate_batch_pool(
+    neuron: "Neuron",
+    protocols: Sequence[np.ndarray],
+    simulate_fn: Callable[["Neuron", np.ndarray], SimulationResult],
+    max_workers: int | None,
+) -> Iterator[SimulationResult]:
+    """Run a protocol family on a process pool, yielding results in order.
+
+    Args:
+        neuron: The conductance-based neuron model to simulate.
+        protocols: One protocol array per sweep.
+        simulate_fn: The simulation function to apply to each protocol.
+        max_workers: Maximum number of worker processes; ``None`` uses the
+            CPU count.
+
     Yields:
-        Structured arrays in the same order as *protocols*, one per protocol.
+        One structured array per protocol, in order.
     """
     if not protocols:
         return
-
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
         futures = [
             executor.submit(simulate_fn, neuron, protocol) for protocol in protocols
         ]
         for future in futures:
             yield future.result()
+
+
+def _current_clamp_batch_rust(
+    neuron: "Neuron",
+    protocols: Sequence[np.ndarray],
+    max_workers: int | None,
+) -> Iterator[SimulationResult]:
+    """Run a current-clamp family on the Rust core, every sweep from rest.
+
+    Args:
+        neuron: The conductance-based neuron model to simulate.
+        protocols: Injected current per time step, one array per sweep.
+        max_workers: Number of threads to run the sweeps on; ``None`` uses
+            one per CPU core.
+
+    Yields:
+        One structured array per sweep, in order, once all have finished.
+
+    Raises:
+        ValueError: If a protocol is empty or not finite.
+    """
+    if not protocols:
+        return
+    # Imported here: the Rust path imports _spec, which imports this module.
+    from ._rust_backend import simulate_current_clamp_batch_rust
+
+    for protocol in protocols:
+        _check_current_external(protocol)
+    ca_i = _default_initial_ca_i(neuron, use_ca_init=True)
+    gating_state = _initialize_gating_variables(neuron, neuron.v_rest, ca_i)
+    yield from simulate_current_clamp_batch_rust(
+        neuron, protocols, neuron.v_rest, gating_state, ca_i, max_workers
+    )
+
+
+def _voltage_clamp_batch_rust(
+    neuron: "Neuron",
+    protocols: Sequence[np.ndarray],
+    max_workers: int | None,
+) -> Iterator[SimulationResult]:
+    """Run a voltage-clamp family on the Rust core.
+
+    Each sweep starts at steady state at its own first voltage.
+
+    Args:
+        neuron: The conductance-based neuron model to simulate.
+        protocols: Command voltage per time step, one array per sweep.
+        max_workers: Number of threads to run the sweeps on; ``None`` uses
+            one per CPU core.
+
+    Yields:
+        One structured array per sweep, in order, once all have finished.
+
+    Raises:
+        ValueError: If a protocol is empty or not finite.
+    """
+    if not protocols:
+        return
+    # Imported here: the Rust path imports _spec, which imports this module.
+    from ._rust_backend import simulate_voltage_clamp_batch_rust
+
+    for protocol in protocols:
+        _check_voltage_protocol(protocol)
+    ca_i = _default_initial_ca_i(neuron, use_ca_init=False)
+    gating_states = [
+        _initialize_gating_variables(neuron, protocol[0], ca_i)
+        for protocol in protocols
+    ]
+    yield from simulate_voltage_clamp_batch_rust(
+        neuron, protocols, gating_states, ca_i, max_workers
+    )
