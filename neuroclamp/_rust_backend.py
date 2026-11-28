@@ -69,7 +69,7 @@ def simulate_current_clamp_rust(
     """
     model, (gates0,) = _prepare(neuron, [initial_gating_state])
     columns = model.simulate_current_clamp(
-        _as_float_array(current_external),
+        np.ascontiguousarray(current_external, dtype=np.float64),
         float(initial_V),
         gates0,
         float(initial_ca_i),
@@ -117,7 +117,7 @@ def simulate_current_clamp_batch_rust(
     """
     model, (gates0,) = _prepare(neuron, [initial_gating_state])
     blocks = model.simulate_current_clamp_batch(
-        [_as_float_array(p) for p in protocols],
+        [np.ascontiguousarray(p, dtype=np.float64) for p in protocols],
         float(initial_V),
         gates0,
         float(initial_ca_i),
@@ -157,7 +157,7 @@ def simulate_voltage_clamp_rust(
     """
     model, (gates0,) = _prepare(neuron, [initial_gating_state])
     columns = model.simulate_voltage_clamp(
-        _as_float_array(voltage_protocol),
+        np.ascontiguousarray(voltage_protocol, dtype=np.float64),
         gates0,
         float(initial_ca_i),
         _DT_MS,
@@ -203,7 +203,7 @@ def simulate_voltage_clamp_batch_rust(
     """
     model, gates0 = _prepare(neuron, initial_gating_states)
     blocks = model.simulate_voltage_clamp_batch(
-        [_as_float_array(p) for p in protocols],
+        [np.ascontiguousarray(p, dtype=np.float64) for p in protocols],
         gates0,
         [float(initial_ca_i)] * len(protocols),
         _DT_MS,
@@ -248,18 +248,6 @@ def _prepare(
             )
         ordered.append([float(gating_state[g.name]) for g in gates])
     return _core.Model(json.dumps(spec)), ordered
-
-
-def _as_float_array(values: np.ndarray) -> np.ndarray:
-    """Return a protocol as the contiguous ``float64`` array the core reads.
-
-    Args:
-        values: A stimulus or voltage protocol.
-
-    Returns:
-        The same values as a C-contiguous ``float64`` array.
-    """
-    return np.ascontiguousarray(values, dtype=np.float64)
 
 
 def _current_clamp_order(neuron: Neuron) -> list[str]:
