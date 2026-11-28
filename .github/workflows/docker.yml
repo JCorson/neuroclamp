@@ -14,6 +14,8 @@ on:
       - rxconfig.py
       - neuroclamp/**
       - neuroclamp_ui/**
+      - rust/**
+      - README.md
       - tools/smoke_test.py
       - .github/workflows/docker.yml
   pull_request:
@@ -59,6 +61,21 @@ jobs:
           done
           echo "App did not respond within 5 minutes"
           exit 1
+
+      - name: Check the app runs on the compiled core
+        # backend="auto" falls back to Python silently, so check directly that
+        # the image has the extension and the app's backend resolves to Rust.
+        run: |
+          docker exec neuroclamp python -c "
+          import neuroclamp
+          from neuroclamp import _core
+          from neuroclamp.clamp_simulations import _resolve_backend
+          from neuroclamp_ui.constants import SIMULATION_BACKEND
+          neuron = neuroclamp.NEURON_PRESETS['Squid Giant Axon (Classic HH)']()
+          engine = _resolve_backend(neuron, SIMULATION_BACKEND)
+          assert engine == 'rust', engine
+          print('compiled core:', _core.__file__)
+          "
 
       - name: Smoke-test HTTP routes
         run: |

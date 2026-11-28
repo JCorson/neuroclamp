@@ -4,6 +4,38 @@
 # Reflex prod mode serves the compiled frontend and the backend on one port
 # (3000). The tag pins the uv release; its Python minor version must match
 # .python-version, because UV_PYTHON_DOWNLOADS=never forbids a fallback.
+# --- Stage 1: compile the Rust simulation core (neuroclamp._core). ---------
+# The app imports neuroclamp from /app rather than installing it, so the
+# extension module built here is copied into /app/neuroclamp below. Without
+# it the app would fall back to the slower Python integrator.
+FROM ghcr.io/astral-sh/uv:0.13.9-python3.13-trixie-slim AS core
+
+# A C toolchain for linking, and unzip to pull the module out of the wheel.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev unzip \
+    && rm -rf /var/lib/apt/lists/*
+
+# Pinned so image builds are reproducible.
+ARG RUST_VERSION=1.97.0
+ENV RUSTUP_HOME=/opt/rustup \
+    CARGO_HOME=/opt/cargo \
+    PATH="/opt/cargo/bin:${PATH}"
+RUN curl -sSf https://sh.rustup.rs \
+    | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" --no-modify-path
+
+WORKDIR /src
+# What maturin reads to build the wheel: the metadata (pyproject.toml and the
+# readme and license it names), the crate, and the Python package it wraps.
+COPY pyproject.toml README.md LICENSE ./
+COPY rust/ rust/
+COPY neuroclamp/ neuroclamp/
+COPY neuroclamp_ui/ neuroclamp_ui/
+RUN --mount=type=cache,target=/opt/cargo/registry \
+    --mount=type=cache,target=/src/rust/target \
+    uvx --from "maturin>=1.16,<2" maturin build --release --out /wheels \
+    && unzip -j /wheels/*.whl "neuroclamp/_core*" -d /core
+
+# --- Stage 2: the app image. ---------------------------------------------
 FROM ghcr.io/astral-sh/uv:0.13.9-python3.13-trixie-slim
 
 # Reflex's bun installer needs curl and unzip.
@@ -43,6 +75,7 @@ RUN --mount=type=cache,target=/home/app/.cache/uv,uid=1000,gid=1000 \
 # rxconfig.py from the working directory. The app copies its static files into
 # /app/assets when it starts.
 COPY --chown=app:app . .
+COPY --from=core --chown=app:app /core/ /app/neuroclamp/
 
 # Install bun and the frontend packages and compile the frontend once, so the
 # container needs no network at startup and compile errors fail the build.

@@ -10,7 +10,15 @@
 !LICENSE
 !neuroclamp/
 !neuroclamp_ui/
+# Built into neuroclamp._core in the image's first stage; README.md is part of
+# the package metadata maturin reads.
+!rust/
+!README.md
 
 # Generated or cached content inside the allowed paths.
 **/__pycache__
 **/*.py[cod]
+rust/target
+# A locally built extension (from uv sync) is for the host, not the image.
+neuroclamp/_core.*.so
+neuroclamp/_core.*.pyd
