@@ -29,11 +29,14 @@ listed under **Changed** or **Removed**.
   rounding.
   The default stays `backend="python"`. Every gate must be built from rate
   expressions, as all built-in channels are.
-- `simulate_batch()` takes `backend="rust"` too: the whole protocol family runs
-  in one call on the compiled core, its sweeps in parallel on a thread pool,
-  typically 35 to 80 times faster than the process pool. It covers
-  `simulate_current_clamp` and `simulate_voltage_clamp`, and sweeps may differ
-  in length. `max_workers` caps its threads.
+- `simulate_current_clamp_batch()` and `simulate_voltage_clamp_batch()` run a
+  protocol family, one sweep per protocol, each as the matching single run
+  would. Protocols may be a 2-D array or a list of arrays of different
+  lengths. They take `backend="rust"` too: the whole family then runs in one
+  call on the compiled core, its sweeps in parallel on a thread pool,
+  typically 35 to 80 times faster than the process pool. `max_workers` caps
+  the worker processes or threads. `simulate_batch()` stays the process-pool
+  runner for any `simulate_fn`.
 - `Rate.uses_calcium` reports whether a rate depends on intracellular Ca²⁺.
   Expressions derive it automatically; a custom `Rate` subclass that does not
   declare it is treated as Ca²⁺-dependent.
@@ -71,9 +74,8 @@ listed under **Changed** or **Removed**.
 
 - `simulate_batch()` accepts the 2-D array from `build_protocol_from_preset()`
   directly, one sweep per row, instead of raising a `ValueError` about an
-  ambiguous truth value. Invalid arguments (`backend`, `max_workers`, or a
-  `simulate_fn` the Rust backend cannot run) now raise when `simulate_batch()`
-  is called rather than when its results are first read.
+  ambiguous truth value. A `max_workers` below 1 now raises when
+  `simulate_batch()` is called rather than when its results are first read.
 - A neuron with Ca²⁺ channels but no `calcium_dynamics` now holds
   intracellular Ca²⁺ at its `Ca_in` instead of at zero. Before, its Ca²⁺
   channels saw an E_Ca of about +286 mV instead of about +125 mV, so their

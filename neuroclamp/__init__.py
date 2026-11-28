@@ -71,8 +71,10 @@ from .clamp_simulations import (
     SimulationResult,
     simulate_batch,
     simulate_current_clamp,
+    simulate_current_clamp_batch,
     simulate_current_clamp_from_state,
     simulate_voltage_clamp,
+    simulate_voltage_clamp_batch,
     simulate_voltage_clamp_from_state,
 )
 from .constants import (
@@ -195,6 +197,8 @@ __all__ = [
     "simulate_current_clamp",
     "simulate_voltage_clamp_from_state",
     "simulate_current_clamp_from_state",
+    "simulate_voltage_clamp_batch",
+    "simulate_current_clamp_batch",
     "simulate_batch",
     "nernst_potential",
     "goldman_potential",

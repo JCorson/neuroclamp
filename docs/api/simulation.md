@@ -13,6 +13,10 @@ plus the electrochemistry and equilibrium helpers.
 
 ::: neuroclamp.simulate_voltage_clamp_from_state
 
+::: neuroclamp.simulate_current_clamp_batch
+
+::: neuroclamp.simulate_voltage_clamp_batch
+
 ::: neuroclamp.simulate_batch
 
 ## Result

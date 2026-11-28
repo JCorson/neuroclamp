@@ -3,8 +3,9 @@
 :func:`simulate_current_clamp_rust` and :func:`simulate_voltage_clamp_rust`
 are what the library's simulation entry points run with ``backend="rust"``,
 and their ``*_batch_rust`` counterparts are what
-:func:`~neuroclamp.simulate_batch` runs, with the sweeps in parallel on the
-core's thread pool.  Each lowers the neuron to a model spec
+:func:`~neuroclamp.simulate_current_clamp_batch` and
+:func:`~neuroclamp.simulate_voltage_clamp_batch` run, with the sweeps in
+parallel on the core's thread pool.  Each lowers the neuron to a model spec
 (:func:`neuroclamp._spec.lower`), integrates it in ``neuroclamp._core``, and
 returns the same structured arrays the Python backend does, with the same
 fields in the same order.
@@ -79,7 +80,7 @@ def simulate_current_clamp_rust(
 
 def simulate_current_clamp_batch_rust(
     neuron: Neuron,
-    protocols: Sequence[np.ndarray] | np.ndarray,
+    protocols: Sequence[np.ndarray],
     initial_V: float,
     initial_gating_state: dict[str, float],
     initial_ca_i: float,
@@ -166,7 +167,7 @@ def simulate_voltage_clamp_rust(
 
 def simulate_voltage_clamp_batch_rust(
     neuron: Neuron,
-    protocols: Sequence[np.ndarray] | np.ndarray,
+    protocols: Sequence[np.ndarray],
     initial_gating_states: Sequence[dict[str, float]],
     initial_ca_i: float,
     num_threads: int | None = None,
