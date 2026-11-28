@@ -120,6 +120,9 @@ the rate expressions in `neuroclamp.rates`, as all built-in channels are; a
 gate that wraps a plain Python function in `VoltageOnlyFn` or
 `CalciumDependentFn` raises a `TypeError` naming the channel and gate.
 
+`backend="auto"` picks for you: the Rust backend when the neuron can be
+compiled, and the Python backend otherwise. This is what the app uses.
+
 ## Analysis
 
 The `neuroclamp.analysis` subpackage turns a recorded trace into physiological
