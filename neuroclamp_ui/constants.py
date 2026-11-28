@@ -1,5 +1,7 @@
 """UI constants: parameter ranges and color palettes."""
 
+from neuroclamp.clamp_simulations import Backend
+
 # Re-export domain constants from core so existing UI imports continue to work.
 from neuroclamp.constants import (  # noqa: F401
     CURRENT_CLAMP,
@@ -8,6 +10,11 @@ from neuroclamp.constants import (  # noqa: F401
     VOLTAGE_PROTOCOLS,
 )
 from neuroclamp_ui.channels import CHANNELS
+
+# Simulation backend for every run the app makes: the compiled Rust core when
+# the neuron can be compiled (every built-in channel can), else the Python
+# integrator.
+SIMULATION_BACKEND: Backend = "auto"
 
 # Slider ranges for neuron parameters
 PARAM_RANGES: dict[str, tuple[float, float, float]] = {

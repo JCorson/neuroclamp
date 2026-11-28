@@ -130,7 +130,11 @@ def _compute_simulation(
     if is_multi:
         new_sweeps: list[Sweep] = []
         for sweep_result, (protocol, label) in zip(
-            batch_fn(neuron, [p for p, _ in protocols]),
+            batch_fn(
+                neuron,
+                [p for p, _ in protocols],
+                backend=constants.SIMULATION_BACKEND,
+            ),
             protocols,
         ):
             color_index = len(new_sweeps) % len(constants.SWEEP_COLORS)
@@ -248,7 +252,7 @@ def _compute_simulation(
 
     # Single sweep
     stimulus, _ = protocols[0]
-    result = sim_fn(neuron, stimulus)
+    result = sim_fn(neuron, stimulus, backend=constants.SIMULATION_BACKEND)
     sweep = Sweep.from_result(result, stimulus, "", "", mode)
 
     fig = build_figure(

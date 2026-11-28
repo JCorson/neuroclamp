@@ -14,6 +14,7 @@ Plotly JS asset loaders live in private sibling modules:
 """
 
 import asyncio
+import functools
 import json
 import logging
 import time
@@ -751,7 +752,10 @@ class SimulationState(rx.State):
                         if use_prior_state:
                             result = await loop.run_in_executor(
                                 None,
-                                neuroclamp.simulate_current_clamp_from_state,
+                                functools.partial(
+                                    neuroclamp.simulate_current_clamp_from_state,
+                                    backend=constants.SIMULATION_BACKEND,
+                                ),
                                 neuron,
                                 stimulus,
                                 prior_V,
@@ -761,7 +765,10 @@ class SimulationState(rx.State):
                         else:
                             result = await loop.run_in_executor(
                                 None,
-                                neuroclamp.simulate_current_clamp,
+                                functools.partial(
+                                    neuroclamp.simulate_current_clamp,
+                                    backend=constants.SIMULATION_BACKEND,
+                                ),
                                 neuron,
                                 stimulus,
                             )
@@ -769,7 +776,10 @@ class SimulationState(rx.State):
                         if use_prior_state:
                             result = await loop.run_in_executor(
                                 None,
-                                neuroclamp.simulate_voltage_clamp_from_state,
+                                functools.partial(
+                                    neuroclamp.simulate_voltage_clamp_from_state,
+                                    backend=constants.SIMULATION_BACKEND,
+                                ),
                                 neuron,
                                 stimulus,
                                 prior_gating,
@@ -778,7 +788,10 @@ class SimulationState(rx.State):
                         else:
                             result = await loop.run_in_executor(
                                 None,
-                                neuroclamp.simulate_voltage_clamp,
+                                functools.partial(
+                                    neuroclamp.simulate_voltage_clamp,
+                                    backend=constants.SIMULATION_BACKEND,
+                                ),
                                 neuron,
                                 stimulus,
                             )
