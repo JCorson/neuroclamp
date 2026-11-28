@@ -85,9 +85,13 @@ artifacts.
 
 The root `Dockerfile` builds a production image from an allowlist
 `.dockerignore`: any new top-level file or directory the app reads at runtime
-must be added to that allowlist, or the image will not include it. The
-`Docker` CI workflow builds the image and runs `tools/smoke_test.py` (a
-Playwright check that a simulation runs and Export CSV works) against it.
+must be added to that allowlist, or the image will not include it. A first
+build stage compiles `rust/` with maturin and copies `neuroclamp/_core` into
+the app directory, since the image runs the app from source rather than
+installing the package. The `Docker` CI workflow builds the image, checks that
+the app's backend resolves to the compiled core, and runs
+`tools/smoke_test.py` (a Playwright check that a simulation runs and Export
+CSV works) against it.
 
 ## Package manager
 

@@ -8,8 +8,9 @@ side-channel trace store.
 """
 
 import dataclasses
+import time
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 
@@ -71,6 +72,24 @@ class _SimResult:
     hyperpolarization_data: dict[str, Any] = dataclasses.field(default_factory=dict)
     phase_plane_data: dict[str, Any] = dataclasses.field(default_factory=dict)
     impedance_data: dict[str, Any] = dataclasses.field(default_factory=dict)
+    # Where the run's time went, for the "Simulation complete" log line.
+    backend: str = ""
+    simulation_ms: float = 0.0
+    figure_ms: float = 0.0
+    total_ms: float = 0.0
+
+
+@dataclasses.dataclass
+class _PhaseTimes:
+    """Milliseconds spent in each phase of :func:`_compute_simulation`.
+
+    Attributes:
+        simulation_ms: Running the simulation itself.
+        figure_ms: Building and storing the Plotly figure.
+    """
+
+    simulation_ms: float = 0.0
+    figure_ms: float = 0.0
 
 
 def _compute_simulation(
@@ -95,6 +114,10 @@ def _compute_simulation(
     protocol parameters so the caller can propagate the error to
     :attr:`~SimulationState.error_message`.
 
+    The result also records which backend ran and how long the simulation,
+    the figure and the whole call took, so the caller can report where the
+    time went.
+
     Args:
         neuron: Built neuron model.
         protocols: List of ``(stimulus_array, label)`` tuples from
@@ -116,8 +139,85 @@ def _compute_simulation(
             protocol.
 
     Returns:
+        A :class:`_SimResult` containing sweeps, figure token, all analysis
+        data, and phase timings, ready for
+        :meth:`~SimulationState._do_apply_simulation`.
+    """
+    start = time.perf_counter()
+    backend = neuroclamp.resolve_backend(neuron, constants.SIMULATION_BACKEND)
+    times = _PhaseTimes()
+    result = _simulate_and_analyze(
+        neuron,
+        protocols,
+        mode,
+        stored_traces,
+        show_hover,
+        min_stimulus,
+        max_stimulus,
+        stimulus_step,
+        pre_stimulus_duration,
+        stimulus_duration,
+        protocol_type,
+        start_frequency,
+        end_frequency,
+        backend=backend,
+        times=times,
+    )
+    return dataclasses.replace(
+        result,
+        backend=backend,
+        simulation_ms=times.simulation_ms,
+        figure_ms=times.figure_ms,
+        total_ms=(time.perf_counter() - start) * 1000.0,
+    )
+
+
+def _simulate_and_analyze(
+    neuron: "neuroclamp.Neuron",
+    protocols: "list[tuple[np.ndarray, str]]",
+    mode: str,
+    stored_traces: "list[Sweep]",
+    show_hover: bool,
+    min_stimulus: float,
+    max_stimulus: float,
+    stimulus_step: float,
+    pre_stimulus_duration: float,
+    stimulus_duration: float,
+    protocol_type: str = "",
+    start_frequency: float = 0.0,
+    end_frequency: float = 0.0,
+    *,
+    backend: Literal["python", "rust"],
+    times: _PhaseTimes,
+) -> _SimResult:
+    """Do the work of :func:`_compute_simulation`: simulate, plot, and analyze.
+
+    Args:
+        neuron: Built neuron model.
+        protocols: List of ``(stimulus_array, label)`` tuples from
+            :meth:`~neuroclamp_ui.state.protocol.ProtocolState._build_protocols`.
+        mode: ``"Current Clamp"`` or ``"Voltage Clamp"``.
+        stored_traces: Snapshot of current stored traces for figure building.
+        show_hover: Whether hover tooltips are enabled.
+        min_stimulus: Minimum stimulus value for analysis range.
+        max_stimulus: Maximum stimulus value for analysis range.
+        stimulus_step: Stimulus step size for analysis range.
+        pre_stimulus_duration: Pre-stimulus duration (ms) for analysis windows.
+        stimulus_duration: Stimulus duration (ms) for analysis windows.
+        protocol_type: Protocol-type name (e.g. ``"Step"``,
+            :data:`~neuroclamp.constants.CHIRP_PROTOCOL`).  Used to decide which
+            protocol-specific analyses to run.
+        start_frequency: Chirp sweep start frequency (Hz); only used for the
+            chirp protocol.
+        end_frequency: Chirp sweep end frequency (Hz); only used for the chirp
+            protocol.
+        backend: The resolved simulation backend.
+        times: Filled in with the time spent simulating and building the
+            figure.
+
+    Returns:
         A :class:`_SimResult` containing sweeps, figure token, and all
-        analysis data ready for :meth:`~SimulationState._do_apply_simulation`.
+        analysis data, without timings.
     """
     if mode == CURRENT_CLAMP:
         sim_fn = neuroclamp.simulate_current_clamp
@@ -128,11 +228,11 @@ def _compute_simulation(
     is_multi = len(protocols) > 1
 
     if is_multi:
+        start = time.perf_counter()
+        results = list(batch_fn(neuron, [p for p, _ in protocols], backend=backend))
+        times.simulation_ms = (time.perf_counter() - start) * 1000.0
         new_sweeps: list[Sweep] = []
-        for sweep_result, (protocol, label) in zip(
-            batch_fn(neuron, [p for p, _ in protocols]),
-            protocols,
-        ):
+        for sweep_result, (protocol, label) in zip(results, protocols, strict=True):
             color_index = len(new_sweeps) % len(constants.SWEEP_COLORS)
             new_sweeps.append(
                 Sweep.from_result(
@@ -144,6 +244,7 @@ def _compute_simulation(
                 )
             )
 
+        start = time.perf_counter()
         fig = build_figure(
             current_sweeps=new_sweeps,
             visibility=TraceVisibility(),
@@ -153,6 +254,7 @@ def _compute_simulation(
         )
         sim_token = uuid.uuid4().hex
         traces.put(sim_token, fig)
+        times.figure_ms = (time.perf_counter() - start) * 1000.0
 
         if mode == VOLTAGE_CLAMP:
             iv_data, iv_result = _compute_iv_data(
@@ -248,9 +350,12 @@ def _compute_simulation(
 
     # Single sweep
     stimulus, _ = protocols[0]
-    result = sim_fn(neuron, stimulus)
+    start = time.perf_counter()
+    result = sim_fn(neuron, stimulus, backend=backend)
+    times.simulation_ms = (time.perf_counter() - start) * 1000.0
     sweep = Sweep.from_result(result, stimulus, "", "", mode)
 
+    start = time.perf_counter()
     fig = build_figure(
         current_sweeps=[sweep],
         visibility=TraceVisibility(),
@@ -260,6 +365,7 @@ def _compute_simulation(
     )
     sim_token = uuid.uuid4().hex
     traces.put(sim_token, fig)
+    times.figure_ms = (time.perf_counter() - start) * 1000.0
 
     if mode == CURRENT_CLAMP:
         ap_result = neuroclamp.analyze_aps_from_result(result)

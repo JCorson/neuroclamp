@@ -266,3 +266,54 @@ def test_unknown_backend_is_rejected_in_voltage_clamp(backend) -> None:
     neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
     with pytest.raises(ValueError, match="backend must be"):
         nc.simulate_voltage_clamp(neuron, _COMMAND, backend=backend)
+
+
+@pytest.mark.parametrize(
+    "simulate_fn", [nc.simulate_current_clamp, nc.simulate_voltage_clamp]
+)
+def test_auto_backend_runs_presets_on_rust(simulate_fn) -> None:
+    """``backend="auto"`` gives exactly the Rust result for a preset.
+
+    Args:
+        simulate_fn: Single-run function for the clamp mode under test.
+    """
+    neuron = nc.NEURON_PRESETS["Purkinje Neuron"]()
+    protocol = _STIMULUS if simulate_fn is nc.simulate_current_clamp else _COMMAND
+    auto = simulate_fn(neuron, protocol, backend="auto")
+    rust = simulate_fn(neuron, protocol, backend="rust")
+    np.testing.assert_array_equal(auto, rust)
+
+
+def test_auto_backend_runs_plain_function_rates_on_python() -> None:
+    """A neuron Rust cannot compile still runs with ``"auto"``, on Python."""
+    gate = GatingVariable(
+        name="w",
+        power=1,
+        alpha=VoltageOnlyFn(lambda v, ca: 0.1),
+        beta=ExpLinear(0.01, -55.0, 10.0),
+    )
+    neuron = Neuron(
+        channels=(
+            IonChannel(
+                name="Kx",
+                g_max=1.0,
+                gating_variables=(gate,),
+                reversal_spec=NernstSpec(IonSpecies.POTASSIUM),
+            ),
+        )
+    )
+    auto = nc.simulate_current_clamp(neuron, _STIMULUS, backend="auto")
+    python = nc.simulate_current_clamp(neuron, _STIMULUS)
+    np.testing.assert_array_equal(auto, python)
+
+
+def test_auto_backend_batch_runs_a_family_on_rust() -> None:
+    """A protocol family with ``"auto"`` gives exactly the Rust batch result."""
+    neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
+    sweeps = list(
+        nc.build_protocol_from_preset("I-V Curve", "Squid Giant Axon (Classic HH)")
+    )
+    auto = list(nc.simulate_voltage_clamp_batch(neuron, sweeps, backend="auto"))
+    rust = list(nc.simulate_voltage_clamp_batch(neuron, sweeps, backend="rust"))
+    for a, r in zip(auto, rust, strict=True):
+        np.testing.assert_array_equal(a, r)

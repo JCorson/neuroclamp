@@ -29,6 +29,11 @@ listed under **Changed** or **Removed**.
   rounding.
   The default stays `backend="python"`. Every gate must be built from rate
   expressions, as all built-in channels are.
+- `backend="auto"` on every simulation runner uses the compiled Rust core when
+  the neuron can be compiled and the Python integrator otherwise, for example
+  for a gate that wraps a plain Python function in `VoltageOnlyFn`.
+  `resolve_backend(neuron)` reports which backend `"auto"` picks for a neuron
+  without running a simulation.
 - `simulate_current_clamp_batch()` and `simulate_voltage_clamp_batch()` run a
   protocol family, one sweep per protocol, each as the matching single run
   would. Protocols may be a 2-D array or a list of arrays of different
@@ -43,6 +48,9 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- The app runs its simulations (single runs, protocol families and continuous
+  mode) on the compiled Rust core, so they finish typically 30 to 90 times
+  faster. Results are unchanged apart from floating-point rounding.
 - `neuroclamp` now ships platform-specific wheels that include the compiled
   simulation core, for Linux (x86_64 and aarch64), macOS (Intel and Apple
   silicon) and Windows (x86_64). Each wheel serves Python 3.12 and later.
