@@ -29,9 +29,10 @@ if TYPE_CHECKING:
     class SimulationResult(np.ndarray[Any, Any]):
         """A NumPy structured array with named dtype fields.
 
-        Each element represents one time step. Fields include ``"time"``,
-        ``"voltage"``, ``"Itotal"``, per-channel currents (e.g. ``"INa"``,
-        ``"IK"``), gating variables, and optionally ``"ca_i"``.
+        Each element represents one time step. In both clamp modes the fields
+        are, in order, ``"time"``, ``"voltage"``, per-channel currents (e.g.
+        ``"INa"``, ``"IK"``), ``"Itotal"``, gating variables, and optionally
+        ``"ca_i"``.
         """
 
         dtype: _StructuredDtype  # type: ignore[assignment]
@@ -565,13 +566,10 @@ def _simulate_voltage_clamp_core(
         I_total[i] = sum(ch_currents_i)
 
     # Assemble output structured array
-    fields: list[tuple[str, type]] = [
-        ("time", np.float64),
-        ("voltage", np.float64),
-        ("Itotal", np.float64),
-    ]
+    fields: list[tuple[str, type]] = [("time", np.float64), ("voltage", np.float64)]
     for ch in neuron.channels:
         fields.append((ch.current_name, np.float64))
+    fields.append(("Itotal", np.float64))
     for gv in neuron.all_gating_variables:
         fields.append((gv.name, np.float64))
     if ca_arr is not None:
@@ -755,7 +753,7 @@ def simulate_voltage_clamp(
     Returns:
         Structured array with one element per time step. Field ``"time"`` holds
         the time axis in milliseconds. Remaining fields: ``"voltage"``,
-        ``"Itotal"``, per-channel current fields, gating variable fields, and
+        per-channel current fields, ``"Itotal"``, gating variable fields, and
         optionally ``"ca_i"``.
 
     Raises:

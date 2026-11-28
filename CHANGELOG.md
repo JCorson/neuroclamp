@@ -48,6 +48,12 @@ listed under **Changed** or **Removed**.
   silicon) and Windows (x86_64). Each wheel serves Python 3.12 and later.
   Installing from the source distribution on any other platform needs a Rust
   toolchain.
+- **Breaking:** `simulate_voltage_clamp()` lists its result fields in the same
+  order as `simulate_current_clamp()`: `time`, `voltage`, the channel
+  currents, `Itotal`, the gating variables, then `ca_i`. `Itotal` used to come
+  right after `voltage`. Values and field names are unchanged; only code that
+  relies on field position, such as `result.dtype.names` or the columns of
+  `pd.DataFrame(result)`, sees a difference.
 - **Breaking:** every built-in channel's gating rates are now rate
   expressions. Public rate objects such as `neuroclamp.channels.alpha_m`,
   `pospischil_alpha_m` and `mainen_sejnowski_beta_h` are `neuroclamp.rates`

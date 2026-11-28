@@ -75,7 +75,7 @@ def simulate_current_clamp_rust(
         float(initial_ca_i),
         _DT_MS,
     )
-    return _to_structured(neuron, columns, _current_clamp_order(neuron))
+    return _to_structured(neuron, columns)
 
 
 def simulate_current_clamp_batch_rust(
@@ -124,8 +124,7 @@ def simulate_current_clamp_batch_rust(
         _DT_MS,
         num_threads,
     )
-    order = _current_clamp_order(neuron)
-    return [_to_structured(neuron, columns, order) for columns in blocks]
+    return [_to_structured(neuron, columns) for columns in blocks]
 
 
 def simulate_voltage_clamp_rust(
@@ -162,7 +161,7 @@ def simulate_voltage_clamp_rust(
         float(initial_ca_i),
         _DT_MS,
     )
-    return _to_structured(neuron, columns, _voltage_clamp_order(neuron))
+    return _to_structured(neuron, columns)
 
 
 def simulate_voltage_clamp_batch_rust(
@@ -209,8 +208,7 @@ def simulate_voltage_clamp_batch_rust(
         _DT_MS,
         num_threads,
     )
-    order = _voltage_clamp_order(neuron)
-    return [_to_structured(neuron, columns, order) for columns in blocks]
+    return [_to_structured(neuron, columns) for columns in blocks]
 
 
 def _prepare(
@@ -250,45 +248,17 @@ def _prepare(
     return _core.Model(json.dumps(spec)), ordered
 
 
-def _current_clamp_order(neuron: Neuron) -> list[str]:
-    """Return the current-clamp result's leading field order.
-
-    Args:
-        neuron: The simulated neuron.
-
-    Returns:
-        ``voltage``, the channel currents, then ``Itotal``.
-    """
-    return ["voltage", *(ch.current_name for ch in neuron.channels), "Itotal"]
-
-
-def _voltage_clamp_order(neuron: Neuron) -> list[str]:
-    """Return the voltage-clamp result's leading field order.
-
-    Args:
-        neuron: The simulated neuron.
-
-    Returns:
-        ``voltage``, ``Itotal``, then the channel currents.
-    """
-    return ["voltage", "Itotal", *(ch.current_name for ch in neuron.channels)]
-
-
-def _to_structured(
-    neuron: Neuron, columns: np.ndarray, leading: list[str]
-) -> SimulationResult:
+def _to_structured(neuron: Neuron, columns: np.ndarray) -> SimulationResult:
     """Wrap the Rust core's column block in the library's structured array.
 
-    The Rust core always returns the columns ``voltage``, one current per
-    channel, ``Itotal``, one value per gate, and ``ca_i`` with Ca²⁺ dynamics.
-    The result lists ``time`` first, then ``leading`` (the clamp mode's order
-    of voltage, total current and channel currents), then the gates and
-    ``ca_i``, matching the Python backend's fields.
+    The Rust core returns the columns ``voltage``, one current per channel,
+    ``Itotal``, one value per gate, and ``ca_i`` with Ca²⁺ dynamics, in both
+    clamp modes.  The result has the same fields in the same order, after a
+    ``time`` field, matching the Python backend.
 
     Args:
         neuron: The simulated neuron, which fixes the column names.
         columns: ``(n_steps, n_columns)`` output of the Rust core.
-        leading: Field order for the voltage, ``Itotal`` and channel columns.
 
     Returns:
         The structured result.
@@ -296,22 +266,18 @@ def _to_structured(
     Raises:
         RuntimeError: If the Rust core returned an unexpected number of columns.
     """
-    trailing = [g.name for g in neuron.all_gating_variables]
+    names = ["voltage", *(ch.current_name for ch in neuron.channels), "Itotal"]
+    names += [g.name for g in neuron.all_gating_variables]
     if neuron.calcium_dynamics is not None:
-        trailing.append("ca_i")
-    rust_order = ["voltage"]
-    rust_order += [ch.current_name for ch in neuron.channels]
-    rust_order += ["Itotal", *trailing]
-    if columns.shape[1] != len(rust_order):
+        names.append("ca_i")
+    if columns.shape[1] != len(names):
         raise RuntimeError(
-            f"Rust core returned {columns.shape[1]} columns, expected {len(rust_order)}"
+            f"Rust core returned {columns.shape[1]} columns, expected {len(names)}"
         )
-    index = {name: i for i, name in enumerate(rust_order)}
-    names = [*leading, *trailing]
     n_steps = columns.shape[0]
     dtype = np.dtype([("time", np.float64)] + [(name, np.float64) for name in names])
     result = np.empty(n_steps, dtype=dtype)
     result["time"] = np.linspace(0.0, (n_steps - 1) * _DT_MS, n_steps)
-    for name in names:
-        result[name] = columns[:, index[name]]
+    for i, name in enumerate(names):
+        result[name] = columns[:, i]
     return cast("SimulationResult", result)
