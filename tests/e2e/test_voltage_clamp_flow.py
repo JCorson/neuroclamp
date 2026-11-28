@@ -168,3 +168,23 @@ async def test_steady_state_inactivation_preset_skips_gv_and_tau_v(
 
     assert state_tree.analysis.gv_data == {}
     assert state_tree.analysis.tau_v_data == {}
+
+
+async def test_simulation_reports_backend_and_phase_timings(
+    state_tree: StateTree,
+) -> None:
+    """A run records the backend it used and where its time went.
+
+    The app simulates with ``backend="auto"``, which runs every preset on the
+    compiled core.  The simulation and figure times are parts of the total.
+    """
+    result = await run_flow(
+        state_tree,
+        neuron_preset=SQUID_GIANT_AXON,
+        protocol_preset=IV_CURVE,
+    )
+
+    assert result.backend == "rust"
+    assert result.simulation_ms > 0.0
+    assert result.figure_ms > 0.0
+    assert result.total_ms >= result.simulation_ms + result.figure_ms

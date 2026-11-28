@@ -944,7 +944,21 @@ class SimulationState(rx.State):
                 self.error_message = str(exc)
         else:
             elapsed = time.monotonic() * 1000 - _start_ms
-            logger.info("Simulation complete: %.0f ms", elapsed)
+            analysis_ms = max(
+                _sim_result.total_ms
+                - _sim_result.simulation_ms
+                - _sim_result.figure_ms,
+                0.0,
+            )
+            logger.info(
+                "Simulation complete: %.0f ms (simulation %.0f ms on %s, "
+                "analysis %.0f ms, figure %.0f ms)",
+                elapsed,
+                _sim_result.simulation_ms,
+                _sim_result.backend,
+                analysis_ms,
+                _sim_result.figure_ms,
+            )
             async with self:
                 analysis_st = await self.get_state(AnalysisState)
                 self._do_apply_simulation(_sim_result, analysis_st)
