@@ -69,6 +69,7 @@ from .analysis import (
 from .calcium import CalciumDynamics
 from .clamp_simulations import (
     SimulationResult,
+    resolve_backend,
     simulate_batch,
     simulate_current_clamp,
     simulate_current_clamp_batch,
@@ -200,6 +201,7 @@ __all__ = [
     "simulate_voltage_clamp_batch",
     "simulate_current_clamp_batch",
     "simulate_batch",
+    "resolve_backend",
     "nernst_potential",
     "goldman_potential",
     "find_coupled_equilibrium",

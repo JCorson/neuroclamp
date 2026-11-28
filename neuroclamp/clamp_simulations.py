@@ -769,7 +769,7 @@ def simulate_voltage_clamp(
             compiled (for example a :class:`~neuroclamp.rates.VoltageOnlyFn`).
     """
     _check_voltage_protocol(voltage_protocol)
-    engine = _resolve_backend(neuron, backend)
+    engine = resolve_backend(neuron, backend)
     ca_i = _default_initial_ca_i(neuron, use_ca_init=False)
     gating_state = _initialize_gating_variables(neuron, voltage_protocol[0], ca_i)
     return _run_voltage_clamp(neuron, voltage_protocol, gating_state, ca_i, engine)
@@ -833,8 +833,14 @@ def _run_voltage_clamp(
     return _simulate_voltage_clamp_core(neuron, voltage_protocol, gating_state, ca_i)
 
 
-def _resolve_backend(neuron: "Neuron", backend: str) -> _Engine:
-    """Check a backend name and resolve ``"auto"`` for a neuron.
+def resolve_backend(
+    neuron: "Neuron", backend: str = "auto"
+) -> Literal["python", "rust"]:
+    """Return the backend a simulation of *neuron* runs on.
+
+    This is how every simulation function interprets its ``backend``
+    argument, so it answers "which backend will ``"auto"`` use for this
+    neuron?" without running a simulation.
 
     ``"auto"`` picks the Rust backend when the compiled core is available and
     the neuron can be lowered to a model spec (every gate built from the rate
@@ -844,7 +850,8 @@ def _resolve_backend(neuron: "Neuron", backend: str) -> _Engine:
 
     Args:
         neuron: The neuron to be simulated.
-        backend: The requested backend.
+        backend: The requested backend: ``"python"``, ``"rust"`` or
+            ``"auto"`` (default).  An explicit backend is returned unchanged.
 
     Returns:
         ``"python"`` or ``"rust"``.
@@ -956,7 +963,7 @@ def simulate_current_clamp(
             compiled (for example a :class:`~neuroclamp.rates.VoltageOnlyFn`).
     """
     _check_current_external(current_external)
-    engine = _resolve_backend(neuron, backend)
+    engine = resolve_backend(neuron, backend)
     ca_i = _default_initial_ca_i(neuron, use_ca_init=True)
     gating_state = _initialize_gating_variables(neuron, neuron.v_rest, ca_i)
     return _run_current_clamp(
@@ -1002,7 +1009,7 @@ def simulate_voltage_clamp_from_state(
             compiled.
     """
     _check_voltage_protocol(voltage_protocol)
-    engine = _resolve_backend(neuron, backend)
+    engine = resolve_backend(neuron, backend)
 
     num_time_steps = len(voltage_protocol)
     duration_ms = (num_time_steps - 1) / SIM_SAMPLING_FREQ * 1000.0
@@ -1064,7 +1071,7 @@ def simulate_current_clamp_from_state(
             compiled.
     """
     _check_current_external(current_external)
-    engine = _resolve_backend(neuron, backend)
+    engine = resolve_backend(neuron, backend)
 
     num_time_steps = len(current_external)
     duration_ms = (num_time_steps - 1) / SIM_SAMPLING_FREQ * 1000.0
@@ -1181,7 +1188,7 @@ def simulate_current_clamp_batch(
         TypeError: While iterating, with ``backend="rust"``, if a gate's rate
             cannot be compiled.
     """
-    engine = _resolve_backend(neuron, backend)
+    engine = resolve_backend(neuron, backend)
     _check_max_workers(max_workers)
     sweeps = list(protocols)
     if engine == "rust":
@@ -1236,7 +1243,7 @@ def simulate_voltage_clamp_batch(
         TypeError: While iterating, with ``backend="rust"``, if a gate's rate
             cannot be compiled.
     """
-    engine = _resolve_backend(neuron, backend)
+    engine = resolve_backend(neuron, backend)
     _check_max_workers(max_workers)
     sweeps = list(protocols)
     if engine == "rust":

@@ -32,6 +32,8 @@ listed under **Changed** or **Removed**.
 - `backend="auto"` on every simulation runner uses the compiled Rust core when
   the neuron can be compiled and the Python integrator otherwise, for example
   for a gate that wraps a plain Python function in `VoltageOnlyFn`.
+  `resolve_backend(neuron)` reports which backend `"auto"` picks for a neuron
+  without running a simulation.
 - `simulate_current_clamp_batch()` and `simulate_voltage_clamp_batch()` run a
   protocol family, one sweep per protocol, each as the matching single run
   would. Protocols may be a 2-D array or a list of arrays of different
