@@ -90,7 +90,7 @@ def test_rust_backend_matches_python_for_every_preset(key, factory) -> None:
         factory: Preset constructor.
     """
     neuron = factory()
-    python = nc.simulate_current_clamp(neuron, _STIMULUS)
+    python = nc.simulate_current_clamp(neuron, _STIMULUS, backend="python")
     rust = nc.simulate_current_clamp(neuron, _STIMULUS, backend="rust")
     _assert_results_match(python, rust)
 
@@ -103,7 +103,9 @@ def test_rust_backend_from_state_matches_python() -> None:
     gates = {g.name: float(last[g.name]) for g in neuron.all_gating_variables}
     v0, ca0 = float(last["voltage"]), float(last["ca_i"])
     rest = _STIMULUS[800:]
-    python = nc.simulate_current_clamp_from_state(neuron, rest, v0, gates, ca0)
+    python = nc.simulate_current_clamp_from_state(
+        neuron, rest, v0, gates, ca0, backend="python"
+    )
     rust = nc.simulate_current_clamp_from_state(
         neuron, rest, v0, gates, ca0, backend="rust"
     )
@@ -118,7 +120,7 @@ def test_rust_backend_handles_calcium_with_and_without_dynamics(dynamics) -> Non
         dynamics: Whether the neuron has Ca²⁺ dynamics.
     """
     neuron = _calcium_channel_neuron(dynamics=dynamics)
-    python = nc.simulate_current_clamp(neuron, _STIMULUS)
+    python = nc.simulate_current_clamp(neuron, _STIMULUS, backend="python")
     rust = nc.simulate_current_clamp(neuron, _STIMULUS, backend="rust")
     _assert_results_match(python, rust)
     assert ("ca_i" in rust.dtype.names) == dynamics
@@ -201,7 +203,7 @@ def test_rust_voltage_clamp_matches_python_for_every_preset(key, factory) -> Non
         factory: Preset constructor.
     """
     neuron = factory()
-    python = nc.simulate_voltage_clamp(neuron, _COMMAND)
+    python = nc.simulate_voltage_clamp(neuron, _COMMAND, backend="python")
     rust = nc.simulate_voltage_clamp(neuron, _COMMAND, backend="rust")
     _assert_results_match(python, rust)
 
@@ -214,7 +216,9 @@ def test_rust_voltage_clamp_from_state_matches_python() -> None:
     gates = {g.name: float(last[g.name]) for g in neuron.all_gating_variables}
     ca0 = float(last["ca_i"])
     rest = _COMMAND[600:]
-    python = nc.simulate_voltage_clamp_from_state(neuron, rest, gates, ca0)
+    python = nc.simulate_voltage_clamp_from_state(
+        neuron, rest, gates, ca0, backend="python"
+    )
     rust = nc.simulate_voltage_clamp_from_state(
         neuron, rest, gates, ca0, backend="rust"
     )
@@ -229,7 +233,7 @@ def test_rust_voltage_clamp_handles_calcium(dynamics) -> None:
         dynamics: Whether the neuron has Ca²⁺ dynamics.
     """
     neuron = _calcium_channel_neuron(dynamics=dynamics)
-    python = nc.simulate_voltage_clamp(neuron, _COMMAND)
+    python = nc.simulate_voltage_clamp(neuron, _COMMAND, backend="python")
     rust = nc.simulate_voltage_clamp(neuron, _COMMAND, backend="rust")
     _assert_results_match(python, rust)
 
@@ -303,7 +307,7 @@ def test_auto_backend_runs_plain_function_rates_on_python() -> None:
         )
     )
     auto = nc.simulate_current_clamp(neuron, _STIMULUS, backend="auto")
-    python = nc.simulate_current_clamp(neuron, _STIMULUS)
+    python = nc.simulate_current_clamp(neuron, _STIMULUS, backend="python")
     np.testing.assert_array_equal(auto, python)
 
 

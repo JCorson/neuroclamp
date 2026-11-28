@@ -96,15 +96,19 @@ channel, and the gating variables. Related entry points:
 
 ### Compiled simulation
 
-Every runner above takes `backend="rust"` to run the same integrator compiled
-in Rust. A single run is typically 30 to 90 times faster than with the default
-backend, and a batch family typically 35 to 80 times faster than the process
-pool:
+Every runner above simulates with an integrator compiled in Rust by default.
+A single run is typically 30 to 90 times faster than with the Python
+integrator, and a batch family typically 35 to 80 times faster than the Python
+process pool. The `backend` argument chooses:
+
+- `"auto"` (default): Rust when the neuron can be compiled, Python otherwise.
+- `"rust"`: always Rust; raises if the neuron cannot be compiled.
+- `"python"`: always the Python integrator.
 
 ```python
-result = neuroclamp.simulate_current_clamp(neuron, stimulus, backend="rust")
-result = neuroclamp.simulate_voltage_clamp(neuron, command, backend="rust")
-results = list(neuroclamp.simulate_current_clamp_batch(neuron, sweeps, backend="rust"))
+result = neuroclamp.simulate_current_clamp(neuron, stimulus)  # Rust if possible
+result = neuroclamp.simulate_voltage_clamp(neuron, command, backend="python")
+print(neuroclamp.resolve_backend(neuron))  # "rust" or "python"
 ```
 
 With the batch functions, the Rust backend runs the whole family in one call,
@@ -114,14 +118,12 @@ for the pool. The results are yielded once every sweep has finished, rather
 than one by one as with the process pool. `simulate_batch` runs on the process
 pool only, since it takes an arbitrary `simulate_fn`.
 
-The result has the same fields and agrees with the default `backend="python"`
-to within rounding. The Rust backend needs every gate's rates to be built from
-the rate expressions in `neuroclamp.rates`, as all built-in channels are; a
-gate that wraps a plain Python function in `VoltageOnlyFn` or
-`CalciumDependentFn` raises a `TypeError` naming the channel and gate.
-
-`backend="auto"` picks for you: the Rust backend when the neuron can be
-compiled, and the Python backend otherwise. This is what the app uses.
+Both backends give results with the same fields that agree to within
+rounding. The Rust backend needs every gate's rates to be built from the rate
+expressions in `neuroclamp.rates`, as all built-in channels are. A gate that
+wraps a plain Python function in `VoltageOnlyFn` or `CalciumDependentFn` runs
+on Python under `"auto"`, and raises a `TypeError` naming the channel and gate
+with `backend="rust"`.
 
 ## Analysis
 

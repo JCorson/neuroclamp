@@ -86,7 +86,7 @@ def test_rust_batch_matches_python_batch(protocol) -> None:
     simulate_fn = _simulate_fn(protocol)
     rust = list(BATCH[simulate_fn](neuron, sweeps, backend="rust"))
     for index, (result, sweep) in enumerate(zip(rust, sweeps, strict=True)):
-        python = simulate_fn(neuron, sweep)
+        python = simulate_fn(neuron, sweep, backend="python")
         assert result.dtype == python.dtype
         for name in ("voltage", "Itotal", "ca_i"):
             excess = np.abs(result[name] - python[name]) - tolerance_band(

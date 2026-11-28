@@ -23,15 +23,13 @@ listed under **Changed** or **Removed**.
   compiles to a single Python function on first use, so it runs as fast as a
   hand-written rate function. A custom `Expr` subclass only needs to define
   `evaluate()`.
-- `simulate_current_clamp()`, `simulate_voltage_clamp()` and their
-  `*_from_state()` variants take `backend="rust"` to run on a compiled Rust
-  integrator, typically 30 to 90 times faster, with the same result to within
-  rounding.
-  The default stays `backend="python"`. Every gate must be built from rate
-  expressions, as all built-in channels are.
-- `backend="auto"` on every simulation runner uses the compiled Rust core when
-  the neuron can be compiled and the Python integrator otherwise, for example
-  for a gate that wraps a plain Python function in `VoltageOnlyFn`.
+- A compiled Rust integrator, typically 30 to 90 times faster than the Python
+  one, with the same result to within rounding. Every simulation runner takes
+  a `backend` argument: `"auto"` (the default) uses Rust when the neuron can be
+  compiled, which needs every gate built from rate expressions as all built-in
+  channels are, and the Python integrator otherwise, for example for a gate
+  that wraps a plain Python function in `VoltageOnlyFn`. `"rust"` requires the
+  compiled core and `"python"` always uses the Python integrator.
   `resolve_backend(neuron)` reports which backend `"auto"` picks for a neuron
   without running a simulation.
 - `simulate_current_clamp_batch()` and `simulate_voltage_clamp_batch()` run a
@@ -48,6 +46,10 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- Simulations run on the compiled Rust integrator by default
+  (`backend="auto"`), for every neuron whose rates can be compiled, including
+  every preset. Results differ from earlier releases only by floating-point
+  rounding; pass `backend="python"` to use the Python integrator.
 - The app runs its simulations (single runs, protocol families and continuous
   mode) on the compiled Rust core, so they finish typically 30 to 90 times
   faster. Results are unchanged apart from floating-point rounding.

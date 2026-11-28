@@ -7,6 +7,7 @@ Both clamp modes use a unified gating-state dictionary that covers all channels
 (core Na/K/leak and any additional channels) and a single RK4 integrator path.
 """
 
+import functools
 import logging
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor
@@ -726,7 +727,7 @@ def simulate_voltage_clamp(
     neuron: "Neuron",
     voltage_protocol: np.ndarray,
     *,
-    backend: Backend = "python",
+    backend: Backend = "auto",
 ) -> SimulationResult:
     """Simulate a voltage clamp experiment using the conductance-based neuron model.
 
@@ -749,12 +750,13 @@ def simulate_voltage_clamp(
         neuron: The conductance-based neuron model to simulate.
         voltage_protocol: Voltage values in mV to clamp the membrane at for each
             time step. The length of the array determines the simulation duration.
-        backend: ``"python"`` (default), ``"rust"`` or ``"auto"``.  The Rust
+        backend: ``"auto"`` (default), ``"rust"`` or ``"python"``.  The Rust
             backend runs the same integrator compiled, much faster; it needs
             every gate to be built from the rate expressions in
             :mod:`neuroclamp.rates`.  Both give the same result to within
             rounding.  ``"auto"`` uses Rust when the neuron can be compiled
-            and Python otherwise.
+            and Python otherwise, such as for a gate that wraps a plain
+            function in :class:`~neuroclamp.rates.VoltageOnlyFn`.
 
     Returns:
         Structured array with one element per time step. Field ``"time"`` holds
@@ -920,7 +922,7 @@ def simulate_current_clamp(
     neuron: "Neuron",
     current_external: np.ndarray,
     *,
-    backend: Backend = "python",
+    backend: Backend = "auto",
 ) -> SimulationResult:
     """Simulate a current clamp experiment using the conductance-based neuron model.
 
@@ -943,12 +945,13 @@ def simulate_current_clamp(
         neuron: The conductance-based neuron model to simulate.
         current_external: External current in µA/cm² for a time-varying current
             waveform. The length of the array determines the simulation duration.
-        backend: ``"python"`` (default), ``"rust"`` or ``"auto"``.  The Rust
+        backend: ``"auto"`` (default), ``"rust"`` or ``"python"``.  The Rust
             backend runs the same integrator compiled, much faster; it needs
             every gate to be built from the rate expressions in
             :mod:`neuroclamp.rates`.  Both give the same result to within
             rounding.  ``"auto"`` uses Rust when the neuron can be compiled
-            and Python otherwise.
+            and Python otherwise, such as for a gate that wraps a plain
+            function in :class:`~neuroclamp.rates.VoltageOnlyFn`.
 
     Returns:
         Structured array with one element per time step. Field ``"time"`` holds
@@ -977,7 +980,7 @@ def simulate_voltage_clamp_from_state(
     initial_gating_state: dict[str, float],
     initial_ca_i: float | None = None,
     *,
-    backend: Backend = "python",
+    backend: Backend = "auto",
 ) -> SimulationResult:
     """Simulate a voltage clamp experiment starting from an explicit gating state.
 
@@ -995,7 +998,7 @@ def simulate_voltage_clamp_from_state(
         initial_ca_i: Initial intracellular Ca²⁺ concentration in mM.  When
             ``None``, the value :func:`simulate_voltage_clamp` starts from:
             ``calcium_dynamics.ca_rest``, or ``neuron.Ca_in`` without dynamics.
-        backend: ``"python"`` (default), ``"rust"`` or ``"auto"``; see
+        backend: ``"auto"`` (default), ``"rust"`` or ``"python"``; see
             :func:`simulate_voltage_clamp`.
 
     Returns:
@@ -1037,7 +1040,7 @@ def simulate_current_clamp_from_state(
     initial_gating_state: dict[str, float],
     initial_ca_i: float | None = None,
     *,
-    backend: Backend = "python",
+    backend: Backend = "auto",
 ) -> SimulationResult:
     """Simulate a current clamp experiment starting from an explicit neuron state.
 
@@ -1057,7 +1060,7 @@ def simulate_current_clamp_from_state(
             ``None``, the value :func:`simulate_current_clamp` starts from:
             ``calcium_dynamics.ca_init`` (or ``ca_rest``), or ``neuron.Ca_in``
             without dynamics.
-        backend: ``"python"`` (default), ``"rust"`` or ``"auto"``; see
+        backend: ``"auto"`` (default), ``"rust"`` or ``"python"``; see
             :func:`simulate_current_clamp`.
 
     Returns:
@@ -1146,7 +1149,7 @@ def simulate_current_clamp_batch(
     protocols: Iterable[np.ndarray],
     max_workers: int | None = None,
     *,
-    backend: Backend = "python",
+    backend: Backend = "auto",
 ) -> Iterator[SimulationResult]:
     """Run a current-clamp protocol family, one sweep per protocol.
 
@@ -1154,12 +1157,12 @@ def simulate_current_clamp_batch(
     ``simulate_current_clamp(neuron, protocol, backend=backend)`` would, and
     the results are yielded in protocol order.
 
-    With ``backend="python"`` (default), the sweeps run on a process pool
-    (see :func:`simulate_batch`) and results are yielded as they complete.
-    With ``backend="rust"``, the whole family runs in one call to the
-    compiled core, its sweeps in parallel on a thread pool; it is typically
-    tens of times faster, and the results are yielded once all sweeps have
-    finished.
+    On the Rust backend (what the default ``"auto"`` picks for any neuron
+    that can be compiled), the whole family runs in one call to the compiled
+    core, its sweeps in parallel on a thread pool, and the results are
+    yielded once all sweeps have finished.  On the Python backend, the
+    sweeps run on a process pool (see :func:`simulate_batch`) and results
+    are yielded as they complete; it is typically tens of times slower.
 
     ``backend`` and ``max_workers`` are checked when the function is called;
     the simulations start when the returned iterator is first advanced.  An
@@ -1172,7 +1175,7 @@ def simulate_current_clamp_batch(
             sweep per row.
         max_workers: Maximum number of worker processes (Python backend) or
             threads (Rust backend).  ``None`` (default) uses the CPU count.
-        backend: ``"python"`` (default), ``"rust"`` or ``"auto"``.  The Rust
+        backend: ``"auto"`` (default), ``"rust"`` or ``"python"``.  The Rust
             backend needs every gate to be built from the rate expressions in
             :mod:`neuroclamp.rates`; ``"auto"`` uses it when the neuron can be
             compiled and Python otherwise.
@@ -1193,7 +1196,10 @@ def simulate_current_clamp_batch(
     sweeps = list(protocols)
     if engine == "rust":
         return _current_clamp_batch_rust(neuron, sweeps, max_workers)
-    return _simulate_batch_pool(neuron, sweeps, simulate_current_clamp, max_workers)
+    # Pin the backend: the runner's own default is "auto", which would run
+    # each sweep on Rust inside the worker processes.
+    python_run = functools.partial(simulate_current_clamp, backend="python")
+    return _simulate_batch_pool(neuron, sweeps, python_run, max_workers)
 
 
 def simulate_voltage_clamp_batch(
@@ -1201,7 +1207,7 @@ def simulate_voltage_clamp_batch(
     protocols: Iterable[np.ndarray],
     max_workers: int | None = None,
     *,
-    backend: Backend = "python",
+    backend: Backend = "auto",
 ) -> Iterator[SimulationResult]:
     """Run a voltage-clamp protocol family, one sweep per protocol.
 
@@ -1209,12 +1215,12 @@ def simulate_voltage_clamp_batch(
     ``simulate_voltage_clamp(neuron, protocol, backend=backend)`` would, and
     the results are yielded in protocol order.
 
-    With ``backend="python"`` (default), the sweeps run on a process pool
-    (see :func:`simulate_batch`) and results are yielded as they complete.
-    With ``backend="rust"``, the whole family runs in one call to the
-    compiled core, its sweeps in parallel on a thread pool; it is typically
-    tens of times faster, and the results are yielded once all sweeps have
-    finished.
+    On the Rust backend (what the default ``"auto"`` picks for any neuron
+    that can be compiled), the whole family runs in one call to the compiled
+    core, its sweeps in parallel on a thread pool, and the results are
+    yielded once all sweeps have finished.  On the Python backend, the
+    sweeps run on a process pool (see :func:`simulate_batch`) and results
+    are yielded as they complete; it is typically tens of times slower.
 
     ``backend`` and ``max_workers`` are checked when the function is called;
     the simulations start when the returned iterator is first advanced.  An
@@ -1227,7 +1233,7 @@ def simulate_voltage_clamp_batch(
             per row.
         max_workers: Maximum number of worker processes (Python backend) or
             threads (Rust backend).  ``None`` (default) uses the CPU count.
-        backend: ``"python"`` (default), ``"rust"`` or ``"auto"``.  The Rust
+        backend: ``"auto"`` (default), ``"rust"`` or ``"python"``.  The Rust
             backend needs every gate to be built from the rate expressions in
             :mod:`neuroclamp.rates`; ``"auto"`` uses it when the neuron can be
             compiled and Python otherwise.
@@ -1248,7 +1254,10 @@ def simulate_voltage_clamp_batch(
     sweeps = list(protocols)
     if engine == "rust":
         return _voltage_clamp_batch_rust(neuron, sweeps, max_workers)
-    return _simulate_batch_pool(neuron, sweeps, simulate_voltage_clamp, max_workers)
+    # Pin the backend: the runner's own default is "auto", which would run
+    # each sweep on Rust inside the worker processes.
+    python_run = functools.partial(simulate_voltage_clamp, backend="python")
+    return _simulate_batch_pool(neuron, sweeps, python_run, max_workers)
 
 
 def _check_max_workers(max_workers: int | None) -> None:
