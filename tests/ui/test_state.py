@@ -481,7 +481,7 @@ async def test_trn_hyperpolarization_burst_via_ui_build_neuron() -> None:
     Loads the TRN preset into a NeuronState, builds a neuron via the UI's
     own ``_build_neuron`` method (the same code the live Reflex app uses
     when the user clicks Run), then runs the HYPERPOLARIZATION_STEPS
-    protocol via :func:`simulate_batch` and asserts each deeper sweep
+    protocol via :func:`simulate_current_clamp_batch` and asserts each deeper sweep
     (-1.2 to -2.0 µA/cm²) produces a 5+ spike rebound burst at 200–600 Hz.
 
     This covers the regression discovered when the user reported only ~2
@@ -493,7 +493,7 @@ async def test_trn_hyperpolarization_burst_via_ui_build_neuron() -> None:
     be exercised end-to-end.
     """
     import neuroclamp
-    from neuroclamp.clamp_simulations import simulate_batch, simulate_current_clamp
+    from neuroclamp.clamp_simulations import simulate_current_clamp_batch
     from neuroclamp.presets import build_protocol_from_preset
 
     ns = _make_neuron_state()
@@ -508,12 +508,10 @@ async def test_trn_hyperpolarization_burst_via_ui_build_neuron() -> None:
     assert neuron.calcium_dynamics.alpha_ca == pytest.approx(1.2e-5)
     assert neuron.calcium_dynamics.tau_ca == pytest.approx(20.0)
 
-    # Run the multi-sweep protocol via simulate_batch (the same call site
-    # the UI uses for multi-sweep current-clamp runs).
+    # Run the multi-sweep protocol via simulate_current_clamp_batch (the
+    # same call the UI makes for multi-sweep current-clamp runs).
     protocol = build_protocol_from_preset(HYPERPOLARIZATION_STEPS, neuron_preset=TRN)
-    results = list(
-        simulate_batch(neuron, [sweep for sweep in protocol], simulate_current_clamp)
-    )
+    results = list(simulate_current_clamp_batch(neuron, protocol))
 
     # The deeper sweeps (indices 0, 1, 2 — currents -2.0, -1.6, -1.2 µA/cm²)
     # must each produce a post-release LTS rebound burst.
