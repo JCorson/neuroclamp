@@ -422,3 +422,110 @@ def test_analyze_from_result_uses_ca_i_field():
     assert out is not None
     assert out.transient_count == 1
     assert out.transients[0].peak_concentration == pytest.approx(1.0, rel=0.02)
+
+
+# ---------------------------------------------------------------------------
+# Summing transients and non-positive amplitudes
+# ---------------------------------------------------------------------------
+
+_TRAIN_TAU_MS = 20.0
+_TRAIN_STEP_UM = 0.4
+
+
+def _summating_train_uM() -> tuple[np.ndarray, np.ndarray]:
+    """Create a [Ca²⁺]ᵢ trace with a large transient followed by a fast train.
+
+    A 5 µM transient at 20 ms is followed by seven 0.4 µM transients every
+    7 ms.  Each transient rises linearly over 0.5 ms and decays with
+    τ = 20 ms; the transients sum, so every one after the first starts
+    before the previous ones have decayed, as in a spike train.
+
+    Returns:
+        Tuple ``(time, ca_i_mM)``.
+    """
+    t = _make_time(200.0)
+    baseline_uM = 0.1
+    ca_uM = np.full_like(t, baseline_uM)
+    rise_ms = 0.5
+    onsets = [20.0] + [30.0 + 7.0 * k for k in range(7)]
+    steps = [5.0] + [_TRAIN_STEP_UM] * 7
+    for onset, step in zip(onsets, steps, strict=True):
+        rising = (t >= onset) & (t < onset + rise_ms)
+        ca_uM[rising] += step * (t[rising] - onset) / rise_ms
+        decaying = t >= onset + rise_ms
+        ca_uM[decaying] += step * np.exp(
+            -(t[decaying] - onset - rise_ms) / _TRAIN_TAU_MS
+        )
+    return t, ca_uM / _MM_TO_UM
+
+
+def test_transient_riding_on_previous_decay_has_positive_amplitude():
+    """Transients summing on a larger one are measured from the trough before them.
+
+    Their amplitude is the rise above that trough, close to the 0.4 µM step
+    (a little less, because the train decays during the rise), and their
+    onset precedes their peak.
+    """
+    t, ca = _summating_train_uM()
+    result = analyze_calcium_transients(t, ca)
+
+    assert result.transient_count == 8
+    for transient in result.transients:
+        assert transient.amplitude > 0.0
+        assert transient.baseline_concentration < transient.peak_concentration
+        assert transient.time_to_peak > 0.0
+    for transient in result.transients[1:]:
+        assert transient.amplitude == pytest.approx(_TRAIN_STEP_UM, rel=0.25)
+
+
+def test_transient_riding_on_previous_decay_reports_no_decay_tau():
+    """Summing transients report no decay τ and do not enter the mean τ.
+
+    Only the first, isolated transient's decay can be measured; it recovers
+    the true τ, and the mean τ equals it.
+    """
+    t, ca = _summating_train_uM()
+    result = analyze_calcium_transients(t, ca)
+
+    first = result.transients[0]
+    assert first.decay_fit_converged is True
+    assert first.decay_tau == pytest.approx(_TRAIN_TAU_MS, rel=0.1)
+    for transient in result.transients[1:]:
+        assert transient.decay_tau is None
+        assert transient.decay_fit_converged is False
+    assert result.mean_decay_tau == pytest.approx(first.decay_tau)
+
+
+@pytest.mark.parametrize("baseline_uM", [1.0, 1.1])
+def test_fit_decay_rejects_non_positive_amplitude(baseline_uM: float):
+    """`_fit_decay` reports no τ when the peak is not above the baseline.
+
+    At zero amplitude τ has no effect on the residual, so any fitted value
+    would be arbitrary.
+
+    Args:
+        baseline_uM: Baseline at or above the 1.0 µM peak.
+    """
+    from neuroclamp.analysis.calcium_transients import _fit_decay
+
+    t_decay = np.arange(0.0, 50.0, _DT)
+    ca_decay = 1.0 - 0.5 * (1.0 - np.exp(-t_decay / 20.0))
+    tau, converged = _fit_decay(t_decay, ca_decay, 1.0, baseline_uM)
+    assert tau is None
+    assert converged is False
+
+
+def test_fit_decay_unresolved_step_is_not_converged():
+    """A drop to baseline within one sample is not reported as a converged fit.
+
+    The fit drives τ to its lower bound, which means the data do not resolve
+    a decay; the 1/e-crossing estimate (the first sample) is reported instead.
+    """
+    from neuroclamp.analysis.calcium_transients import _fit_decay
+
+    t_decay = np.arange(0.0, 50.0, _DT)
+    ca_decay = np.full_like(t_decay, 0.1)
+    ca_decay[0] = 1.0
+    tau, converged = _fit_decay(t_decay, ca_decay, 1.0, 0.1)
+    assert converged is False
+    assert tau == pytest.approx(_DT)
