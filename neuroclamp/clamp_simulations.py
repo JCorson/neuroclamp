@@ -1118,6 +1118,11 @@ def simulate_batch(
     :func:`simulate_voltage_clamp_batch` do the same and can also run on the
     compiled Rust core.
 
+    Where worker processes start with ``spawn`` or ``forkserver`` (the
+    default on macOS and Windows, and on Linux from Python 3.14), they import
+    the main module, so a script must make this call under
+    ``if __name__ == "__main__":``.
+
     ``max_workers`` is checked when ``simulate_batch`` is called; the
     simulations start when the returned iterator is first advanced.  An empty
     *protocols* yields nothing.

@@ -14,6 +14,10 @@ listed under **Changed** or **Removed**.
 
 ### Added
 
+- Support for Python 3.14. On Linux, Python 3.14 starts worker processes
+  differently, so a script that runs a process pool (`simulate_batch()`, or a
+  batch function on the Python backend) needs an
+  `if __name__ == "__main__":` guard, as on macOS and Windows.
 - Rate expressions in `neuroclamp.rates` for defining gating kinetics as data
   rather than as Python functions: the forms `Exp`, `Sigmoid`, `ExpLinear`,
   `Sech`, `Hill` (Ca²⁺-dependent) and `Const`, combined with `+`, `-`, `*`,
