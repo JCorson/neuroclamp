@@ -14,9 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest and newest supported Python; local runs cover the
-        # .python-version one.
-        python: ["3.12", "3.14"]
+        python: ["3.12", "3.13", "3.14"]
     env:
       UV_PYTHON: ${{ matrix.python }}
 
