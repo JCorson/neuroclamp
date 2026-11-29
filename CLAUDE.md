@@ -207,10 +207,9 @@ If the commit touches `rust/`, also run, from `rust/`, `cargo fmt --check`,
 **Before opening a PR:** the default suite (`/uv run --frozen -m pytest`,
 which covers `tests/unit`, `tests/integration` and `tests/ui`) plus
 `/uv run --frozen -m pytest tests/e2e`, which is outside the default
-`testpaths`. `tests/integration` runs in CI only on a cron job, so this
-local run is its only pre-merge check. If the branch touches `docs/` or
-public docstrings, also run the strict docs build. If the branch refactors
-simulation code without meaning to change results, also run
+`testpaths`. If the branch touches `docs/` or public docstrings, also run
+the strict docs build. If the branch refactors simulation code without
+meaning to change results, also run
 `uv run --frozen -m pytest tests/parity` against a baseline generated from `main`'s code.
 
 **Before finishing a task that does not end in a PR:** run the pre-PR checks.

@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [unit, ui, e2e]
+        suite: [unit, integration, ui, e2e]
         python: ["3.12", "3.13", "3.14"]
     env:
       # Overrides .python-version, which `uv sync` and `uv run` otherwise follow.
