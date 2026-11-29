@@ -144,6 +144,8 @@ def test_trn_spike_train_transients_have_positive_amplitude() -> None:
     no fit is reported as converged at the τ starting guess or below one
     sample.
     """
+    # Sweep 4 fires an initial burst whose large Ca²⁺ transient is followed by
+    # a spike train riding on its decay.
     protocol = build_protocol_from_preset(FI_CURVE, TRN)[4]
     result = simulate_current_clamp(NEURON_PRESETS[TRN](), protocol)
     analysis = analyze_calcium_transients_from_result(result)
