@@ -26,8 +26,12 @@ Two further tabs are available:
 
 - **Bursts** — burst count, spikes per burst, intra-burst frequency, inter-burst
   interval, and a per-burst table.
-- **Calcium** — transient peak, decay, and return time (for models with calcium
-  dynamics).
+- **Calcium** — transient count, baseline, peak, time to peak, decay τ, and
+  amplitude, with a per-transient table (for models with calcium dynamics). A
+  `*` after a decay τ marks an estimate from the 1/e crossing, used when the
+  exponential fit fails. A "—" means the decay could not be measured, usually
+  because the transient started before an earlier one decayed, as in a spike
+  train; such a transient is measured from the trough just before it.
 
 ## Chirp protocol
 

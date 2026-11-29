@@ -156,7 +156,9 @@ metrics. Each family has a high-level entry point and a typed result object.
 - **Bursting** — `analyze_bursts` detects bursts and reports `BurstMetrics`
   (intra-burst rate, spikes per burst, burst duration).
 - **Calcium transients** — `analyze_calcium_transients` detects calcium
-  transients and fits their decay (for presets with calcium dynamics).
+  transients and fits their decay (for presets with calcium dynamics). A
+  transient that starts before an earlier, larger one has decayed is measured
+  from the trough just before it and reports no decay τ.
 - **Sag and rebound** — `analyze_hyperpolarization` / `compute_sag_point`
   quantify Ih-driven sag and post-inhibitory rebound.
 - **Impedance** — `analyze_impedance` computes an impedance profile from a chirp
