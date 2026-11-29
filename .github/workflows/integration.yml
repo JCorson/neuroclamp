@@ -11,15 +11,15 @@ on:
 jobs:
   integration:
     runs-on: ubuntu-latest
+    env:
+      # The oldest supported Python; local runs cover the .python-version one.
+      UV_PYTHON: "3.12"
 
     steps:
       - uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
-
-      - name: Set up Python
-        run: uv python install 3.12
 
       - name: Install dependencies
         run: uv sync --frozen --group=dev --extra=ui
