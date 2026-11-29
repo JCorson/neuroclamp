@@ -113,8 +113,9 @@ listed under **Changed** or **Removed**.
   decay cannot be separated from the train. Before, they reported a
   "converged" τ of 50 ms or about 0–1 ms, which also entered the mean decay
   τ. `analyze_calcium_transients()` no longer reports a decay fit as
-  converged when its amplitude is not positive or its τ is shorter than the
-  sampling interval. Mean decay τ changes for neurons that fire
+  converged when its amplitude is not positive, and reports no τ for a decay
+  shorter than about three samples, such as a single-sample noise spike,
+  instead of a τ of about one sample that dragged down the mean. Mean decay τ changes for neurons that fire
   repetitively, for example the Thalamic Reticular Nucleus, Thalamic Relay
   and Purkinje neurons under the F-I Curve protocol.
 

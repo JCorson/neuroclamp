@@ -432,7 +432,7 @@ _TRAIN_TAU_MS = 20.0
 _TRAIN_STEP_UM = 0.4
 
 
-def _summating_train_uM() -> tuple[np.ndarray, np.ndarray]:
+def _summing_train_uM() -> tuple[np.ndarray, np.ndarray]:
     """Create a [Ca²⁺]ᵢ trace with a large transient followed by a fast train.
 
     A 5 µM transient at 20 ms is followed by seven 0.4 µM transients every
@@ -466,7 +466,7 @@ def test_transient_riding_on_previous_decay_has_positive_amplitude():
     (a little less, because the train decays during the rise), and their
     onset precedes their peak.
     """
-    t, ca = _summating_train_uM()
+    t, ca = _summing_train_uM()
     result = analyze_calcium_transients(t, ca)
 
     assert result.transient_count == 8
@@ -484,7 +484,7 @@ def test_transient_riding_on_previous_decay_reports_no_decay_tau():
     Only the first, isolated transient's decay can be measured; it recovers
     the true τ, and the mean τ equals it.
     """
-    t, ca = _summating_train_uM()
+    t, ca = _summing_train_uM()
     result = analyze_calcium_transients(t, ca)
 
     first = result.transients[0]
@@ -515,17 +515,49 @@ def test_fit_decay_rejects_non_positive_amplitude(baseline_uM: float):
     assert converged is False
 
 
-def test_fit_decay_unresolved_step_is_not_converged():
-    """A drop to baseline within one sample is not reported as a converged fit.
+@pytest.mark.parametrize("true_tau_ms", [0.0, 0.03])
+def test_fit_decay_reports_no_tau_for_unresolved_decay(true_tau_ms: float):
+    """A drop to baseline within a sample or two reports no decay τ.
 
-    The fit drives τ to its lower bound, which means the data do not resolve
-    a decay; the 1/e-crossing estimate (the first sample) is reported instead.
+    Neither the fit nor the 1/e crossing can resolve a decay that short (a
+    step, or a single noise spike), so no τ is reported rather than a value
+    of about one sample that would drag down the mean τ.
+
+    Args:
+        true_tau_ms: Decay τ of the synthetic trace; 0.0 is an instant step.
     """
     from neuroclamp.analysis.calcium_transients import _fit_decay
 
     t_decay = np.arange(0.0, 50.0, _DT)
-    ca_decay = np.full_like(t_decay, 0.1)
-    ca_decay[0] = 1.0
+    if true_tau_ms == 0.0:
+        ca_decay = np.full_like(t_decay, 0.1)
+        ca_decay[0] = 1.0
+    else:
+        ca_decay = 0.1 + 0.9 * np.exp(-t_decay / true_tau_ms)
     tau, converged = _fit_decay(t_decay, ca_decay, 1.0, 0.1)
+    assert tau is None
     assert converged is False
-    assert tau == pytest.approx(_DT)
+
+
+def test_noise_spikes_do_not_drag_down_mean_decay_tau():
+    """Single-sample noise spikes on a recording do not enter the mean τ.
+
+    A clean transient with τ = 20 ms is followed by isolated one-sample
+    spikes well above the detection prominence; the mean τ stays at the
+    transient's τ.
+    """
+    t, ca = _exponential_transient_uM(
+        baseline_uM=0.1,
+        peak_uM=1.0,
+        onset_ms=20.0,
+        rise_ms=1.0,
+        tau_ms=20.0,
+        total_ms=400.0,
+    )
+    ca_uM = ca * _MM_TO_UM
+    for spike_ms in (250.0, 300.0, 350.0):
+        ca_uM[int(round(spike_ms / _DT))] += 0.5
+    result = analyze_calcium_transients(t, ca_uM / _MM_TO_UM)
+
+    assert result.transient_count == 4
+    assert result.mean_decay_tau == pytest.approx(20.0, rel=0.1)

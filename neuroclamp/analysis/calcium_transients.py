@@ -60,9 +60,15 @@ _TAU_INITIAL_GUESS_MS: float = 50.0
 _MAX_PLAUSIBLE_TAU_MS: float = 5000.0
 
 #: Lower bound on the fitted decay τ in ms, which keeps ``curve_fit`` away from
-#: τ = 0.  :func:`_fit_decay` rejects any τ shorter than the sampling
-#: interval, which is well above this bound at the sampling rates used here.
+#: τ = 0.  :func:`_fit_decay` applies the stricter resolution limit below.
 _MIN_TAU_MS: float = 1e-3
+
+#: Shortest decay τ, in sampling intervals, that the data can resolve.  A fit
+#: or 1/e crossing below this means the trace fell to the asymptote within a
+#: sample or two (a step, or a noise spike), not that it decayed measurably;
+#: :func:`_fit_decay` then reports no τ.  AP-evoked Ca²⁺ transients decay over
+#: tens of ms, far above this limit at the sampling rates used here.
+_MIN_RESOLVED_TAU_SAMPLES: float = 3.0
 
 #: Maximum decay-fit window (ms).  Caps the fit window so that very long
 #: traces with slow drift do not distort the single-exponential fit.
@@ -106,9 +112,9 @@ class CalciumTransient:
             train.
         decay_fit_converged: ``True`` only when
             :func:`scipy.optimize.curve_fit` found a positive amplitude and a
-            τ below its upper bound and no shorter than the sampling
-            interval; ``False`` when a fallback estimate (or ``None``) is
-            reported.
+            τ that the sampling resolves and that is clear of the 5 s
+            plausibility ceiling; ``False`` when a fallback estimate (or
+            ``None``) is reported.
     """
 
     index: int
@@ -219,11 +225,12 @@ def _fit_decay(
 
     Returns:
         Tuple ``(tau, converged)`` where ``tau`` is the decay τ in ms (or
-        ``None`` when both the fit and the 1/e fallback fail, or when
-        ``peak_uM`` is not above ``baseline_uM``) and ``converged`` is
-        ``True`` only when :func:`scipy.optimize.curve_fit` found a positive
-        amplitude and a τ inside its upper bound and no shorter than the
-        sampling interval.
+        ``None`` when both the fit and the 1/e fallback fail, when
+        ``peak_uM`` is not above ``baseline_uM``, or when the decay is
+        shorter than :data:`_MIN_RESOLVED_TAU_SAMPLES` sampling intervals)
+        and ``converged`` is ``True`` only when
+        :func:`scipy.optimize.curve_fit` found a positive amplitude and a τ
+        that is resolved and clear of the plausibility ceiling.
     """
     a0 = peak_uM - baseline_uM
     # With no rise above the baseline there is no decay to fit: at zero
@@ -233,6 +240,8 @@ def _fit_decay(
 
     if len(t_decay) < _MIN_DECAY_SAMPLES:
         return _fallback_tau(t_decay, ca_decay_uM, peak_uM, baseline_uM), False
+
+    min_resolved_tau_ms = _MIN_RESOLVED_TAU_SAMPLES * float(np.median(np.diff(t_decay)))
 
     def model_fixed_baseline(t: np.ndarray, a: float, tau: float) -> np.ndarray:
         """Single-exponential decay with the per-transient baseline fixed.
@@ -263,14 +272,16 @@ def _fit_decay(
         tau = float(popt[1])
         if tau <= 0.0 or not np.isfinite(tau):
             raise RuntimeError("Non-positive or non-finite tau from curve_fit")
-        # A τ shorter than the sampling interval means the trace dropped to
-        # the asymptote between two samples: the data do not resolve a decay.
-        sample_interval_ms = float(t_decay[1] - t_decay[0])
-        if tau < sample_interval_ms:
-            raise RuntimeError(
-                f"curve_fit tau={tau:.4f} ms is shorter than the sampling "
-                f"interval ({sample_interval_ms:.4f} ms) — decay not resolved"
+        # Too short a τ means the trace fell to the asymptote within a few
+        # samples; the 1/e crossing would be just as unresolved, so report
+        # no τ rather than fall back.
+        if tau < min_resolved_tau_ms:
+            logger.debug(
+                "Calcium decay tau=%.4f ms is below the %.4f ms resolution limit",
+                tau,
+                min_resolved_tau_ms,
             )
+            return None, False
         # When the fit bumps the upper bound the data could not constrain τ
         # — typically because the post-peak window is much shorter than the
         # true decay time constant.  Treat as a failed fit so the 1/e
@@ -283,7 +294,10 @@ def _fit_decay(
         return tau, True
     except (RuntimeError, ValueError) as exc:
         logger.debug("Calcium decay exponential fit failed: %s", exc)
-        return _fallback_tau(t_decay, ca_decay_uM, peak_uM, baseline_uM), False
+        fallback = _fallback_tau(t_decay, ca_decay_uM, peak_uM, baseline_uM)
+        if fallback is not None and fallback < min_resolved_tau_ms:
+            return None, False
+        return fallback, False
 
 
 def _find_onset(
