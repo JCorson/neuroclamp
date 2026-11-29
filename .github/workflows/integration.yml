@@ -11,9 +11,14 @@ on:
 jobs:
   integration:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest and newest supported Python; local runs cover the
+        # .python-version one.
+        python: ["3.12", "3.14"]
     env:
-      # The oldest supported Python; local runs cover the .python-version one.
-      UV_PYTHON: "3.12"
+      UV_PYTHON: ${{ matrix.python }}
 
     steps:
       - uses: actions/checkout@v7
