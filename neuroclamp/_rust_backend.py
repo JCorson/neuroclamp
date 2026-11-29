@@ -256,6 +256,11 @@ def _to_structured(neuron: Neuron, columns: np.ndarray) -> SimulationResult:
     clamp modes.  The result has the same fields in the same order, after a
     ``time`` field, matching the Python backend.
 
+    Every field is a float64, so the structured array is a view of a plain 2-D
+    table that has one column per field.  The block is copied into that table in
+    a single pass over memory; assigning field by field would traverse the whole
+    array once per field, which is slow for long traces.
+
     Args:
         neuron: The simulated neuron, which fixes the column names.
         columns: ``(n_steps, n_columns)`` output of the Rust core.
@@ -276,8 +281,7 @@ def _to_structured(neuron: Neuron, columns: np.ndarray) -> SimulationResult:
         )
     n_steps = columns.shape[0]
     dtype = np.dtype([("time", np.float64)] + [(name, np.float64) for name in names])
-    result = np.empty(n_steps, dtype=dtype)
-    result["time"] = np.linspace(0.0, (n_steps - 1) * _DT_MS, n_steps)
-    for i, name in enumerate(names):
-        result[name] = columns[:, i]
-    return cast("SimulationResult", result)
+    table = np.empty((n_steps, len(names) + 1), dtype=np.float64)
+    table[:, 0] = np.linspace(0.0, (n_steps - 1) * _DT_MS, n_steps)
+    table[:, 1:] = columns
+    return cast("SimulationResult", table.view(dtype).reshape(n_steps))
