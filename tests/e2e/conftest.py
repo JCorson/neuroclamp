@@ -147,7 +147,7 @@ def state_tree() -> StateTree:
 
 
 @asynccontextmanager
-async def patch_get_state(tree: StateTree) -> AsyncGenerator[None]:
+async def patch_get_state(tree: StateTree) -> AsyncGenerator[None, None]:
     """Patch ``get_state`` on all substates to resolve within *tree*.
 
     Args:

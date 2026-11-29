@@ -131,7 +131,7 @@ jobs:
           - macos-latest
           - macos-15-intel
           - windows-latest
-        python: ["3.12", "3.13"]
+        python: ["3.12", "3.13", "3.14"]
     defaults:
       run:
         shell: bash
@@ -211,8 +211,13 @@ jobs:
     # The full app from the wheel with the ui extra, started from outside the
     # repository, then driven through a simulation in a headless browser.
     needs: check-dist
+    name: smoke-ui (${{ matrix.python }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
 
@@ -226,7 +231,7 @@ jobs:
 
       - name: Install the wheel with the ui extra
         run: |
-          uv venv "$RUNNER_TEMP/venv" --python 3.12
+          uv venv "$RUNNER_TEMP/venv" --python ${{ matrix.python }}
           wheel="$(ls dist/*manylinux*_x86_64.whl)"
           uv pip install --python "$RUNNER_TEMP/venv/bin/python" "${wheel}[ui]"
           "$RUNNER_TEMP/venv/bin/python" -I -c \

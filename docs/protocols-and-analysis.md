@@ -94,6 +94,17 @@ channel, and the gating variables. Related entry points:
 - `simulate_batch` — run any simulation function over many protocols on a
   process pool.
 
+A script that runs a process pool (`simulate_batch`, or a batch function on the
+Python backend) must start it under an `if __name__ == "__main__":` guard on
+macOS and Windows, and on Linux from Python 3.14. There each worker process
+imports the script, which fails without the guard. The batch functions on the
+Rust backend use threads and need no guard.
+
+```python
+if __name__ == "__main__":
+    results = list(neuroclamp.simulate_batch(neuron, protocols))
+```
+
 ### Compiled simulation
 
 Every runner above simulates with an integrator compiled in Rust by default.
