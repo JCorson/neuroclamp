@@ -10,16 +10,19 @@ traces live in tests/unit/test_calcium_transients.py.
 import dataclasses
 
 import numpy as np
+import pytest
 
 from neuroclamp.analysis.calcium_transients import (
+    _TAU_INITIAL_GUESS_MS,
     analyze_calcium_transients_from_result,
 )
 from neuroclamp.calcium import CalciumDynamics
 from neuroclamp.channels import GatingVariable, IonChannel, IonSpecies, NernstSpec
 from neuroclamp.clamp_simulations import simulate_current_clamp
-from neuroclamp.constants import PURKINJE
+from neuroclamp.constants import FI_CURVE, PURKINJE, TRN
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS, make_squid_giant_axon
+from neuroclamp.presets.protocols import build_protocol_from_preset
 from neuroclamp.protocols import step_current
 from neuroclamp.rates import VoltageOnlyFn
 
@@ -130,3 +133,29 @@ def test_mock_ca_channel_step_produces_recoverable_transient() -> None:
     # only check positivity / finiteness here.
     if transient.decay_tau is not None:
         assert np.isfinite(transient.decay_tau) and transient.decay_tau > 0.0
+
+
+def test_trn_spike_train_transients_have_positive_amplitude() -> None:
+    """Ca²⁺ transients in a TRN spike train are measured from the trough before them.
+
+    In the F-I Curve sweep, spikes ride on the decay of a large burst
+    transient.  Every transient has a positive amplitude and a rise before
+    its peak, transients that sum on an earlier one report no decay τ, and
+    no fit is reported as converged at the τ starting guess or below one
+    sample.
+    """
+    protocol = build_protocol_from_preset(FI_CURVE, TRN)[4]
+    result = simulate_current_clamp(NEURON_PRESETS[TRN](), protocol)
+    analysis = analyze_calcium_transients_from_result(result)
+    assert analysis is not None
+    assert analysis.transient_count > 1
+
+    dt_ms = float(result["time"][1] - result["time"][0])
+    for transient in analysis.transients:
+        assert transient.amplitude > 0.0
+        assert transient.time_to_peak > 0.0
+        if transient.decay_fit_converged:
+            assert transient.decay_tau is not None
+            assert transient.decay_tau != pytest.approx(_TAU_INITIAL_GUESS_MS)
+            assert transient.decay_tau >= dt_ms
+    assert any(t.decay_tau is None for t in analysis.transients)
