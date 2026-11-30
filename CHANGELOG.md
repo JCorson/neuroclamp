@@ -84,6 +84,10 @@ listed under **Changed** or **Removed**.
   instead of 0.0. Calls that omit it on a neuron with Ca²⁺ channels or Ca²⁺
   dynamics give different results; pass `initial_ca_i=0.0` to keep the old
   starting point.
+- The τ-V analysis (`analyze_tau_v()` and the app's τ-V panel) runs faster,
+  most of all on slow cases such as the Squid Giant Axon Na⁺ activation
+  protocol (about 1.6 times faster). Fitted time constants change only by
+  numerical-precision amounts, a few parts per million at most.
 
 ### Removed
 
