@@ -2,7 +2,7 @@
 
 Fits single- and (optionally) double-exponential models to the activation and
 inactivation phases of the current trace at each voltage step, extracting time
-constants that characterise channel kinetics across voltage.  Complements the
+constants that characterize channel kinetics across voltage.  Complements the
 steady-state I-V (:mod:`~neuroclamp.analysis.iv_curve`) and G-V
 (:mod:`~neuroclamp.analysis.gv_curve`) analyses.
 

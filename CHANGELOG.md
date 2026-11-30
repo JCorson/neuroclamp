@@ -87,7 +87,7 @@ listed under **Changed** or **Removed**.
 - The τ-V analysis (`analyze_tau_v()` and the app's τ-V panel) runs faster,
   most of all on slow cases such as the Squid Giant Axon Na⁺ activation
   protocol (about 1.6 times faster). Fitted time constants change only by
-  numerical-precision amounts, a few parts per million at most.
+  numerical-precision amounts, less than ten parts per million.
 
 ### Removed
 
