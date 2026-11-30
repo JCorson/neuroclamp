@@ -105,6 +105,19 @@ listed under **Changed** or **Removed**.
   and `find_coupled_equilibrium()` use the same `Ca_in`, so the resting
   potential they return no longer drifts when simulated, and
   `find_coupled_equilibrium()` returns `Ca_in` instead of 0.0 as its Ca²⁺.
+- Calcium transients that start before an earlier, larger transient has
+  decayed, as in a spike train or burst, are now measured from the trough
+  just before them. Their amplitude is always positive and their time to peak
+  is no longer 0. Before, their baseline could sit above their peak. Their
+  decay τ is now reported as `None` (shown as "—" in the app), because their
+  decay cannot be separated from the train. Before, they reported a
+  "converged" τ of 50 ms or about 0–1 ms, which also entered the mean decay
+  τ. `analyze_calcium_transients()` no longer reports a decay fit as
+  converged when its amplitude is not positive, and reports no τ for a decay
+  shorter than about three samples, such as a single-sample noise spike,
+  instead of a τ of about one sample that dragged down the mean. Mean decay τ changes for neurons that fire
+  repetitively, for example the Thalamic Reticular Nucleus, Thalamic Relay
+  and Purkinje neurons under the F-I Curve protocol.
 
 ## [0.1.0] - 2026-11-25
 
