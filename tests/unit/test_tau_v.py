@@ -6,10 +6,20 @@ tests against real HH simulations live in
 tests/integration/test_tau_v_simulation.py.
 """
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
+from scipy.optimize import curve_fit
 
 from neuroclamp.analysis.tau_v import (
+    _MAXFEV,
+    _TAU_FLOOR_MS,
+    _double_exp_decay_jac,
+    _fit_double_exp_decay,
+    _fit_single_exp,
+    _single_exp_decay_jac,
+    _single_exp_rise_jac,
     analyze_tau_v,
     compute_tau_v_point,
     double_exp_decay,
@@ -121,6 +131,137 @@ def _make_synth_sweep(
         rng = np.random.default_rng(rng_seed)
         i = i + rng.normal(0.0, noise_std, size=i.size)
     return t, i
+
+
+# ---------------------------------------------------------------------------
+# Analytic Jacobians of the model functions
+# ---------------------------------------------------------------------------
+
+
+def _central_difference_jacobian(
+    model: Callable[..., float | np.ndarray],
+    t: np.ndarray,
+    params: tuple[float, ...],
+    rel_step: float = 1e-6,
+) -> np.ndarray:
+    """Approximate a model's Jacobian with central differences.
+
+    Args:
+        model: The model function, called as ``model(t, *params)``.
+        t: Time points (ms).
+        params: Parameter values at which to differentiate.
+        rel_step: Step size relative to ``max(|p|, 1)`` for each parameter.
+
+    Returns:
+        An array of shape ``(t.size, len(params))``.
+    """
+    jac = np.empty((t.size, len(params)))
+    for k, value in enumerate(params):
+        h = rel_step * max(abs(value), 1.0)
+        up = list(params)
+        down = list(params)
+        up[k] = value + h
+        down[k] = value - h
+        jac[:, k] = (np.asarray(model(t, *up)) - np.asarray(model(t, *down))) / (
+            2.0 * h
+        )
+    return jac
+
+
+_JACOBIAN_CASES = [
+    (single_exp_rise, _single_exp_rise_jac, (-3.0, 2.5, 0.4)),
+    (single_exp_rise, _single_exp_rise_jac, (5.0, 0.01, -1.0)),
+    (single_exp_decay, _single_exp_decay_jac, (-3.0, 2.5, 0.4)),
+    (single_exp_decay, _single_exp_decay_jac, (5.0, 0.01, -1.0)),
+    (double_exp_decay, _double_exp_decay_jac, (1.0, 0.8, -0.5, 12.0, 0.1)),
+    (double_exp_decay, _double_exp_decay_jac, (-4.0, 0.02, 2.0, 40.0, -0.3)),
+]
+
+
+@pytest.mark.parametrize(("model", "jac", "params"), _JACOBIAN_CASES)
+def test_analytic_jacobian_matches_central_differences(model, jac, params):
+    """Each analytic Jacobian agrees with a central-difference approximation.
+
+    Args:
+        model: The model function.
+        jac: Its analytic Jacobian.
+        params: Parameter values at which to compare.
+    """
+    t = np.linspace(0.0, 50.0, 401)
+    expected = _central_difference_jacobian(model, t, params)
+    assert jac(t, *params) == pytest.approx(expected, rel=1e-5, abs=1e-8)
+
+
+@pytest.mark.parametrize(("model", "jac", "params"), _JACOBIAN_CASES)
+def test_analytic_jacobian_shape_and_offset_column(model, jac, params):
+    """The Jacobian has one row per sample, one column per parameter, and dy/dC = 1.
+
+    Args:
+        model: The model function.
+        jac: Its analytic Jacobian.
+        params: Parameter values at which to evaluate.
+    """
+    t = np.linspace(0.0, 50.0, 101)
+    result = jac(t, *params)
+    assert result.shape == (t.size, len(params))
+    assert result[:, -1] == pytest.approx(np.ones(t.size))
+
+
+@pytest.mark.parametrize(("model", "jac", "params"), _JACOBIAN_CASES)
+def test_analytic_jacobian_finite_at_tau_floor(model, jac, params):
+    """At the τ floor over a long window the Jacobian is finite with no overflow.
+
+    Args:
+        model: The model function.
+        jac: Its analytic Jacobian.
+        params: Parameter values; every τ is replaced by the floor.
+    """
+    floored = list(params)
+    for k in range(1, len(floored), 2):
+        floored[k] = _TAU_FLOOR_MS
+    t = np.linspace(0.0, 200.0, 10001)
+    with np.errstate(over="raise", invalid="raise", divide="raise", under="ignore"):
+        result = jac(t, *floored)
+    assert np.all(np.isfinite(result))
+
+
+def test_single_exp_fits_match_finite_difference_fit():
+    """Rise and decay fits with the analytic Jacobian match finite-difference fits."""
+    rng = np.random.default_rng(1)
+    t = np.linspace(0.0, 20.0, 1001)
+    bounds = ([-100.0, _TAU_FLOOR_MS, -100.0], [100.0, 200.0, 100.0])
+    for model, jac, true_params in [
+        (single_exp_rise, _single_exp_rise_jac, (-10.0, 0.7, 0.5)),
+        (single_exp_decay, _single_exp_decay_jac, (-8.0, 4.0, -1.0)),
+    ]:
+        y = np.asarray(model(t, *true_params)) + rng.normal(0.0, 0.1, t.size)
+        p0 = [-5.0, 1.0, 0.0]
+        reference, _ = curve_fit(model, t, y, p0=p0, bounds=bounds, maxfev=_MAXFEV)
+        fit = _fit_single_exp(model, jac, t, y, p0, bounds)
+        assert fit.converged is True
+        assert fit.tau_ms == pytest.approx(reference[1], rel=1e-5)
+        assert fit.amplitude == pytest.approx(reference[0], rel=1e-5)
+
+
+def test_double_exp_fit_matches_finite_difference_fit():
+    """The double-exp fit with the analytic Jacobian matches a finite-difference fit."""
+    rng = np.random.default_rng(2)
+    t = np.linspace(0.0, 100.0, 2001)
+    y = np.asarray(double_exp_decay(t, -6.0, 2.0, -3.0, 25.0, -0.5))
+    y = y + rng.normal(0.0, 0.05, t.size)
+    p0 = [-4.0, 1.0, -4.0, 20.0, 0.0]
+    bounds = (
+        [-100.0, _TAU_FLOOR_MS, -100.0, _TAU_FLOOR_MS, -100.0],
+        [100.0, 200.0, 100.0, 200.0, 100.0],
+    )
+    reference, _ = curve_fit(
+        double_exp_decay, t, y, p0=p0, bounds=bounds, maxfev=_MAXFEV
+    )
+    ref_fast, ref_slow = sorted((reference[1], reference[3]))
+    fit = _fit_double_exp_decay(t, y, p0, bounds)
+    assert fit.converged is True
+    assert fit.tau_fast_ms == pytest.approx(ref_fast, rel=1e-5)
+    assert fit.tau_slow_ms == pytest.approx(ref_slow, rel=1e-5)
 
 
 # ---------------------------------------------------------------------------
