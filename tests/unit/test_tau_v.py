@@ -168,38 +168,47 @@ def _central_difference_jacobian(
     return jac
 
 
+# Each case is (model, Jacobian, parameter values, indices of the τ parameters).
 _JACOBIAN_CASES = [
-    (single_exp_rise, _single_exp_rise_jac, (-3.0, 2.5, 0.4)),
-    (single_exp_rise, _single_exp_rise_jac, (5.0, 0.01, -1.0)),
-    (single_exp_decay, _single_exp_decay_jac, (-3.0, 2.5, 0.4)),
-    (single_exp_decay, _single_exp_decay_jac, (5.0, 0.01, -1.0)),
-    (double_exp_decay, _double_exp_decay_jac, (1.0, 0.8, -0.5, 12.0, 0.1)),
-    (double_exp_decay, _double_exp_decay_jac, (-4.0, 0.02, 2.0, 40.0, -0.3)),
+    (single_exp_rise, _single_exp_rise_jac, (-3.0, 2.5, 0.4), (1,)),
+    (single_exp_rise, _single_exp_rise_jac, (5.0, 0.01, -1.0), (1,)),
+    (single_exp_decay, _single_exp_decay_jac, (-3.0, 2.5, 0.4), (1,)),
+    (single_exp_decay, _single_exp_decay_jac, (5.0, 0.01, -1.0), (1,)),
+    (double_exp_decay, _double_exp_decay_jac, (1.0, 0.8, -0.5, 12.0, 0.1), (1, 3)),
+    (
+        double_exp_decay,
+        _double_exp_decay_jac,
+        (-4.0, 0.02, 2.0, 40.0, -0.3),
+        (1, 3),
+    ),
 ]
+_CASE_NAMES = ("model", "jac", "params", "tau_indices")
 
 
-@pytest.mark.parametrize(("model", "jac", "params"), _JACOBIAN_CASES)
-def test_analytic_jacobian_matches_central_differences(model, jac, params):
+@pytest.mark.parametrize(_CASE_NAMES, _JACOBIAN_CASES)
+def test_analytic_jacobian_matches_central_differences(model, jac, params, tau_indices):
     """Each analytic Jacobian agrees with a central-difference approximation.
 
     Args:
         model: The model function.
         jac: Its analytic Jacobian.
         params: Parameter values at which to compare.
+        tau_indices: Positions of the τ parameters; unused here.
     """
     t = np.linspace(0.0, 50.0, 401)
     expected = _central_difference_jacobian(model, t, params)
     assert jac(t, *params) == pytest.approx(expected, rel=1e-5, abs=1e-8)
 
 
-@pytest.mark.parametrize(("model", "jac", "params"), _JACOBIAN_CASES)
-def test_analytic_jacobian_shape_and_offset_column(model, jac, params):
+@pytest.mark.parametrize(_CASE_NAMES, _JACOBIAN_CASES)
+def test_analytic_jacobian_shape_and_offset_column(model, jac, params, tau_indices):
     """The Jacobian has one row per sample, one column per parameter, and dy/dC = 1.
 
     Args:
-        model: The model function.
+        model: The model function; unused here.
         jac: Its analytic Jacobian.
         params: Parameter values at which to evaluate.
+        tau_indices: Positions of the τ parameters; unused here.
     """
     t = np.linspace(0.0, 50.0, 101)
     result = jac(t, *params)
@@ -207,17 +216,18 @@ def test_analytic_jacobian_shape_and_offset_column(model, jac, params):
     assert result[:, -1] == pytest.approx(np.ones(t.size))
 
 
-@pytest.mark.parametrize(("model", "jac", "params"), _JACOBIAN_CASES)
-def test_analytic_jacobian_finite_at_tau_floor(model, jac, params):
+@pytest.mark.parametrize(_CASE_NAMES, _JACOBIAN_CASES)
+def test_analytic_jacobian_finite_at_tau_floor(model, jac, params, tau_indices):
     """At the τ floor over a long window the Jacobian is finite with no overflow.
 
     Args:
-        model: The model function.
+        model: The model function; unused here.
         jac: Its analytic Jacobian.
         params: Parameter values; every τ is replaced by the floor.
+        tau_indices: Positions of the τ parameters in *params*.
     """
     floored = list(params)
-    for k in range(1, len(floored), 2):
+    for k in tau_indices:
         floored[k] = _TAU_FLOOR_MS
     t = np.linspace(0.0, 200.0, 10001)
     with np.errstate(over="raise", invalid="raise", divide="raise", under="ignore"):
@@ -241,6 +251,7 @@ def test_single_exp_fits_match_finite_difference_fit():
         assert fit.converged is True
         assert fit.tau_ms == pytest.approx(reference[1], rel=1e-5)
         assert fit.amplitude == pytest.approx(reference[0], rel=1e-5)
+        assert fit.offset == pytest.approx(reference[2], rel=1e-5, abs=1e-8)
 
 
 def test_double_exp_fit_matches_finite_difference_fit():
@@ -257,11 +268,17 @@ def test_double_exp_fit_matches_finite_difference_fit():
     reference, _ = curve_fit(
         double_exp_decay, t, y, p0=p0, bounds=bounds, maxfev=_MAXFEV
     )
-    ref_fast, ref_slow = sorted((reference[1], reference[3]))
+    (amp_fast, tau_fast), (amp_slow, tau_slow) = sorted(
+        [(reference[0], reference[1]), (reference[2], reference[3])],
+        key=lambda component: component[1],
+    )
     fit = _fit_double_exp_decay(t, y, p0, bounds)
     assert fit.converged is True
-    assert fit.tau_fast_ms == pytest.approx(ref_fast, rel=1e-5)
-    assert fit.tau_slow_ms == pytest.approx(ref_slow, rel=1e-5)
+    assert fit.tau_fast_ms == pytest.approx(tau_fast, rel=1e-5)
+    assert fit.tau_slow_ms == pytest.approx(tau_slow, rel=1e-5)
+    assert fit.amplitude_fast == pytest.approx(amp_fast, rel=1e-5)
+    assert fit.amplitude_slow == pytest.approx(amp_slow, rel=1e-5)
+    assert fit.offset == pytest.approx(reference[4], rel=1e-5, abs=1e-8)
 
 
 # ---------------------------------------------------------------------------
