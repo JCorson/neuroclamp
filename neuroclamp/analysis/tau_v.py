@@ -2,7 +2,7 @@
 
 Fits single- and (optionally) double-exponential models to the activation and
 inactivation phases of the current trace at each voltage step, extracting time
-constants that characterise channel kinetics across voltage.  Complements the
+constants that characterize channel kinetics across voltage.  Complements the
 steady-state I-V (:mod:`~neuroclamp.analysis.iv_curve`) and G-V
 (:mod:`~neuroclamp.analysis.gv_curve`) analyses.
 
@@ -269,6 +269,101 @@ def double_exp_decay(
     return A1 * np.exp(-t / tau1) + A2 * np.exp(-t / tau2) + C
 
 
+# The Jacobians below give curve_fit exact derivatives in place of finite
+# differences, which saves one model evaluation per parameter on every solver
+# step.  They are finite for every point the fits evaluate: t >= 0 and the
+# bounded solver keeps tau >= _TAU_FLOOR_MS > 0, so exp(-t / tau) lies in
+# (0, 1] and can only underflow to zero, while t / tau**2 stays finite.
+
+
+def _single_exp_rise_jac(
+    t: np.ndarray,
+    A: float,
+    tau: float,
+    C: float,
+) -> np.ndarray:
+    """Evaluate the Jacobian of :func:`single_exp_rise` with respect to its parameters.
+
+    Args:
+        t: Time in ms (1-D array, ``t >= 0``).
+        A: Plateau amplitude.
+        tau: Activation time constant (ms), ``tau > 0``.
+        C: Baseline offset; unused, present to match the model signature
+            that ``curve_fit`` passes to the Jacobian.
+
+    Returns:
+        An array of shape ``(t.size, 3)`` holding the partial derivatives
+        with respect to ``[A, tau, C]`` at each time point.
+    """
+    e = np.exp(-t / tau)
+    jac = np.empty((t.size, 3))
+    jac[:, 0] = 1.0 - e
+    jac[:, 1] = -A * e * t / (tau * tau)
+    jac[:, 2] = 1.0
+    return jac
+
+
+def _single_exp_decay_jac(
+    t: np.ndarray,
+    A: float,
+    tau: float,
+    C: float,
+) -> np.ndarray:
+    """Evaluate the Jacobian of :func:`single_exp_decay` with respect to its parameters.
+
+    Args:
+        t: Time in ms (1-D array, ``t >= 0``).
+        A: Initial amplitude above the asymptote.
+        tau: Inactivation time constant (ms), ``tau > 0``.
+        C: Asymptote; unused, present to match the model signature that
+            ``curve_fit`` passes to the Jacobian.
+
+    Returns:
+        An array of shape ``(t.size, 3)`` holding the partial derivatives
+        with respect to ``[A, tau, C]`` at each time point.
+    """
+    e = np.exp(-t / tau)
+    jac = np.empty((t.size, 3))
+    jac[:, 0] = e
+    jac[:, 1] = A * e * t / (tau * tau)
+    jac[:, 2] = 1.0
+    return jac
+
+
+def _double_exp_decay_jac(
+    t: np.ndarray,
+    A1: float,
+    tau1: float,
+    A2: float,
+    tau2: float,
+    C: float,
+) -> np.ndarray:
+    """Evaluate the Jacobian of :func:`double_exp_decay` with respect to its parameters.
+
+    Args:
+        t: Time in ms (1-D array, ``t >= 0``).
+        A1: First component amplitude.
+        tau1: First component time constant (ms), ``tau1 > 0``.
+        A2: Second component amplitude.
+        tau2: Second component time constant (ms), ``tau2 > 0``.
+        C: Asymptote; unused, present to match the model signature that
+            ``curve_fit`` passes to the Jacobian.
+
+    Returns:
+        An array of shape ``(t.size, 5)`` holding the partial derivatives
+        with respect to ``[A1, tau1, A2, tau2, C]`` at each time point.
+    """
+    e1 = np.exp(-t / tau1)
+    e2 = np.exp(-t / tau2)
+    jac = np.empty((t.size, 5))
+    jac[:, 0] = e1
+    jac[:, 1] = A1 * e1 * t / (tau1 * tau1)
+    jac[:, 2] = e2
+    jac[:, 3] = A2 * e2 * t / (tau2 * tau2)
+    jac[:, 4] = 1.0
+    return jac
+
+
 def _slice_step_window(
     time: np.ndarray,
     current: np.ndarray,
@@ -340,6 +435,7 @@ def _peak_index_in_window(current_window: np.ndarray) -> int:
 
 def _fit_single_exp(
     model: Callable[..., float | np.ndarray],
+    jac: Callable[..., np.ndarray],
     t: np.ndarray,
     y: np.ndarray,
     p0: list[float],
@@ -350,6 +446,8 @@ def _fit_single_exp(
     Args:
         model: A function of signature ``(t, A, tau, C) -> y`` such as
             :func:`single_exp_rise` or :func:`single_exp_decay`.
+        jac: The Jacobian of *model* with respect to ``[A, tau, C]``, with the
+            same signature, returning an array of shape ``(t.size, 3)``.
         t: Independent variable (ms), starting at zero.
         y: Dependent variable (current samples).
         p0: Initial guesses for ``[A, tau, C]``.
@@ -360,7 +458,7 @@ def _fit_single_exp(
         when ``curve_fit`` raises.
     """
     try:
-        popt, _ = curve_fit(model, t, y, p0=p0, bounds=bounds, maxfev=_MAXFEV)
+        popt, _ = curve_fit(model, t, y, p0=p0, bounds=bounds, jac=jac, maxfev=_MAXFEV)
     except (RuntimeError, ValueError, TypeError) as exc:
         logger.debug("single-exp fit failed: %s", exc)
         return ExponentialFit(
@@ -404,7 +502,13 @@ def _fit_double_exp_decay(
     """
     try:
         popt, _ = curve_fit(
-            double_exp_decay, t, y, p0=p0, bounds=bounds, maxfev=_MAXFEV
+            double_exp_decay,
+            t,
+            y,
+            p0=p0,
+            bounds=bounds,
+            jac=_double_exp_decay_jac,
+            maxfev=_MAXFEV,
         )
     except (RuntimeError, ValueError, TypeError) as exc:
         logger.debug("double-exp fit failed: %s", exc)
@@ -527,7 +631,9 @@ def compute_tau_v_point(
         offset_seed = float(np.clip(baseline, c_lo + 1e-9, c_hi - 1e-9))
         p0 = [amp_seed, tau_seed, offset_seed]
         bounds = ([a_lo, _TAU_FLOOR_MS, c_lo], [a_hi, tau_max, c_hi])
-        fit = _fit_single_exp(single_exp_rise, t_act, i_act, p0, bounds)
+        fit = _fit_single_exp(
+            single_exp_rise, _single_exp_rise_jac, t_act, i_act, p0, bounds
+        )
         if fit.converged and not _tau_is_bound_pinned(fit.tau_ms):
             tau_act = fit.tau_ms
             activation_converged = True
@@ -555,7 +661,9 @@ def compute_tau_v_point(
             offset_seed = float(np.clip(end_value, c_lo + 1e-9, c_hi - 1e-9))
             p0 = [amp_seed, tau_seed, offset_seed]
             bounds = ([a_lo, _TAU_FLOOR_MS, c_lo], [a_hi, tau_max, c_hi])
-            single_fit = _fit_single_exp(single_exp_decay, t_inact, i_inact, p0, bounds)
+            single_fit = _fit_single_exp(
+                single_exp_decay, _single_exp_decay_jac, t_inact, i_inact, p0, bounds
+            )
 
             if single_fit.converged and not _tau_is_bound_pinned(single_fit.tau_ms):
                 tau_inact = single_fit.tau_ms
