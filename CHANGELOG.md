@@ -111,9 +111,9 @@ listed under **Changed** or **Removed**.
   `find_coupled_equilibrium()` returns `Ca_in` instead of 0.0 as its Ca²⁺.
 - Calcium transients in spike trains and bursts are now measured one by one.
   Each transient is measured from the trough just before it, found after the
-  previous transient's peak, with its baseline taken from a straight line
-  fitted to the samples leading into that trough. Its amplitude and time to
-  peak describe that transient alone, and its amplitude is always positive.
+  previous transient's peak (or the mean of the samples leading into it when
+  they are flat). Its amplitude and time to peak describe that transient
+  alone, and its amplitude is always positive.
   Before, transients on a rising staircase were measured from the baseline
   before the whole train, so their amplitude and time to peak were
   cumulative; a transient on an earlier one's tail could get a baseline above
@@ -121,8 +121,8 @@ listed under **Changed** or **Removed**.
   amplitude abruptly.
 - Calcium decay τ is now fitted toward a free asymptote over the decay up to
   the trough before the next transient, and is reported only when that decay
-  lasts at least two time constants and follows a single exponential;
-  otherwise it is `None` (shown as "—" in the app). Before, the fit was held
+  lasts at least one time constant, follows a single exponential, and pins τ
+  down; otherwise it is `None` (shown as "—" in the app). Before, the fit was held
   at the transient's baseline and ran into the next transient's rise, so τ
   inside trains was biased while reported as converged: for example 57 ms
   instead of 20 ms for the first transient of a fast train, and around 200 ms
@@ -133,9 +133,14 @@ listed under **Changed** or **Removed**.
   single-sample noise spike. Mean decay τ changes for neurons that fire
   repetitively (Purkinje, Subthalamic Nucleus, Thalamic Reticular Nucleus,
   Thalamic Relay, CA1 pyramidal): far fewer transients report a τ, and those
-  that do lie close to the preset's `tau_ca`. Under the standard protocols
-  the CA1 neuron reports almost no τ, because they do not leave the 200 ms
-  of quiet decay its 100 ms `tau_ca` needs.
+  that do lie close to the preset's `tau_ca`. Short protocols, such as the
+  Action Potential protocol and the voltage-clamp I-V Curve, Na+ Channel
+  Activation and Steady-State Inactivation protocols, now mostly report no
+  τ, because the trace ends a few ms after the transient; before, they
+  reported a τ fitted toward the baseline that could be off by 50% or
+  more. Under the standard protocols the CA1 neuron reports almost no τ,
+  because they do not leave 100 ms of quiet decay for its 100 ms
+  `tau_ca`.
 
 ## [0.1.0] - 2026-11-25
 
