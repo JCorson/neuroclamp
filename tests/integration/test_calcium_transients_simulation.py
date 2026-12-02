@@ -260,16 +260,15 @@ def test_thalamic_relay_burst_tail_decay_tau_matches_tau_ca() -> None:
         assert tau == pytest.approx(tau_ca, rel=0.1)
 
 
-def test_ca1_reports_no_decay_tau_far_above_tau_ca() -> None:
-    """CA1 transients in an F-I Curve never report a τ far above ``tau_ca``.
+def test_ca1_f_i_curve_reports_no_decay_tau() -> None:
+    """CA1 transients in an F-I Curve report no decay τ.
 
-    During a depolarizing step Ca²⁺ relaxes toward a raised plateau rather
-    than the pre-step baseline; fitting toward that baseline would report τ
-    of hundreds of ms to seconds.  Reported values stay at or below
-    ``tau_ca``, up to a 20% margin.
+    During a depolarizing step Ca²⁺ relaxes toward a raised plateau, and the
+    protocol never leaves the 100 ms of quiet decay that the preset's 100 ms
+    ``tau_ca`` needs, so no transient's decay can be measured.  Fitting
+    toward the pre-step baseline would report τ of hundreds of ms to
+    seconds.
     """
-    tau_ca = _tau_ca_ms(CA1_PYRAMIDAL)
-    for tau in (
-        tau for sweep in _reported_taus(CA1_PYRAMIDAL, FI_CURVE) for tau in sweep
-    ):
-        assert tau <= 1.2 * tau_ca
+    taus = _reported_taus(CA1_PYRAMIDAL, FI_CURVE)
+    assert taus
+    assert all(not sweep for sweep in taus)
