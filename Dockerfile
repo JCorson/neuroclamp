@@ -8,7 +8,7 @@
 # The app imports neuroclamp from /app rather than installing it, so the
 # extension module built here is copied into /app/neuroclamp below. Without
 # it the app would fall back to the slower Python integrator.
-FROM ghcr.io/astral-sh/uv:0.13.9-python3.13-trixie-slim AS core
+FROM ghcr.io/astral-sh/uv:0.13.11-python3.13-trixie-slim AS core
 
 # A C toolchain for linking, and unzip to pull the module out of the wheel.
 RUN apt-get update \
@@ -36,7 +36,7 @@ RUN --mount=type=cache,target=/opt/cargo/registry \
     && unzip -j /wheels/*.whl "neuroclamp/_core*" -d /core
 
 # --- Stage 2: the app image. ---------------------------------------------
-FROM ghcr.io/astral-sh/uv:0.13.9-python3.13-trixie-slim
+FROM ghcr.io/astral-sh/uv:0.13.11-python3.13-trixie-slim
 
 # Reflex's bun installer needs curl and unzip.
 RUN apt-get update \
