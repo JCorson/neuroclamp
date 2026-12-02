@@ -432,6 +432,48 @@ _TRAIN_TAU_MS = 20.0
 _TRAIN_STEP_UM = 0.4
 
 
+def _sum_of_transients_uM(
+    onsets_ms: list[float],
+    steps_uM: list[float],
+    tau_ms: float,
+    total_ms: float,
+    *,
+    baseline_uM: float = 0.1,
+    rise_ms: float = 0.5,
+    noise_uM: float = 0.0,
+    seed: int = 0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Create a [Ca²⁺]ᵢ trace of linearly summing transients with a common τ.
+
+    Each transient rises linearly by its step over ``rise_ms`` and then
+    decays with ``tau_ms``, as Ca²⁺ entering a single pool with first-order
+    removal does.
+
+    Args:
+        onsets_ms: Rise onset of each transient (ms).
+        steps_uM: Size of each transient's step (µM).
+        tau_ms: Decay time constant shared by all transients (ms).
+        total_ms: Total trace duration (ms).
+        baseline_uM: Resting [Ca²⁺]ᵢ (µM).
+        rise_ms: Duration of each rise (ms).
+        noise_uM: Standard deviation of added Gaussian noise (µM).
+        seed: Seed for the noise generator.
+
+    Returns:
+        Tuple ``(time, ca_i_mM)``.
+    """
+    t = _make_time(total_ms)
+    ca_uM = np.full_like(t, baseline_uM)
+    for onset, step in zip(onsets_ms, steps_uM, strict=True):
+        rising = (t >= onset) & (t < onset + rise_ms)
+        ca_uM[rising] += step * (t[rising] - onset) / rise_ms
+        decaying = t >= onset + rise_ms
+        ca_uM[decaying] += step * np.exp(-(t[decaying] - onset - rise_ms) / tau_ms)
+    if noise_uM > 0.0:
+        ca_uM += noise_uM * np.random.default_rng(seed).standard_normal(len(t))
+    return t, ca_uM / _MM_TO_UM
+
+
 def _summing_train_uM() -> tuple[np.ndarray, np.ndarray]:
     """Create a [Ca²⁺]ᵢ trace with a large transient followed by a fast train.
 
@@ -443,20 +485,9 @@ def _summing_train_uM() -> tuple[np.ndarray, np.ndarray]:
     Returns:
         Tuple ``(time, ca_i_mM)``.
     """
-    t = _make_time(200.0)
-    baseline_uM = 0.1
-    ca_uM = np.full_like(t, baseline_uM)
-    rise_ms = 0.5
     onsets = [20.0] + [30.0 + 7.0 * k for k in range(7)]
     steps = [5.0] + [_TRAIN_STEP_UM] * 7
-    for onset, step in zip(onsets, steps, strict=True):
-        rising = (t >= onset) & (t < onset + rise_ms)
-        ca_uM[rising] += step * (t[rising] - onset) / rise_ms
-        decaying = t >= onset + rise_ms
-        ca_uM[decaying] += step * np.exp(
-            -(t[decaying] - onset - rise_ms) / _TRAIN_TAU_MS
-        )
-    return t, ca_uM / _MM_TO_UM
+    return _sum_of_transients_uM(onsets, steps, _TRAIN_TAU_MS, 200.0)
 
 
 def test_transient_riding_on_previous_decay_has_positive_amplitude():
@@ -478,22 +509,163 @@ def test_transient_riding_on_previous_decay_has_positive_amplitude():
         assert transient.amplitude == pytest.approx(_TRAIN_STEP_UM, rel=0.25)
 
 
-def test_transient_riding_on_previous_decay_reports_no_decay_tau():
-    """Summing transients report no decay τ and do not enter the mean τ.
+def test_transient_followed_closely_reports_no_decay_tau():
+    """Transients whose decay is cut off by the next one within 2τ report no τ.
 
-    Only the first, isolated transient's decay can be measured; it recovers
-    the true τ, and the mean τ equals it.
+    In the summing train, every transient but the last is followed by
+    another before its decay has lasted two time constants, so their τ
+    cannot be separated from the asymptote.  None of them enters the mean τ.
     """
     t, ca = _summing_train_uM()
     result = analyze_calcium_transients(t, ca)
 
-    first = result.transients[0]
-    assert first.decay_fit_converged is True
-    assert first.decay_tau == pytest.approx(_TRAIN_TAU_MS, rel=0.1)
-    for transient in result.transients[1:]:
+    assert result.transient_count == 8
+    for transient in result.transients[:-1]:
         assert transient.decay_tau is None
         assert transient.decay_fit_converged is False
-    assert result.mean_decay_tau == pytest.approx(first.decay_tau)
+
+
+def test_last_transient_of_summing_train_recovers_true_tau():
+    """The last transient of a summing train recovers the true τ.
+
+    Its decay runs toward the level the whole train relaxes to, well below
+    its own trough; the fit with a free asymptote recovers the true τ, and
+    the mean τ equals it.
+    """
+    t, ca = _summing_train_uM()
+    result = analyze_calcium_transients(t, ca)
+
+    last = result.transients[-1]
+    assert last.decay_fit_converged is True
+    assert last.decay_tau == pytest.approx(_TRAIN_TAU_MS, rel=0.02)
+    assert result.mean_decay_tau == pytest.approx(last.decay_tau)
+
+
+@pytest.mark.parametrize("spacing_ms", [45.0, 60.0])
+def test_transients_on_decaying_tail_recover_true_tau(spacing_ms: float):
+    """Transients on a large transient's tail, spaced over 2τ apart, recover τ.
+
+    A 5 µM transient is followed by 0.4 µM transients whose baselines sit on
+    its still-decaying tail.  Holding the asymptote at the baseline would
+    bias τ low; with a free asymptote every transient recovers the true τ.
+
+    Args:
+        spacing_ms: Interval between the transients (ms).
+    """
+    onsets = [20.0 + spacing_ms * k for k in range(5)]
+    steps = [5.0] + [_TRAIN_STEP_UM] * 4
+    t, ca = _sum_of_transients_uM(onsets, steps, _TRAIN_TAU_MS, onsets[-1] + 200.0)
+    result = analyze_calcium_transients(t, ca)
+
+    assert result.transient_count == 5
+    for transient in result.transients:
+        assert transient.decay_fit_converged is True
+        assert transient.decay_tau == pytest.approx(_TRAIN_TAU_MS, rel=0.02)
+
+
+def test_close_transients_on_decaying_tail_report_tau_only_for_last():
+    """Transients 15 ms apart on a large tail report τ only for the last one.
+
+    Their decays last under 2τ before the next transient, where a fit would
+    return a short τ that looks converged; no τ is reported for them.
+    """
+    onsets = [20.0 + 15.0 * k for k in range(5)]
+    steps = [5.0] + [_TRAIN_STEP_UM] * 4
+    t, ca = _sum_of_transients_uM(onsets, steps, _TRAIN_TAU_MS, 300.0)
+    result = analyze_calcium_transients(t, ca)
+
+    assert result.transient_count == 5
+    for transient in result.transients[:-1]:
+        assert transient.decay_tau is None
+    assert result.transients[-1].decay_tau == pytest.approx(_TRAIN_TAU_MS, rel=0.02)
+
+
+@pytest.mark.parametrize(("gap_ms", "first_tau_reported"), [(7.0, False), (50.0, True)])
+def test_spike_pair_decay_window_excludes_next_rise(
+    gap_ms: float, first_tau_reported: bool
+):
+    """The first transient of a pair is fitted only up to the trough before the second.
+
+    With the second transient 7 ms later the first decay is too short to
+    measure and reports no τ; with 50 ms between them both recover the true
+    τ.  The second transient always does.
+
+    Args:
+        gap_ms: Interval between the two transients (ms).
+        first_tau_reported: Whether the first transient should report a τ.
+    """
+    t, ca = _sum_of_transients_uM(
+        [20.0, 20.0 + gap_ms], [_TRAIN_STEP_UM] * 2, _TRAIN_TAU_MS, 300.0
+    )
+    result = analyze_calcium_transients(t, ca)
+
+    assert result.transient_count == 2
+    first, second = result.transients
+    if first_tau_reported:
+        assert first.decay_tau == pytest.approx(_TRAIN_TAU_MS, rel=0.02)
+    else:
+        assert first.decay_tau is None
+    assert second.decay_tau == pytest.approx(_TRAIN_TAU_MS, rel=0.02)
+
+
+@pytest.mark.parametrize(("tau_ms", "total_ms"), [(20.0, 400.0), (100.0, 700.0)])
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_isolated_noisy_transient_recovers_tau(
+    tau_ms: float, total_ms: float, seed: int
+):
+    """The free-asymptote fit recovers τ from an isolated transient with noise.
+
+    Args:
+        tau_ms: True decay τ (ms).
+        total_ms: Trace duration (ms), long enough to cover the decay.
+        seed: Noise seed.
+    """
+    t, ca = _sum_of_transients_uM(
+        [20.0], [1.0], tau_ms, total_ms, noise_uM=0.005, seed=seed
+    )
+    result = analyze_calcium_transients(t, ca)
+
+    assert result.transient_count == 1
+    assert result.transients[0].decay_fit_converged is True
+    assert result.transients[0].decay_tau == pytest.approx(tau_ms, rel=0.03)
+
+
+@pytest.mark.parametrize(("window_ms", "expect_tau"), [(30.0, False), (50.0, True)])
+def test_fit_decay_requires_window_of_two_tau(window_ms: float, expect_tau: bool):
+    """`_fit_decay` reports τ only when the window lasts at least 2τ.
+
+    Args:
+        window_ms: Length of the decay window (ms).
+        expect_tau: Whether a τ should be reported.
+    """
+    from neuroclamp.analysis.calcium_transients import _fit_decay
+
+    t_decay = np.arange(0.0, window_ms, _DT)
+    ca_decay = 0.1 + 0.4 * np.exp(-t_decay / 20.0)
+    tau, converged = _fit_decay(t_decay, ca_decay, 0.5, 0.1)
+    if expect_tau:
+        assert converged is True
+        assert tau == pytest.approx(20.0, rel=1e-3)
+    else:
+        assert tau is None
+        assert converged is False
+
+
+def test_fit_decay_rejects_decay_that_is_not_single_exponential():
+    """`_fit_decay` reports no τ when the decay is far from a single exponential.
+
+    An oscillation of a quarter of the amplitude on top of the decay, as from
+    ongoing Ca²⁺ influx during fast firing, leaves a large residual.
+    """
+    from neuroclamp.analysis.calcium_transients import _fit_decay
+
+    t_decay = np.arange(0.0, 50.0, _DT)
+    ca_decay = (
+        0.1 + 0.4 * np.exp(-t_decay / 5.0) + 0.1 * np.sin(2.0 * np.pi * t_decay / 10.0)
+    )
+    tau, converged = _fit_decay(t_decay, ca_decay, float(ca_decay[0]), 0.1)
+    assert tau is None
+    assert converged is False
 
 
 @pytest.mark.parametrize("baseline_uM", [1.0, 1.1])
