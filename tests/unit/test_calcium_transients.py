@@ -506,7 +506,7 @@ def test_transient_riding_on_previous_decay_has_positive_amplitude():
         assert transient.baseline_concentration < transient.peak_concentration
         assert transient.time_to_peak > 0.0
     for transient in result.transients[1:]:
-        assert transient.amplitude == pytest.approx(_TRAIN_STEP_UM, rel=0.25)
+        assert transient.amplitude == pytest.approx(_TRAIN_STEP_UM, rel=0.1)
 
 
 def test_transient_followed_closely_reports_no_decay_tau():
@@ -733,3 +733,56 @@ def test_noise_spikes_do_not_drag_down_mean_decay_tau():
 
     assert result.transient_count == 4
     assert result.mean_decay_tau == pytest.approx(20.0, rel=0.1)
+
+
+@pytest.mark.parametrize(("tau_ms", "total_ms"), [(20.0, 300.0), (100.0, 700.0)])
+def test_staircase_train_measures_each_transient_from_its_own_trough(
+    tau_ms: float, total_ms: float
+):
+    """Each transient of a rising staircase is measured from the trough before it.
+
+    Equal 0.4 µM steps every 7 ms sum so that every peak is higher than the
+    last.  Each transient's amplitude and time to peak describe its own step,
+    not the cumulative rise from the baseline before the train, and the last
+    transient recovers the true τ.  With τ = 100 ms the first steps are
+    below the detection prominence and merge into the first detected
+    transient, so the amplitude and time-to-peak assertions cover the
+    transients after the first detected one.
+
+    Args:
+        tau_ms: True decay τ (ms).
+        total_ms: Trace duration (ms), long enough to cover the last decay.
+    """
+    onsets = [20.0 + 7.0 * k for k in range(8)]
+    t, ca = _sum_of_transients_uM(onsets, [_TRAIN_STEP_UM] * 8, tau_ms, total_ms)
+    result = analyze_calcium_transients(t, ca)
+
+    assert result.transient_count >= 5
+    baselines = [tr.baseline_concentration for tr in result.transients]
+    assert all(b2 > b1 for b1, b2 in zip(baselines, baselines[1:], strict=False))
+    for transient in result.transients[1:]:
+        assert transient.amplitude == pytest.approx(_TRAIN_STEP_UM, rel=0.05)
+        assert transient.time_to_peak == pytest.approx(0.5, abs=0.25)
+    last = result.transients[-1]
+    assert last.decay_fit_converged is True
+    assert last.decay_tau == pytest.approx(tau_ms, rel=0.02)
+
+
+@pytest.mark.parametrize("step_uM", [0.30, 0.34, 0.38, 0.42, 0.46])
+def test_transient_on_large_tail_amplitude_tracks_step_smoothly(step_uM: float):
+    """A transient on a large transient's tail has the amplitude of its own step.
+
+    The baseline follows the still-decaying tail, so the amplitude and τ do
+    not jump as the step grows past the point where the tail before it
+    rises above the peak.
+
+    Args:
+        step_uM: Size of the small transient's step (µM).
+    """
+    t, ca = _sum_of_transients_uM([20.0, 82.0], [5.0, step_uM], _TRAIN_TAU_MS, 300.0)
+    result = analyze_calcium_transients(t, ca)
+
+    assert result.transient_count == 2
+    small = result.transients[1]
+    assert small.amplitude == pytest.approx(step_uM, rel=0.03)
+    assert small.decay_tau == pytest.approx(_TRAIN_TAU_MS, rel=0.02)

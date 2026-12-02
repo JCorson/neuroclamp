@@ -96,8 +96,13 @@ _MAX_DECAY_FIT_RMS_FRACTION: float = 0.1
 #: falls below baseline + this fraction of the peak-to-baseline amplitude.
 _ONSET_AMPLITUDE_FRACTION: float = 0.1
 
-#: Pre-onset window (ms) used to compute a per-transient baseline.
+#: Window (ms) ending at the trough before a transient, fitted with a
+#: straight line to compute its baseline.
 _BASELINE_WINDOW_MS: float = 10.0
+
+#: Fewest samples in the baseline window for a line fit; with fewer, the
+#: trough sample is the baseline.
+_MIN_BASELINE_FIT_SAMPLES: int = 3
 
 #: Fraction of the trace used as the global pre-stimulus baseline.
 _GLOBAL_BASELINE_FRACTION: float = 0.05
@@ -112,11 +117,11 @@ class CalciumTransient:
         onset_time: Time at which the rise from baseline begins (ms).
         peak_time: Time of peak [Ca²⁺]ᵢ (ms).
         peak_concentration: Peak [Ca²⁺]ᵢ (µM).
-        baseline_concentration: Per-transient baseline [Ca²⁺]ᵢ (µM).  This is
-            the mean of a short window ending at the trough before the rise,
-            or the trough itself when the transient starts before a larger
-            preceding transient has decayed (summing transients in a spike
-            train).
+        baseline_concentration: Per-transient baseline [Ca²⁺]ᵢ (µM): the
+            level at the trough just before the rise (found after the
+            previous transient's peak), from a straight line fitted to the
+            samples leading into that trough, so it follows a baseline still
+            decaying on an earlier transient's tail.
         amplitude: ``peak_concentration - baseline_concentration`` (µM);
             always positive.
         time_to_peak: Duration from onset to peak (ms).
@@ -456,45 +461,56 @@ def _find_onset(
     return search_floor_idx
 
 
-def _per_transient_baseline(
+def _baseline_before_peak(
+    time: np.ndarray,
     ca_uM: np.ndarray,
     peak_idx: int,
-    left_base: int,
+    trough_search_start: int,
+    window_floor: int,
     window_samples: int,
-) -> tuple[float, bool]:
-    """Estimate the [Ca²⁺]ᵢ baseline a transient rises from.
+) -> tuple[float, int]:
+    """Estimate the [Ca²⁺]ᵢ baseline a transient rises from, and its trough.
 
-    The baseline is the mean of a window of ``window_samples`` samples ending
-    at ``left_base``, the trough before the rise, so the rising phase never
-    contaminates it.  In a spike train, transients arrive faster than
-    [Ca²⁺]ᵢ decays and sum: the window then reaches back over the previous
-    transient's peak and tail, and its mean can sit above the current peak.
-    When any sample in the window is above the peak, the transient started
-    before a larger preceding one decayed, and the baseline is the trough
-    ``ca_uM[left_base]`` (the peak-minus-preceding-trough measure used for
-    summing transients).
+    The trough is the lowest sample between ``trough_search_start`` (the
+    previous transient's peak, so the trough is the one just before this
+    rise) and the peak.  In a spike train whose transients sum into a rising
+    staircase, every transient is then measured from the trough just before
+    it rather than from the baseline before the whole train.
 
-    Either way the baseline is below the peak: the window case contains no
-    sample above the peak and ends at a trough below it, and the trough case
-    sits at least the detection prominence below the peak.
+    The baseline is the value at the trough of a straight line fitted to the
+    window of up to ``window_samples`` samples ending at the trough, never
+    reaching back past ``window_floor``.  The line follows a baseline that is
+    still decaying on an earlier transient's tail, or drifting, and averages
+    out noise that would bias the trough sample itself low.  When the window
+    holds fewer than :data:`_MIN_BASELINE_FIT_SAMPLES` samples, or the line
+    lands at or above the peak, the trough sample is the baseline.  The
+    baseline therefore changes smoothly with the shape of the trace.
 
     Args:
+        time: Time array (ms).
         ca_uM: [Ca²⁺]ᵢ array (µM).
         peak_idx: Index of the transient's peak.
-        left_base: Index of the trough before the peak (the ``find_peaks``
-            left base).
-        window_samples: Length of the baseline window in samples.
+        trough_search_start: First index searched for the trough.
+        window_floor: Smallest index the baseline window may include.
+        window_samples: Largest baseline window length in samples.
 
     Returns:
-        Tuple ``(baseline_uM, overlaps_previous)`` where ``overlaps_previous``
-        is ``True`` when the transient rides on the decay of a larger
-        preceding one and the trough was used.
+        Tuple ``(baseline_uM, trough_idx)``.
     """
-    start = max(0, left_base - window_samples + 1)
-    window = ca_uM[start : left_base + 1]
-    if np.any(window > ca_uM[peak_idx]):
-        return float(ca_uM[left_base]), True
-    return float(np.mean(window)), False
+    trough_idx = trough_search_start + int(
+        np.argmin(ca_uM[trough_search_start : peak_idx + 1])
+    )
+    trough_uM = float(ca_uM[trough_idx])
+    start = max(window_floor, trough_idx - window_samples + 1)
+    if trough_idx + 1 - start < _MIN_BASELINE_FIT_SAMPLES:
+        return trough_uM, trough_idx
+
+    window = slice(start, trough_idx + 1)
+    _, intercept = np.polyfit(time[window] - time[trough_idx], ca_uM[window], 1)
+    baseline_uM = float(intercept)
+    if baseline_uM >= float(ca_uM[peak_idx]):
+        return trough_uM, trough_idx
+    return baseline_uM, trough_idx
 
 
 def _empty_result(
@@ -534,10 +550,13 @@ def analyze_calcium_transients(
     Transients are detected with :func:`scipy.signal.find_peaks` using a
     prominence criterion expressed in µM; this is robust to slow baseline
     drift and does not require an absolute height threshold.  For each
-    detected peak the function locates the rise onset, computes a
-    per-transient baseline from a short pre-onset window, and fits a
-    single-exponential decay to the falling phase using
-    :func:`scipy.optimize.curve_fit`.
+    detected peak the function finds the trough just before it (after the
+    previous peak), computes a per-transient baseline from a straight line
+    fitted to the samples leading into that trough, locates the rise onset
+    between the trough and the peak, and fits a single-exponential decay to
+    the falling phase using :func:`scipy.optimize.curve_fit`.  Each transient
+    in a summing spike train is thereby measured from the trough just before
+    it, not from the baseline before the whole train.
 
     The decay fit runs from the peak to the trough before the next transient,
     with a free asymptote, because inside a spike train the decay heads
@@ -589,12 +608,10 @@ def analyze_calcium_transients(
     if len(peak_indices) == 0:
         return _empty_result(baseline_concentration=global_baseline_uM)
 
-    # `left_bases` from find_peaks is the lowest point to the left of each
-    # peak that bounds the prominence — i.e. the inter-transient trough.
-    # It anchors both onset detection and the per-transient baseline (see
-    # _per_transient_baseline), so closely spaced transients are measured
-    # from the trough between them.
-    left_bases = np.asarray(properties["left_bases"], dtype=int)
+    # The first transient's trough is searched from its `find_peaks` left
+    # base, the lowest point bounding its prominence; every later one's from
+    # the previous peak, so it is measured from the trough just before it.
+    first_left_base = int(properties["left_bases"][0])
 
     baseline_window_samples = max(1, int(round(_BASELINE_WINDOW_MS / dt_ms)))
     max_decay_samples = max(_MIN_DECAY_SAMPLES, int(round(max_decay_window_ms / dt_ms)))
@@ -604,14 +621,21 @@ def analyze_calcium_transients(
     for i, peak_idx in enumerate(peak_indices):
         peak_idx_int = int(peak_idx)
         peak_uM = float(ca_uM[peak_idx_int])
-        left_base = int(left_bases[i])
+        prev_peak_idx = int(peak_indices[i - 1]) if i > 0 else None
 
-        baseline_uM, _ = _per_transient_baseline(
-            ca_uM, peak_idx_int, left_base, baseline_window_samples
+        baseline_uM, trough_idx = _baseline_before_peak(
+            time,
+            ca_uM,
+            peak_idx_int,
+            trough_search_start=(
+                first_left_base if prev_peak_idx is None else prev_peak_idx
+            ),
+            window_floor=0 if prev_peak_idx is None else prev_peak_idx,
+            window_samples=baseline_window_samples,
         )
 
         # --- Onset (walk back from peak to first sample below threshold) ---
-        onset_idx = _find_onset(ca_uM, peak_idx_int, baseline_uM, left_base)
+        onset_idx = _find_onset(ca_uM, peak_idx_int, baseline_uM, trough_idx)
 
         # --- Decay fit window: peak → trough before the next transient ---
         next_peak_idx = int(peak_indices[i + 1]) if i + 1 < len(peak_indices) else None
