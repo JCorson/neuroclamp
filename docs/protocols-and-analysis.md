@@ -156,9 +156,21 @@ metrics. Each family has a high-level entry point and a typed result object.
 - **Bursting** — `analyze_bursts` detects bursts and reports `BurstMetrics`
   (intra-burst rate, spikes per burst, burst duration).
 - **Calcium transients** — `analyze_calcium_transients` detects calcium
-  transients and fits their decay (for presets with calcium dynamics). A
-  transient that starts before an earlier, larger one has decayed is measured
-  from the trough just before it and reports no decay τ.
+  transients and fits their decay (for presets with calcium dynamics). Each
+  transient is measured from the trough just before it, found after the
+  previous transient's peak, so transients in a spike train are measured one
+  by one rather than from the baseline before the train. The decay τ comes
+  from a single-exponential fit with a free asymptote, up to the trough
+  before the next transient. It is reported only when that decay lasts at
+  least one time constant, follows a single exponential, and pins τ down;
+  otherwise it is `None`. This withholds τ for transients followed closely
+  by another, and for the short decay after a single action potential or a
+  voltage-clamp step, where τ cannot be separated from the level the decay
+  heads toward. The measured τ equals the Ca²⁺ removal time constant
+  (`tau_ca`) only while Ca²⁺ influx is steady or stopped; a shorter τ
+  reflects changing influx, such as Ca²⁺ channels inactivating, not
+  removal. A τ longer than `max_decay_window_ms` (500 ms by default) is not
+  reported.
 - **Sag and rebound** — `analyze_hyperpolarization` / `compute_sag_point`
   quantify Ih-driven sag and post-inhibitory rebound.
 - **Impedance** — `analyze_impedance` computes an impedance profile from a chirp

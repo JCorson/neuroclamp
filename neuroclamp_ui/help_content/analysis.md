@@ -29,9 +29,15 @@ Two further tabs are available:
 - **Calcium** — transient count, baseline, peak, time to peak, decay τ, and
   amplitude, with a per-transient table (for models with calcium dynamics). A
   `*` after a decay τ marks an estimate from the 1/e crossing, used when the
-  exponential fit fails. A "—" means the decay could not be measured, usually
-  because the transient started before an earlier one decayed, as in a spike
-  train; such a transient is measured from the trough just before it.
+  exponential fit fails. Each transient is measured from the trough just
+  before it, so transients in a spike train are measured one by one. A "—"
+  means the decay could not be measured: the next transient arrived, or the
+  trace ended, before the decay lasted one time constant, or the decay did
+  not follow a single exponential. In fast spike trains most transients
+  show "—", and the decay τ comes from the last transient of the train.
+  Short protocols, such as a single action potential or a voltage-clamp
+  step, usually show "—" too, because the trace ends before the decay can
+  be measured.
 
 ## Chirp protocol
 

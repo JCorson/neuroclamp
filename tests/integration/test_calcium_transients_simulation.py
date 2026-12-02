@@ -19,7 +19,16 @@ from neuroclamp.analysis.calcium_transients import (
 from neuroclamp.calcium import CalciumDynamics
 from neuroclamp.channels import GatingVariable, IonChannel, IonSpecies, NernstSpec
 from neuroclamp.clamp_simulations import simulate_current_clamp
-from neuroclamp.constants import FI_CURVE, PURKINJE, TRN
+from neuroclamp.constants import (
+    CA1_PYRAMIDAL,
+    DOPAMINERGIC,
+    FI_CURVE,
+    HYPERPOLARIZATION_STEPS,
+    PURKINJE,
+    REPETITIVE_FIRING,
+    THALAMIC_RELAY,
+    TRN,
+)
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS, make_squid_giant_axon
 from neuroclamp.presets.protocols import build_protocol_from_preset
@@ -161,3 +170,105 @@ def test_trn_spike_train_transients_have_positive_amplitude() -> None:
             assert transient.decay_tau != pytest.approx(_TAU_INITIAL_GUESS_MS)
             assert transient.decay_tau >= dt_ms
     assert any(t.decay_tau is None for t in analysis.transients)
+
+
+def _tau_ca_ms(preset: str) -> float:
+    """Return the Ca²⁺ removal time constant of a neuron preset.
+
+    Args:
+        preset: Neuron preset name.
+
+    Returns:
+        The preset's ``tau_ca`` in ms.
+    """
+    calcium_dynamics = NEURON_PRESETS[preset]().calcium_dynamics
+    assert calcium_dynamics is not None
+    return calcium_dynamics.tau_ca
+
+
+def _reported_taus(preset: str, protocol_preset: str) -> list[list[float]]:
+    """Run every sweep of a protocol preset and collect the reported decay τ.
+
+    Args:
+        preset: Neuron preset name.
+        protocol_preset: Protocol preset name.
+
+    Returns:
+        For each sweep, the decay τ values (ms) that were reported.
+    """
+    neuron = NEURON_PRESETS[preset]()
+    taus: list[list[float]] = []
+    for protocol in build_protocol_from_preset(protocol_preset, preset):
+        analysis = analyze_calcium_transients_from_result(
+            simulate_current_clamp(neuron, protocol)
+        )
+        assert analysis is not None
+        taus.append(
+            [t.decay_tau for t in analysis.transients if t.decay_tau is not None]
+        )
+    return taus
+
+
+def test_trn_rebound_burst_decay_tau_matches_tau_ca() -> None:
+    """Rebound-burst Ca²⁺ transients in TRN decay with the preset's ``tau_ca``.
+
+    After each hyperpolarizing step the rebound burst ends and Ca²⁺ influx
+    stops, so the last transient's decay is a single exponential with the
+    Ca²⁺ removal time constant.  Every sweep reports a τ, and every reported
+    τ is within 10% of ``tau_ca``.
+    """
+    tau_ca = _tau_ca_ms(TRN)
+    taus = _reported_taus(TRN, HYPERPOLARIZATION_STEPS)
+    assert all(sweep for sweep in taus)
+    for tau in (tau for sweep in taus for tau in sweep):
+        assert tau == pytest.approx(tau_ca, rel=0.1)
+
+
+def test_dopaminergic_repetitive_firing_decay_tau_matches_tau_ca() -> None:
+    """Pacemaker Ca²⁺ transients in the SNc dopaminergic neuron decay with ``tau_ca``.
+
+    Its slow pacemaking leaves several time constants between spikes, so
+    transients report a τ close to the preset's ``tau_ca``.
+    """
+    tau_ca = _tau_ca_ms(DOPAMINERGIC)
+    taus = [
+        tau
+        for sweep in _reported_taus(DOPAMINERGIC, REPETITIVE_FIRING)
+        for tau in sweep
+    ]
+    assert taus
+    for tau in taus:
+        assert tau == pytest.approx(tau_ca, rel=0.03)
+
+
+def test_thalamic_relay_burst_tail_decay_tau_matches_tau_ca() -> None:
+    """The transient on a thalamic relay burst's tail reports a τ near ``tau_ca``.
+
+    In F-I Curve sweep 4 a transient follows the burst while its Ca²⁺ is
+    still decaying; its decay is fitted toward the level the train relaxes
+    to rather than its own baseline, and matches ``tau_ca``.
+    """
+    tau_ca = _tau_ca_ms(THALAMIC_RELAY)
+    protocol = build_protocol_from_preset(FI_CURVE, THALAMIC_RELAY)[4]
+    analysis = analyze_calcium_transients_from_result(
+        simulate_current_clamp(NEURON_PRESETS[THALAMIC_RELAY](), protocol)
+    )
+    assert analysis is not None
+    taus = [t.decay_tau for t in analysis.transients if t.decay_tau is not None]
+    assert taus
+    for tau in taus:
+        assert tau == pytest.approx(tau_ca, rel=0.1)
+
+
+def test_ca1_f_i_curve_reports_no_decay_tau() -> None:
+    """CA1 transients in an F-I Curve report no decay τ.
+
+    During a depolarizing step Ca²⁺ relaxes toward a raised plateau, and the
+    protocol never leaves the 100 ms of quiet decay that the preset's 100 ms
+    ``tau_ca`` needs, so no transient's decay can be measured.  Fitting
+    toward the pre-step baseline would report τ of hundreds of ms to
+    seconds.
+    """
+    taus = _reported_taus(CA1_PYRAMIDAL, FI_CURVE)
+    assert taus
+    assert all(not sweep for sweep in taus)
