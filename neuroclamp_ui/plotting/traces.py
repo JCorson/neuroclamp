@@ -177,11 +177,14 @@ def _build_hover_tables(
         data_py: list[list[list[float]]] = (
             np.stack(col_arrays).transpose(2, 1, 0).tolist()
         )
+        # One printf-style template per sweep row formats every column in a
+        # single ``%`` operation; ``%8.2f`` renders exactly like the format
+        # spec ``>8.2f``, including ``nan`` and ``inf``.  A literal ``%`` in a
+        # sweep label is escaped so it is not read as a conversion.
+        value_fmt = f"%{col_w}{fmt_spec}" * len(cols)
+        row_templates = [label.replace("%", "%%") + value_fmt for label in labels]
         row_groups = [
-            [
-                labels[s] + "".join(f"{v:>{col_w}{fmt_spec}}" for v in data_py[t][s])
-                for s in range(n_sweeps)
-            ]
+            [row_templates[s] % tuple(data_py[t][s]) for s in range(n_sweeps)]
             for t in range(n_pts)
         ]
         return _fmt_table(header, row_groups)
