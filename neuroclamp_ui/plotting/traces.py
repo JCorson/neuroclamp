@@ -470,6 +470,7 @@ def build_figure(
 
     def _add_vc_currents(
         sweep: Sweep,
+        time: np.ndarray,
         pfx: str,
         dash: str | None = None,
         hoverinfo: str | None = None,
@@ -486,6 +487,8 @@ def build_figure(
 
         Args:
             sweep: The sweep whose current data to plot.
+            time: The sweep's time samples as an array, converted once by the
+                caller and shared by every trace of the sweep.
             pfx: Label prefix prepended to each trace name.
             dash: Line dash style (e.g. ``"dash"``); ``None`` for solid.
             hoverinfo: Plotly hoverinfo value; ``None`` uses the default.
@@ -498,7 +501,7 @@ def build_figure(
         """
         total_vis = visibility.total_current if visibility is not None else True
         _scatter(
-            sweep.time,
+            time,
             sweep.total_current,
             f"{pfx}I_total",
             1,
@@ -519,7 +522,7 @@ def build_figure(
             )
             label = _CURRENT_LABELS.get(ch_name, f"I_{ch_name}")
             _scatter(
-                sweep.time,
+                time,
                 vals,
                 f"{pfx}{label}",
                 1,
@@ -537,7 +540,8 @@ def build_figure(
     hi = "skip" if is_multi_sweep else None
 
     for sweep_idx, sweep in enumerate(current_sweeps):
-        t = sweep.time
+        # Convert once per sweep; every trace of the sweep shares this array.
+        t = np.asarray(sweep.time)
         sweep_mode = sweep.clamp_mode
         pfx = f"{sweep.label} " if sweep.label else ""
         stim_label = (
@@ -568,6 +572,7 @@ def build_figure(
             vc_pfx = "" if sl else pfx
             _add_vc_currents(
                 sweep,
+                t,
                 vc_pfx,
                 hoverinfo=hi,
                 visibility=visibility,
@@ -609,9 +614,10 @@ def build_figure(
     for i, sweep in enumerate(stored_traces or []):
         c = sweep.color or STORED_TRACE_COLORS[i % len(STORED_TRACE_COLORS)]
         label = sweep.label or f"Stored {i + 1}"
+        stored_t = np.asarray(sweep.time)
         if sweep.clamp_mode == CURRENT_CLAMP:
             _scatter(
-                sweep.time,
+                stored_t,
                 sweep.voltage,
                 label,
                 1,
@@ -621,7 +627,7 @@ def build_figure(
             )
         else:
             _scatter(
-                sweep.time,
+                stored_t,
                 sweep.total_current,
                 label,
                 1,
@@ -630,7 +636,7 @@ def build_figure(
                 hoverinfo="skip",
             )
         _scatter(
-            sweep.time,
+            stored_t,
             sweep.stimulus,
             label,
             stimulus_row,
