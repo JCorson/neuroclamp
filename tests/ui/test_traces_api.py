@@ -1,5 +1,6 @@
 """Tests for the side-channel figure store (neuroclamp_ui/api/traces.py)."""
 
+import base64
 import json
 
 import numpy as np
@@ -11,8 +12,11 @@ pytest.importorskip("starlette")
 import plotly.graph_objects as go  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
+from neuroclamp.constants import CURRENT_CLAMP  # noqa: E402
 from neuroclamp_ui.api import traces  # noqa: E402
 from neuroclamp_ui.api.traces import get_bytes, put, starlette_app  # noqa: E402
+from neuroclamp_ui.plotting import TraceVisibility, build_figure  # noqa: E402
+from neuroclamp_ui.sweep import Sweep  # noqa: E402
 
 
 def _make_fig(n_traces: int = 2, n_pts: int = 10) -> go.Figure:
@@ -103,3 +107,99 @@ def test_route_404_for_unknown_token() -> None:
     client = TestClient(starlette_app)
     resp = client.get("/api/figure/nonexistent")
     assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Encoding
+# ---------------------------------------------------------------------------
+
+
+def _strict_loads(raw: bytes) -> dict:
+    """Parse *raw* as strict JSON, rejecting NaN and Infinity literals.
+
+    Args:
+        raw: The JSON bytes to parse.
+
+    Returns:
+        The decoded document.
+    """
+
+    def _reject(token: str) -> None:
+        """Raise for a non-standard JSON constant.
+
+        Args:
+            token: The constant name (``NaN``, ``Infinity`` or ``-Infinity``).
+
+        Raises:
+            ValueError: Always.
+        """
+        raise ValueError(f"non-strict JSON constant {token}")
+
+    return json.loads(raw, parse_constant=_reject)
+
+
+def _decode_array(value: dict | list) -> np.ndarray:
+    """Decode a Plotly typed-array dict (``dtype`` + base64 ``bdata``).
+
+    Args:
+        value: Either a typed-array dict or a plain list of numbers.
+
+    Returns:
+        The decoded array.
+    """
+    if isinstance(value, list):
+        return np.asarray(value, dtype=float)
+    return np.frombuffer(base64.b64decode(value["bdata"]), dtype=value["dtype"])
+
+
+def test_large_numpy_figure_round_trips_exactly() -> None:
+    """Large array traces decode to the original arrays and to Plotly's own JSON.
+
+    The data is chosen so its base64 encoding contains the substring ``NaN``,
+    which must not stop the payload from parsing as strict JSON.
+    """
+    rng = np.random.default_rng(0)
+    x = np.linspace(0.0, 100.0, 20_000)
+    ys = [rng.normal(size=x.size) for _ in range(3)]
+    fig = go.Figure([go.Scattergl(x=x, y=y, name=f"s{i}") for i, y in enumerate(ys)])
+    fig.update_layout(title="I/V <b>sweep</b>")
+    put("tok-big", fig)
+    raw = get_bytes("tok-big")
+    assert b"NaN" in raw
+    decoded = _strict_loads(raw)
+    assert decoded == json.loads(fig.to_json())
+    for trace, y in zip(decoded["data"], ys, strict=True):
+        np.testing.assert_array_equal(_decode_array(trace["x"]), x)
+        np.testing.assert_array_equal(_decode_array(trace["y"]), y)
+
+
+def test_non_finite_list_values_encode_as_null() -> None:
+    """Non-finite floats outside numpy arrays become ``null``, never NaN tokens."""
+    fig = go.Figure(go.Scatter(x=[0.0, 1.0, 2.0], y=[1.0, float("nan"), float("inf")]))
+    put("tok-nan", fig)
+    decoded = _strict_loads(get_bytes("tok-nan"))
+    assert decoded["data"][0]["y"] == [1.0, None, None]
+
+
+def test_multi_sweep_trace_figure_round_trips() -> None:
+    """A multi-sweep figure from build_figure survives the store unchanged."""
+    n = 200
+    t = np.linspace(0.0, 20.0, n)
+    sweeps = [
+        Sweep(
+            time=t.tolist(),
+            voltage=(-65.0 + k * np.sin(t)).tolist(),
+            dvdt=(k * np.cos(t)).tolist(),
+            total_current=np.zeros(n).tolist(),
+            stimulus=np.full(n, float(k)).tolist(),
+            channel_gating={"m": np.full(n, 0.05).tolist()},
+            clamp_mode=CURRENT_CLAMP,
+            label=f"{k} µA/cm²",
+            color="",
+        )
+        for k in range(3)
+    ]
+    fig = build_figure(sweeps, TraceVisibility(), CURRENT_CLAMP)
+    put("tok-sweeps", fig)
+    decoded = _strict_loads(get_bytes("tok-sweeps"))
+    assert decoded == json.loads(fig.to_json())
