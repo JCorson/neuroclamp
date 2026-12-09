@@ -143,15 +143,21 @@ The package is published to PyPI as `neuroclamp` by `.github/workflows/release.y
 using Trusted Publishing (no API tokens). The version is static in
 `pyproject.toml`.
 
-1. Bump the version: `uv version --bump patch` (or `minor`/`major`).
+1. On a branch named `release/vX.Y.Z`, bump the version:
+   `uv version --bump patch` (or `minor`/`major`).
 2. In `CHANGELOG.md`, move the `## [Unreleased]` entries into the version's
    section and date it as `## [X.Y.Z] - YYYY-MM-DD` (create the section, or
    date an existing pending one such as `## [0.1.0] - Unreleased`).
-3. Merge to `main`, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. Open a PR from `release/vX.Y.Z`. The release workflow runs on it (and only
+   on `release/*` PRs): it checks that the branch name matches the project
+   version, builds every wheel, and runs the full smoke matrix, without
+   publishing. Merge once it passes.
+4. Tag the merge commit on `main` and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
    The workflow fails if the tag does not match the project version.
-4. The workflow builds, checks the artifacts (`tools/check_dist.py`), smoke-tests
-   the wheel with and without the `ui` extra, publishes to TestPyPI, and then to
-   PyPI (the `pypi` environment may require approval).
+5. The tag run repeats the checks as the final gate: it builds, checks the
+   artifacts (`tools/check_dist.py`), smoke-tests the wheel with and without the
+   `ui` extra, publishes to TestPyPI, and then to PyPI (the `pypi` environment
+   may require approval).
 
 To dry-run against TestPyPI without a tag, run the workflow manually
 (`workflow_dispatch`). To check artifacts locally: `uv build` then

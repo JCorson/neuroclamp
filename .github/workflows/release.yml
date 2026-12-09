@@ -8,26 +8,22 @@ name: Release
 # against Python's stable ABI (abi3), so one wheel per platform serves every
 # supported Python version.
 #
-# - Push to main that touches the build configuration (packaging metadata,
-#   the Rust crate manifest or lockfile, or these checks): build and
-#   smoke-test only. Rust source has no platform-specific code, and CI's rust
-#   job and `uv sync` build and test it on Linux for every pull request.
+# It does not run on pushes to main: that would rebuild every platform wheel and
+# run the full smoke matrix for each merge (including dependency bumps). The
+# tag run is the release gate, and nothing reaches PyPI unless it passes.
+#
+# - Pull request from a release/* branch (the version-bump PR, e.g.
+#   release/v1.2.0): build and smoke-test only, so the release is proven to
+#   work before it merges and is tagged. Pull requests from other branches
+#   start this workflow but skip every job, so they cost nothing.
 # - Manual run (workflow_dispatch): build and smoke-test; on main, also publish
 #   to TestPyPI. Use it as a dry run before tagging.
-# - Tag push vX.Y.Z: build, smoke-test, publish to TestPyPI, then PyPI. Path
-#   filters do not apply to tag pushes.
+# - Tag push vX.Y.Z: build, smoke-test, publish to TestPyPI, then PyPI.
 on:
   push:
     tags: ["v*"]
+  pull_request:
     branches: [main]
-    paths:
-      - pyproject.toml
-      - uv.lock
-      - rust/Cargo.toml
-      - rust/Cargo.lock
-      - tools/check_dist.py
-      - tools/smoke_test.py
-      - .github/workflows/release.yml
   workflow_dispatch:
 
 permissions:
@@ -35,6 +31,7 @@ permissions:
 
 jobs:
   sdist:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -51,6 +48,15 @@ jobs:
             exit 1
           fi
 
+      - name: Check the release branch matches the project version
+        if: github.event_name == 'pull_request'
+        run: |
+          version="$(uv version --short)"
+          if [ "${GITHUB_HEAD_REF#release/v}" != "$version" ]; then
+            echo "Branch $GITHUB_HEAD_REF does not match project version $version (expected release/v$version)"
+            exit 1
+          fi
+
       - name: Build sdist
         run: uv build --sdist
 
@@ -61,6 +67,7 @@ jobs:
           if-no-files-found: error
 
   wheels:
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/')
     name: wheel (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     strategy:

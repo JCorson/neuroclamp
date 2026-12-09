@@ -7,6 +7,15 @@ name: Docs
 on:
   push:
     branches: [main]
+    # Only changes that can alter the built site (prose, API docstrings, the
+    # mkdocs config and its pinned dependencies).
+    paths:
+      - docs/**
+      - mkdocs.yml
+      - neuroclamp/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/docs.yml
   workflow_dispatch:
 
 permissions:
