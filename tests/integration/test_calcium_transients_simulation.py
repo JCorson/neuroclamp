@@ -18,12 +18,13 @@ from neuroclamp.analysis.calcium_transients import (
 )
 from neuroclamp.calcium import CalciumDynamics
 from neuroclamp.channels import GatingVariable, IonChannel, IonSpecies, NernstSpec
-from neuroclamp.clamp_simulations import simulate_current_clamp
+from neuroclamp.clamp_simulations import simulate_current_clamp, simulate_voltage_clamp
 from neuroclamp.constants import (
     CA1_PYRAMIDAL,
     DOPAMINERGIC,
     FI_CURVE,
     HYPERPOLARIZATION_STEPS,
+    IV_CURVE,
     PURKINJE,
     REPETITIVE_FIRING,
     THALAMIC_RELAY,
@@ -31,7 +32,7 @@ from neuroclamp.constants import (
 )
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS, make_squid_giant_axon
-from neuroclamp.presets.protocols import build_protocol_from_preset
+from neuroclamp.presets.protocols import PROTOCOL_PRESETS, build_protocol_from_preset
 from neuroclamp.protocols import step_current
 from neuroclamp.rates import VoltageOnlyFn
 
@@ -197,11 +198,11 @@ def _reported_taus(preset: str, protocol_preset: str) -> list[list[float]]:
         For each sweep, the decay τ values (ms) that were reported.
     """
     neuron = NEURON_PRESETS[preset]()
+    voltage_clamp = PROTOCOL_PRESETS[protocol_preset]["clamp_mode"] == "Voltage Clamp"
+    simulate = simulate_voltage_clamp if voltage_clamp else simulate_current_clamp
     taus: list[list[float]] = []
     for protocol in build_protocol_from_preset(protocol_preset, preset):
-        analysis = analyze_calcium_transients_from_result(
-            simulate_current_clamp(neuron, protocol)
-        )
+        analysis = analyze_calcium_transients_from_result(simulate(neuron, protocol))
         assert analysis is not None
         taus.append(
             [t.decay_tau for t in analysis.transients if t.decay_tau is not None]
@@ -272,3 +273,33 @@ def test_ca1_f_i_curve_reports_no_decay_tau() -> None:
     taus = _reported_taus(CA1_PYRAMIDAL, FI_CURVE)
     assert taus
     assert all(not sweep for sweep in taus)
+
+
+@pytest.mark.parametrize(
+    ("preset", "protocol_preset", "min_reported"),
+    [
+        (DOPAMINERGIC, IV_CURVE, 10),
+        (TRN, IV_CURVE, 10),
+        (CA1_PYRAMIDAL, IV_CURVE, 10),
+        (TRN, FI_CURVE, 10),
+    ],
+)
+def test_default_protocol_tail_lets_decay_tau_be_measured(
+    preset: str, protocol_preset: str, min_reported: int
+) -> None:
+    """Default protocols leave room after the stimulus to measure Ca²⁺ decay τ.
+
+    Calcium presets lengthen the post-stimulus tail to two ``tau_ca``, so
+    after a voltage step back to the holding potential, or after the last
+    spike of a current step, the decay τ is reported and matches the
+    preset's Ca²⁺ removal time constant.
+
+    Args:
+        preset: Neuron preset name.
+        protocol_preset: Protocol preset name.
+        min_reported: Fewest transients that must report a τ.
+    """
+    tau_ca = _tau_ca_ms(preset)
+    taus = [tau for sweep in _reported_taus(preset, protocol_preset) for tau in sweep]
+    assert len(taus) >= min_reported
+    assert float(np.median(taus)) == pytest.approx(tau_ca, rel=0.05)

@@ -18,55 +18,74 @@ from neuroclamp.constants import (
     ACTION_POTENTIAL,
     FREQUENCY_RESPONSE,
     HYPERPOLARIZATION_STEPS,
+    IV_CURVE,
+    NA_CHANNEL_ACTIVATION,
     REPETITIVE_FIRING,
+    STEADY_STATE_INACTIVATION,
     SUBTHRESHOLD_RESPONSE,
 )
 from neuroclamp.neuron import Neuron
+from neuroclamp.presets._calcium_tail import with_calcium_decay_tails
 
-PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
-    # Purkinje is a spontaneous pacemaker (fires without external current).
-    # The Subthreshold Response and Action Potential protocols are kept for
-    # UI display purposes; the cell will fire spontaneously during both.
-    # Subthreshold Response: small positive current to demonstrate INaP
-    # amplification of subthreshold depolarization just below threshold.
-    SUBTHRESHOLD_RESPONSE: {
-        "min_stimulus": 0.1,
-        "max_stimulus": 0.1,
+#: Ca²⁺ removal time constant (ms), shared by the calcium dynamics and the
+#: post-stimulus tails that leave room to measure the Ca²⁺ decay.
+_TAU_CA_MS: float = 20.0
+
+# Protocols lengthened by with_calcium_decay_tails show enough of the Ca²⁺
+# decay after the stimulus to measure its τ.  Protocols whose longer tail
+# would only add spontaneous or rebound spikes are left unchanged.
+PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = with_calcium_decay_tails(
+    {
+        # Purkinje is a spontaneous pacemaker (fires without external current).
+        # The Subthreshold Response and Action Potential protocols are kept for
+        # UI display purposes; the cell will fire spontaneously during both.
+        # Subthreshold Response: small positive current to demonstrate INaP
+        # amplification of subthreshold depolarization just below threshold.
+        SUBTHRESHOLD_RESPONSE: {
+            "min_stimulus": 0.1,
+            "max_stimulus": 0.1,
+        },
+        # 5 µA/cm² at 5 ms superimposed on spontaneous pacemaking.
+        ACTION_POTENTIAL: {
+            "min_stimulus": 5.0,
+            "max_stimulus": 5.0,
+            "stimulus_duration": 5.0,
+        },
+        # 10 µA/cm² for 180 ms drives sustained tonic firing with prominent
+        # Ca²⁺ contributions (ICaL/ICaT/IKCa).  This is intrinsic tonic
+        # firing, not the climbing-fiber-driven "complex spike" of in-vivo
+        # Purkinje cells (which is unmodeled here).
+        REPETITIVE_FIRING: {
+            "min_stimulus": 10.0,
+            "max_stimulus": 10.0,
+            "stimulus_duration": 180.0,
+        },
+        # R_in ≈ 22.7 kΩ·cm²; −0.5 µA/cm² hyperpolarizes by ≈ 11 mV (to −76 mV)
+        # and temporarily suppresses pacemaking, revealing Ih-driven sag and
+        # rebound firing on step release.  −1.5 → −0.5 µA/cm² in 0.5 µA steps.
+        HYPERPOLARIZATION_STEPS: {
+            "min_stimulus": -1.5,
+            "max_stimulus": -0.5,
+            "stimulus_step": 0.5,
+        },
+        # Autonomous pacemaker: a hyperpolarizing holding current is required
+        # to silence tonic firing during the chirp (mirrors a real ZAP
+        # experiment under current-clamp hold).  −5 µA/cm² holds the cell at
+        # ≈ −80 mV (below the INaP-driven oscillator window); amp=0.25 keeps
+        # the response in the linear regime so the FFT-based impedance
+        # analysis reports a clean profile.
+        FREQUENCY_RESPONSE: {
+            "dc_offset": -5.0,
+            "amplitude": 0.25,
+        },
     },
-    # 5 µA/cm² at 5 ms superimposed on spontaneous pacemaking.
-    ACTION_POTENTIAL: {
-        "min_stimulus": 5.0,
-        "max_stimulus": 5.0,
-        "stimulus_duration": 5.0,
-    },
-    # 10 µA/cm² for 180 ms drives sustained tonic firing with prominent
-    # Ca²⁺ contributions (ICaL/ICaT/IKCa).  This is intrinsic tonic
-    # firing, not the climbing-fiber-driven "complex spike" of in-vivo
-    # Purkinje cells (which is unmodeled here).
-    REPETITIVE_FIRING: {
-        "min_stimulus": 10.0,
-        "max_stimulus": 10.0,
-        "stimulus_duration": 180.0,
-    },
-    # R_in ≈ 22.7 kΩ·cm²; −0.5 µA/cm² hyperpolarizes by ≈ 11 mV (to −76 mV)
-    # and temporarily suppresses pacemaking, revealing Ih-driven sag and
-    # rebound firing on step release.  −1.5 → −0.5 µA/cm² in 0.5 µA steps.
-    HYPERPOLARIZATION_STEPS: {
-        "min_stimulus": -1.5,
-        "max_stimulus": -0.5,
-        "stimulus_step": 0.5,
-    },
-    # Autonomous pacemaker: a hyperpolarizing holding current is required
-    # to silence tonic firing during the chirp (mirrors a real ZAP
-    # experiment under current-clamp hold).  −5 µA/cm² holds the cell at
-    # ≈ −80 mV (below the INaP-driven oscillator window); amp=0.25 keeps
-    # the response in the linear regime so the FFT-based impedance
-    # analysis reports a clean profile.
-    FREQUENCY_RESPONSE: {
-        "dc_offset": -5.0,
-        "amplitude": 0.25,
-    },
-}
+    tau_ca_ms=_TAU_CA_MS,
+    protocols=(
+        IV_CURVE,
+        NA_CHANNEL_ACTIVATION,
+        STEADY_STATE_INACTIVATION,
+    ),
+)
 
 
 def make_purkinje() -> Neuron:
@@ -152,6 +171,8 @@ def make_purkinje() -> Neuron:
         ),
         # tau_ca=20 ms prevents inter-spike Ca accumulation at 10 Hz pacemaking;
         # alpha_ca=1.5e-5 gives peak ca_i ~2.6 µM (≤ 5 µM) under REPETITIVE_FIRING.
-        calcium_dynamics=CalciumDynamics(alpha_ca=1.5e-5, tau_ca=20.0, ca_rest=1e-4),
+        calcium_dynamics=CalciumDynamics(
+            alpha_ca=1.5e-5, tau_ca=_TAU_CA_MS, ca_rest=1e-4
+        ),
         area_cm2=250e-6,
     )
