@@ -203,3 +203,12 @@ def test_multi_sweep_trace_figure_round_trips() -> None:
     put("tok-sweeps", fig)
     decoded = _strict_loads(get_bytes("tok-sweeps"))
     assert decoded == json.loads(fig.to_json())
+
+
+def test_trace_uids_are_dropped() -> None:
+    """Trace ``uid`` values are left out of the stored figure, as in to_json."""
+    fig = go.Figure(go.Scatter(x=[0.0, 1.0], y=[1.0, 2.0], uid="abc"))
+    put("tok-uid", fig)
+    decoded = _strict_loads(get_bytes("tok-uid"))
+    assert "uid" not in decoded["data"][0]
+    assert decoded == json.loads(fig.to_json())

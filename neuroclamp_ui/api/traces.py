@@ -26,8 +26,8 @@ import json
 import threading
 from collections import OrderedDict
 
-from _plotly_utils.utils import PlotlyJSONEncoder
 from plotly import graph_objects as go
+from plotly.utils import PlotlyJSONEncoder
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import Response
@@ -71,9 +71,11 @@ def _encode_figure(fig: go.Figure) -> bytes:
 
     The output is plain JSON for an ``application/json`` response, so the
     HTML-safety escaping that ``fig.to_json()`` applies (``/``, ``<``, ``>``)
-    is not needed; skipping it also keeps base64 trace data 12% smaller.  A
-    figure holding a non-finite float outside its numpy arrays (which travel
-    as base64) falls back to ``fig.to_json()``, which writes ``null`` for it.
+    is not needed; skipping it also keeps base64 trace data noticeably
+    smaller, since ``/`` is one of its characters.  Trace ``uid`` values are
+    dropped, as ``fig.to_json()`` does.  A figure holding a non-finite float
+    outside its numpy arrays (which travel as base64) is encoded again with
+    ``PlotlyJSONEncoder``, which writes ``null`` for it.
 
     Args:
         fig: Plotly figure to serialize.
@@ -81,15 +83,18 @@ def _encode_figure(fig: go.Figure) -> bytes:
     Returns:
         The UTF-8 encoded JSON document.
     """
+    fig_dict = fig.to_dict()
+    for trace in fig_dict.get("data", []):
+        trace.pop("uid", None)
     try:
         text = json.dumps(
-            fig.to_dict(),
+            fig_dict,
             cls=_SinglePassEncoder,
             allow_nan=False,
             separators=(",", ":"),
         )
     except ValueError:
-        text = fig.to_json()
+        text = json.dumps(fig_dict, cls=PlotlyJSONEncoder, separators=(",", ":"))
     return text.encode()
 
 
