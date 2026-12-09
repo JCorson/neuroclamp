@@ -23,7 +23,10 @@ neuron = neuroclamp.NEURON_PRESETS["Cortical Pyramidal Neuron"]()
 
 Each cell type also defines **protocol adjustments** — per-cell tweaks to the
 default stimulus parameters (amplitude, duration, step range) so that each
-protocol lands in the physiologically interesting range for that neuron. They
+protocol lands in the physiologically interesting range for that neuron. Cell
+types with calcium dynamics also lengthen the post-stimulus duration of some
+protocols to two Ca²⁺ decay time constants (`tau_ca`), so the decay of their
+calcium transients can be measured. They
 are exposed as `neuroclamp.NEURON_PROTOCOL_ADJUSTMENTS` and applied automatically
 by `build_protocol_from_preset` (see [Protocols & analysis](protocols-and-analysis.md)).
 

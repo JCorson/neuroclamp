@@ -133,14 +133,23 @@ listed under **Changed** or **Removed**.
   single-sample noise spike. Mean decay τ changes for neurons that fire
   repetitively (Purkinje, Subthalamic Nucleus, Thalamic Reticular Nucleus,
   Thalamic Relay, CA1 pyramidal): far fewer transients report a τ, and those
-  that do lie close to the preset's `tau_ca`. Short protocols, such as the
-  Action Potential protocol and the voltage-clamp I-V Curve, Na+ Channel
-  Activation and Steady-State Inactivation protocols, now mostly report no
-  τ, because the trace ends a few ms after the transient; before, they
-  reported a τ fitted toward the baseline that could be off by 50% or
-  more. Under the standard protocols the CA1 neuron reports almost no τ,
-  because they do not leave 100 ms of quiet decay for its 100 ms
-  `tau_ca`.
+  that do lie close to the preset's `tau_ca`. Before, a τ fitted toward
+  the baseline over a decay cut short by the end of the trace could be off
+  by 50% or more.
+- The protocol presets now run on for two Ca²⁺ decay time constants
+  (`tau_ca`) after the stimulus for neurons with calcium dynamics, so the
+  decay of their Ca²⁺ transients can be measured. This applies to the I-V
+  Curve, Na+ Channel Activation and Steady-State Inactivation protocols for
+  every such neuron, and to current-clamp protocols where the longer trace
+  adds no spikes: Action Potential, Repetitive Firing and F-I Curve for the
+  SNc dopaminergic neuron, F-I Curve for the Thalamic Relay neuron, Action
+  Potential and Hyperpolarization Steps for the CA1 pyramidal neuron,
+  Action Potential for the Subthalamic Nucleus neuron, and Subthreshold
+  Response, Repetitive Firing and F-I Curve for the Thalamic Reticular
+  Nucleus neuron. Their traces are longer: for example, the CA1 I-V Curve
+  now runs 200 ms after each step instead of 5 ms. Results from these
+  `build_protocol_from_preset()` protocols and from the app's preset
+  protocols change accordingly.
 
 ## [0.1.0] - 2026-11-25
 

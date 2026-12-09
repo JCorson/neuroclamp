@@ -35,9 +35,10 @@ Two further tabs are available:
   trace ended, before the decay lasted one time constant, or the decay did
   not follow a single exponential. In fast spike trains most transients
   show "—", and the decay τ comes from the last transient of the train.
-  Short protocols, such as a single action potential or a voltage-clamp
-  step, usually show "—" too, because the trace ends before the decay can
-  be measured.
+  For neurons with calcium dynamics, the preset protocols run on for two
+  Ca²⁺ decay time constants after the stimulus, so the decay after the last
+  transient can be measured. If you shorten the post-stimulus duration, the
+  decay τ may show "—".
 
 ## Chirp protocol
 

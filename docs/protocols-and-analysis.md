@@ -164,9 +164,11 @@ metrics. Each family has a high-level entry point and a typed result object.
   before the next transient. It is reported only when that decay lasts at
   least one time constant, follows a single exponential, and pins τ down;
   otherwise it is `None`. This withholds τ for transients followed closely
-  by another, and for the short decay after a single action potential or a
-  voltage-clamp step, where τ cannot be separated from the level the decay
-  heads toward. The measured τ equals the Ca²⁺ removal time constant
+  by another, and for decays cut short by the end of the trace, where τ
+  cannot be separated from the level the decay heads toward. Presets with
+  calcium dynamics therefore end their voltage-clamp protocols, and the
+  current-clamp protocols where a longer trace adds no spikes, two `tau_ca`
+  after the stimulus. The measured τ equals the Ca²⁺ removal time constant
   (`tau_ca`) only while Ca²⁺ influx is steady or stopped; a shorter τ
   reflects changing influx, such as Ca²⁺ channels inactivating, not
   removal. A τ longer than `max_decay_window_ms` (500 ms by default) is not
