@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.optimize import curve_fit
@@ -280,7 +280,8 @@ def _fallback_tau(
     return float(t_decay[crossings[0]])
 
 
-class _ExponentialFit(NamedTuple):
+@dataclasses.dataclass(frozen=True)
+class _ExponentialFit:
     """Result of one single-exponential decay fit.
 
     Attributes:
