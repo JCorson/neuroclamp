@@ -21,54 +21,75 @@ from neuroclamp.constants import (
     ACTION_POTENTIAL,
     FI_CURVE,
     HYPERPOLARIZATION_STEPS,
+    IV_CURVE,
+    NA_CHANNEL_ACTIVATION,
     REPETITIVE_FIRING,
+    STEADY_STATE_INACTIVATION,
     SUBTHRESHOLD_RESPONSE,
 )
 from neuroclamp.neuron import Neuron
+from neuroclamp.presets._calcium_tail import with_calcium_decay_tails
 
-PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
-    # 1.0 µA/cm² peaks near −50 mV (subthreshold) under the retuned preset
-    # (issue #302); the default 1.5 µA/cm² is now suprathreshold because
-    # INaP lowers rheobase to ~1.1 µA/cm².
-    SUBTHRESHOLD_RESPONSE: {
-        "min_stimulus": 1.0,
-        "max_stimulus": 1.0,
+#: Ca²⁺ removal time constant (ms), shared by the calcium dynamics and the
+#: post-stimulus tails that leave room to measure the Ca²⁺ decay.
+_TAU_CA_MS: float = 100.0
+
+# Protocols lengthened by with_calcium_decay_tails show enough of the Ca²⁺
+# decay after the stimulus to measure its τ.  Protocols whose longer tail
+# would only add spontaneous or rebound spikes are left unchanged.
+PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = with_calcium_decay_tails(
+    {
+        # 1.0 µA/cm² peaks near −50 mV (subthreshold) under the retuned preset
+        # (issue #302); the default 1.5 µA/cm² is now suprathreshold because
+        # INaP lowers rheobase to ~1.1 µA/cm².
+        SUBTHRESHOLD_RESPONSE: {
+            "min_stimulus": 1.0,
+            "max_stimulus": 1.0,
+        },
+        # 2 µA/cm² at 15 ms evokes a single AP with the retuned preset (INaP
+        # lowers rheobase from ~5 to ~1.1 µA/cm² so the previous 6 µA/cm²
+        # stimulus now produces multiple spikes).
+        ACTION_POTENTIAL: {
+            "min_stimulus": 2.0,
+            "max_stimulus": 2.0,
+            "stimulus_duration": 15.0,
+        },
+        # Long moderate-amplitude step reveals progressive SFA driven by IM
+        # accumulation and gradual IKCa activation.  12 µA/cm² × 300 ms
+        # produces ~38 spikes with growing ISIs; peak [Ca²⁺]ᵢ stays well
+        # within the 0.1–5 µM physiological band (issue #302 retune).
+        REPETITIVE_FIRING: {
+            "min_stimulus": 12.0,
+            "max_stimulus": 12.0,
+            "stimulus_duration": 300.0,
+        },
+        # IKa and IM raise the firing threshold above the default HH range.
+        # Positive-only range; longer step to reveal spike-frequency adaptation.
+        FI_CURVE: {
+            "max_stimulus": 30.0,
+            "stimulus_step": 3.0,
+            "stimulus_duration": 150.0,
+        },
+        # High R_in (≈20 kΩ·cm²) with Ih; −3 → −1 µA/cm² gives peaks of
+        # −86 to −71 mV with Ih-driven sag of 2–10 mV.  Pospischil kinetics
+        # with the retuned leak produce larger voltage deflections per µA/cm²
+        # than the previous HH52 configuration; the range is reduced accordingly
+        # to stay in the biologically relevant window.
+        HYPERPOLARIZATION_STEPS: {
+            "min_stimulus": -3.0,
+            "max_stimulus": -1.0,
+            "stimulus_step": 0.5,
+        },
     },
-    # 2 µA/cm² at 15 ms evokes a single AP with the retuned preset (INaP
-    # lowers rheobase from ~5 to ~1.1 µA/cm² so the previous 6 µA/cm²
-    # stimulus now produces multiple spikes).
-    ACTION_POTENTIAL: {
-        "min_stimulus": 2.0,
-        "max_stimulus": 2.0,
-        "stimulus_duration": 15.0,
-    },
-    # Long moderate-amplitude step reveals progressive SFA driven by IM
-    # accumulation and gradual IKCa activation.  12 µA/cm² × 300 ms
-    # produces ~38 spikes with growing ISIs; peak [Ca²⁺]ᵢ stays well
-    # within the 0.1–5 µM physiological band (issue #302 retune).
-    REPETITIVE_FIRING: {
-        "min_stimulus": 12.0,
-        "max_stimulus": 12.0,
-        "stimulus_duration": 300.0,
-    },
-    # IKa and IM raise the firing threshold above the default HH range.
-    # Positive-only range; longer step to reveal spike-frequency adaptation.
-    FI_CURVE: {
-        "max_stimulus": 30.0,
-        "stimulus_step": 3.0,
-        "stimulus_duration": 150.0,
-    },
-    # High R_in (≈20 kΩ·cm²) with Ih; −3 → −1 µA/cm² gives peaks of
-    # −86 to −71 mV with Ih-driven sag of 2–10 mV.  Pospischil kinetics
-    # with the retuned leak produce larger voltage deflections per µA/cm²
-    # than the previous HH52 configuration; the range is reduced accordingly
-    # to stay in the biologically relevant window.
-    HYPERPOLARIZATION_STEPS: {
-        "min_stimulus": -3.0,
-        "max_stimulus": -1.0,
-        "stimulus_step": 0.5,
-    },
-}
+    tau_ca_ms=_TAU_CA_MS,
+    protocols=(
+        IV_CURVE,
+        NA_CHANNEL_ACTIVATION,
+        STEADY_STATE_INACTIVATION,
+        ACTION_POTENTIAL,
+        HYPERPOLARIZATION_STEPS,
+    ),
+)
 
 
 def make_ca1_pyramidal() -> Neuron:
@@ -173,7 +194,7 @@ def make_ca1_pyramidal() -> Neuron:
         # ca_init is the coupled (V, ca_i) equilibrium at v_rest=−65 mV.
         # Use find_coupled_equilibrium to recompute if channel parameters change.
         calcium_dynamics=CalciumDynamics(
-            alpha_ca=5e-6, tau_ca=100.0, ca_rest=1e-4, ca_init=2.5845e-4
+            alpha_ca=5e-6, tau_ca=_TAU_CA_MS, ca_rest=1e-4, ca_init=2.5845e-4
         ),
         area_cm2=25e-6,
     )

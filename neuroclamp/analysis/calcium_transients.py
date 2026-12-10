@@ -77,12 +77,46 @@ _MAX_DECAY_WINDOW_MS: float = 500.0
 #: Minimum number of samples required to attempt a decay fit.
 _MIN_DECAY_SAMPLES: int = 5
 
+#: Shortest decay window, in multiples of the fitted τ, from which a τ is
+#: reported.  Over a shorter window τ and the asymptote trade off against
+#: each other, and a model that is slightly wrong (ongoing influx, a second
+#: decay component) can fit with a τ that is far off.  A transient followed
+#: closely by another, or clipped by the end of the trace, therefore reports
+#: no τ.
+_MIN_DECAY_WINDOW_TAUS: float = 1.0
+
+#: Largest relative standard error of the fitted τ, from the fit covariance,
+#: for which τ is reported.  It rejects fits in which τ is poorly pinned
+#: down by the data.  On simulated traces, which have no noise, a single
+#: exponential that is the right model fits with an error far below this,
+#: and a wrong one fits with a larger error even when its residual is small.
+#: On a noisy recording the error also grows with the noise, so coarsely
+#: sampled or noisy recordings report τ less often.
+_MAX_TAU_RELATIVE_SE: float = 0.002
+
+#: Largest RMS residual of the decay fit, as a fraction of the fitted
+#: exponential amplitude, for which the fit is accepted.  Single-exponential
+#: Ca²⁺ decays fit to within a few percent; a larger misfit means the window
+#: holds something else (ongoing influx, oscillation, another transient), and
+#: τ is not reported.
+_MAX_DECAY_FIT_RMS_FRACTION: float = 0.1
+
 #: Onset is defined as the first sample (walking back from the peak) that
 #: falls below baseline + this fraction of the peak-to-baseline amplitude.
 _ONSET_AMPLITUDE_FRACTION: float = 0.1
 
-#: Pre-onset window (ms) used to compute a per-transient baseline.
+#: Window (ms) ending at the trough before a transient, used to tell a
+#: resting baseline from an earlier transient's tail and to average it.
 _BASELINE_WINDOW_MS: float = 10.0
+
+#: Fewest samples in the baseline window for a line fit; with fewer, the
+#: trough sample is the baseline.
+_MIN_BASELINE_FIT_SAMPLES: int = 3
+
+#: Largest change of a straight line across the baseline window, as a
+#: fraction of the rise from trough to peak, for the baseline to count as
+#: resting (flat).
+_MAX_RESTING_BASELINE_CHANGE: float = 0.05
 
 #: Fraction of the trace used as the global pre-stimulus baseline.
 _GLOBAL_BASELINE_FRACTION: float = 0.05
@@ -97,24 +131,23 @@ class CalciumTransient:
         onset_time: Time at which the rise from baseline begins (ms).
         peak_time: Time of peak [Ca²⁺]ᵢ (ms).
         peak_concentration: Peak [Ca²⁺]ᵢ (µM).
-        baseline_concentration: Per-transient baseline [Ca²⁺]ᵢ (µM).  This is
-            the mean of a short window ending at the trough before the rise,
-            or the trough itself when the transient starts before a larger
-            preceding transient has decayed (summing transients in a spike
-            train).
+        baseline_concentration: Per-transient baseline [Ca²⁺]ᵢ (µM): the
+            trough just before the rise, found after the previous
+            transient's peak.  When the 10 ms leading into the trough are
+            flat (a resting baseline), it is their mean.
         amplitude: ``peak_concentration - baseline_concentration`` (µM);
             always positive.
         time_to_peak: Duration from onset to peak (ms).
-        decay_tau: Decay time constant from the exponential fit (ms), or the
+        decay_tau: Decay time constant (ms) from a single-exponential fit,
+            with a free asymptote, to the decay from the peak to the trough
+            before the next transient (or the end of the trace), or the
             1/e-crossing estimate when the fit fails.  ``None`` when both
-            fail, or when the transient starts before a larger preceding one
-            has decayed, because its own decay cannot be separated from the
-            train.
-        decay_fit_converged: ``True`` only when
-            :func:`scipy.optimize.curve_fit` found a positive amplitude and a
-            τ that the sampling resolves and that is clear of the 5 s
-            plausibility ceiling; ``False`` when a fallback estimate (or
-            ``None``) is reported.
+            fail, or when the fit is unreliable: the decay lasts less than
+            one time constant (the next transient follows too closely, or
+            the trace ends), it is not a single exponential, or the data
+            do not pin τ down.
+        decay_fit_converged: ``True`` only when the fitted τ is reported;
+            ``False`` when a fallback estimate (or ``None``) is reported.
     """
 
     index: int
@@ -166,7 +199,8 @@ def _decay_model(t: np.ndarray, a: float, tau: float, baseline: float) -> np.nda
     Args:
         t: Time array relative to the peak (ms).
         a: Amplitude of the exponential component (µM); equals
-            ``peak - baseline`` at ``t = 0``.
+            ``peak - baseline`` at ``t = 0``, where ``baseline`` is the
+            asymptote.
         tau: Decay time constant (ms); must be positive.
         baseline: Asymptotic [Ca²⁺]ᵢ (µM).
 
@@ -174,6 +208,44 @@ def _decay_model(t: np.ndarray, a: float, tau: float, baseline: float) -> np.nda
         Predicted [Ca²⁺]ᵢ array in µM.
     """
     return a * np.exp(-t / tau) + baseline
+
+
+def _decay_model_jac(
+    t: np.ndarray, a: float, tau: float, baseline: float
+) -> np.ndarray:
+    """Evaluate the Jacobian of :func:`_decay_model` with respect to its parameters.
+
+    Args:
+        t: Time array relative to the peak (ms).
+        a: Amplitude of the exponential component (µM).
+        tau: Decay time constant (ms); must be positive.
+        baseline: Asymptotic [Ca²⁺]ᵢ (µM); unused, present to match the model
+            signature that ``curve_fit`` passes to the Jacobian.
+
+    Returns:
+        An array of shape ``(t.size, 3)`` holding the partial derivatives
+        with respect to ``[a, tau, baseline]`` at each time point.
+    """
+    e = np.exp(-t / tau)
+    jac = np.empty((t.size, 3))
+    jac[:, 0] = e
+    jac[:, 1] = a * e * t / (tau * tau)
+    jac[:, 2] = 1.0
+    return jac
+
+
+def _covers_decay(t_decay: np.ndarray, tau: float) -> bool:
+    """Report whether a decay window is long enough to resolve ``tau``.
+
+    Args:
+        t_decay: Time array for the decay window relative to the peak (ms).
+        tau: Estimated decay time constant (ms).
+
+    Returns:
+        ``True`` when the window, from the peak to its last sample, lasts at
+        least :data:`_MIN_DECAY_WINDOW_TAUS` time constants.
+    """
+    return float(t_decay[-1]) >= _MIN_DECAY_WINDOW_TAUS * tau
 
 
 def _fallback_tau(
@@ -208,6 +280,110 @@ def _fallback_tau(
     return float(t_decay[crossings[0]])
 
 
+@dataclasses.dataclass(frozen=True)
+class _ExponentialFit:
+    """Result of one single-exponential decay fit.
+
+    Attributes:
+        tau: Fitted decay τ (ms).
+        rms_fraction: RMS residual as a fraction of the fitted amplitude.
+        tau_relative_se: Standard error of τ from the fit covariance, as a
+            fraction of τ.
+    """
+
+    tau: float
+    rms_fraction: float
+    tau_relative_se: float
+
+
+def _fit_exponential(
+    t_decay: np.ndarray,
+    ca_decay_uM: np.ndarray,
+    peak_uM: float,
+) -> _ExponentialFit:
+    """Fit ``a · exp(-t / τ) + c`` to a decay window with the asymptote free.
+
+    The asymptote ``c`` is bounded to ``[min(0, min(ca)), peak]``.  An upper
+    bound at the window's minimum would bias noisy fits, because noise pulls
+    the minimum below the true asymptote.
+
+    Args:
+        t_decay: Time array for the decay window relative to the peak (ms).
+        ca_decay_uM: [Ca²⁺]ᵢ array for the decay window (µM).
+        peak_uM: Peak [Ca²⁺]ᵢ (µM).
+
+    Returns:
+        The fitted τ with its RMS misfit and relative standard error.
+
+    Raises:
+        RuntimeError: When the fit fails, the amplitude collapses to zero, or
+            τ is not finite or reaches the plausibility ceiling.
+        ValueError: When ``curve_fit`` rejects its inputs.
+    """
+    ca_min = float(np.min(ca_decay_uM))
+    popt, pcov = curve_fit(
+        _decay_model,
+        t_decay,
+        ca_decay_uM,
+        p0=[max(peak_uM - ca_min, 0.0), _TAU_INITIAL_GUESS_MS, ca_min],
+        bounds=(
+            [0.0, _MIN_TAU_MS, min(0.0, ca_min)],
+            [np.inf, _MAX_PLAUSIBLE_TAU_MS, peak_uM],
+        ),
+        jac=_decay_model_jac,
+        maxfev=5000,
+    )
+    a_fit = float(popt[0])
+    if a_fit <= 0.0:
+        raise RuntimeError("curve_fit amplitude collapsed to zero — τ is unconstrained")
+    tau = float(popt[1])
+    if tau <= 0.0 or not np.isfinite(tau):
+        raise RuntimeError("Non-positive or non-finite tau from curve_fit")
+    # At the upper bound the data could not constrain τ — typically because
+    # the window is much shorter than the true decay time constant.
+    if tau >= _MAX_PLAUSIBLE_TAU_MS * 0.99:
+        raise RuntimeError(
+            f"curve_fit tau={tau:.1f} ms hit the plausibility ceiling — "
+            "decay window too short to constrain τ"
+        )
+    residual = ca_decay_uM - _decay_model(t_decay, *popt)
+    return _ExponentialFit(
+        tau=tau,
+        rms_fraction=float(np.sqrt(np.mean(residual**2))) / a_fit,
+        tau_relative_se=float(np.sqrt(pcov[1, 1])) / tau,
+    )
+
+
+def _accept_fit(fit: _ExponentialFit, t_decay: np.ndarray) -> bool:
+    """Decide whether a fitted τ is reliable enough to report.
+
+    Args:
+        fit: The exponential fit.
+        t_decay: Time array for the decay window relative to the peak (ms).
+
+    Returns:
+        ``True`` when the fit's RMS misfit and the relative standard error of
+        τ are within :data:`_MAX_DECAY_FIT_RMS_FRACTION` and
+        :data:`_MAX_TAU_RELATIVE_SE`, and the window covers
+        :data:`_MIN_DECAY_WINDOW_TAUS` time constants.
+    """
+    accepted = (
+        fit.rms_fraction <= _MAX_DECAY_FIT_RMS_FRACTION
+        and fit.tau_relative_se <= _MAX_TAU_RELATIVE_SE
+        and _covers_decay(t_decay, fit.tau)
+    )
+    if not accepted:
+        logger.debug(
+            "Calcium decay fit rejected: tau=%.2f ms, window %.2f ms, "
+            "RMS misfit %.4f, relative SE %.4f",
+            fit.tau,
+            float(t_decay[-1]),
+            fit.rms_fraction,
+            fit.tau_relative_se,
+        )
+    return accepted
+
+
 def _fit_decay(
     t_decay: np.ndarray,
     ca_decay_uM: np.ndarray,
@@ -216,88 +392,120 @@ def _fit_decay(
 ) -> tuple[float | None, bool]:
     """Fit a single-exponential decay to the falling phase of a transient.
 
+    The model ``a · exp(-t / τ) + c`` is fitted with the asymptote ``c``
+    free.  Inside a spike train the decay after a peak heads toward the
+    level the whole train is relaxing to, which can sit far below the trough
+    before the next transient, so the asymptote cannot be pinned to the
+    transient's own baseline.  For Ca²⁺ transients that sum linearly with a
+    common τ, the decay after any peak is exactly this model, whatever came
+    before.  Nor can the asymptote be assumed to be the resting level after
+    a single event: during a depolarizing step Ca²⁺ relaxes toward a raised
+    plateau.
+
+    The τ is reported only when the fit's RMS residual is at most
+    :data:`_MAX_DECAY_FIT_RMS_FRACTION` of the fitted amplitude, the relative
+    standard error of τ is at most :data:`_MAX_TAU_RELATIVE_SE`, and the
+    window lasts at least :data:`_MIN_DECAY_WINDOW_TAUS` time constants.
+
     Args:
         t_decay: Time array for the decay window relative to the peak (ms).
         ca_decay_uM: [Ca²⁺]ᵢ array for the decay window (µM).
         peak_uM: Peak [Ca²⁺]ᵢ (µM).
-        baseline_uM: Per-transient baseline [Ca²⁺]ᵢ (µM); used as the fixed
-            asymptote of the exponential model.
+        baseline_uM: Per-transient baseline [Ca²⁺]ᵢ (µM).  No τ is reported
+            when the peak is not above it, and it is the reference level of
+            the 1/e fallback estimate.
 
     Returns:
         Tuple ``(tau, converged)`` where ``tau`` is the decay τ in ms (or
-        ``None`` when both the fit and the 1/e fallback fail, when
-        ``peak_uM`` is not above ``baseline_uM``, or when the decay is
-        shorter than :data:`_MIN_RESOLVED_TAU_SAMPLES` sampling intervals)
-        and ``converged`` is ``True`` only when
-        :func:`scipy.optimize.curve_fit` found a positive amplitude and a τ
-        that is resolved and clear of the plausibility ceiling.
+        ``None`` when the fit is unreliable, when the fit fails and so does
+        the 1/e fallback, when ``peak_uM`` is not above ``baseline_uM``, or
+        when the decay is shorter than :data:`_MIN_RESOLVED_TAU_SAMPLES`
+        sampling intervals) and ``converged`` is ``True`` only when the
+        fitted τ is reported.
     """
-    a0 = peak_uM - baseline_uM
     # With no rise above the baseline there is no decay to fit: at zero
     # amplitude τ has no effect on the residual and is unconstrained.
-    if a0 <= 0.0:
+    if peak_uM - baseline_uM <= 0.0 or len(t_decay) < 2:
         return None, False
-
-    if len(t_decay) < _MIN_DECAY_SAMPLES:
-        return _fallback_tau(t_decay, ca_decay_uM, peak_uM, baseline_uM), False
 
     min_resolved_tau_ms = _MIN_RESOLVED_TAU_SAMPLES * float(np.median(np.diff(t_decay)))
 
-    def model_fixed_baseline(t: np.ndarray, a: float, tau: float) -> np.ndarray:
-        """Single-exponential decay with the per-transient baseline fixed.
+    def resolved_fallback() -> float | None:
+        """Return the 1/e-crossing τ when it is resolved and covered, else ``None``.
 
-        Args:
-            t: Time relative to the peak (ms).
-            a: Amplitude (µM).
-            tau: Decay τ (ms).
+        A τ below the resolution limit means the trace fell to the asymptote
+        within a sample or two, and a window shorter than
+        :data:`_MIN_DECAY_WINDOW_TAUS` crossings cannot tell the crossing
+        from the asymptote.
 
         Returns:
-            Predicted [Ca²⁺]ᵢ array in µM.
+            The fallback τ in ms, or ``None``.
         """
-        return _decay_model(t, a, tau, baseline_uM)
+        fallback = _fallback_tau(t_decay, ca_decay_uM, peak_uM, baseline_uM)
+        if (
+            fallback is None
+            or fallback < min_resolved_tau_ms
+            or not _covers_decay(t_decay, fallback)
+        ):
+            return None
+        return fallback
+
+    if len(t_decay) < _MIN_DECAY_SAMPLES:
+        return resolved_fallback(), False
 
     try:
-        popt, _ = curve_fit(
-            model_fixed_baseline,
-            t_decay,
-            ca_decay_uM,
-            p0=[a0, _TAU_INITIAL_GUESS_MS],
-            bounds=([0.0, _MIN_TAU_MS], [np.inf, _MAX_PLAUSIBLE_TAU_MS]),
-            maxfev=5000,
-        )
-        if float(popt[0]) <= 0.0:
-            raise RuntimeError(
-                "curve_fit amplitude collapsed to zero — τ is unconstrained"
-            )
-        tau = float(popt[1])
-        if tau <= 0.0 or not np.isfinite(tau):
-            raise RuntimeError("Non-positive or non-finite tau from curve_fit")
-        # Too short a τ means the trace fell to the asymptote within a few
-        # samples; the 1/e crossing would be just as unresolved, so report
-        # no τ rather than fall back.
-        if tau < min_resolved_tau_ms:
-            logger.debug(
-                "Calcium decay tau=%.4f ms is below the %.4f ms resolution limit",
-                tau,
-                min_resolved_tau_ms,
-            )
-            return None, False
-        # When the fit bumps the upper bound the data could not constrain τ
-        # — typically because the post-peak window is much shorter than the
-        # true decay time constant.  Treat as a failed fit so the 1/e
-        # fallback (or None) takes over.
-        if tau >= _MAX_PLAUSIBLE_TAU_MS * 0.99:
-            raise RuntimeError(
-                f"curve_fit tau={tau:.1f} ms hit the plausibility ceiling — "
-                "decay window too short to constrain τ"
-            )
-        return tau, True
+        fit = _fit_exponential(t_decay, ca_decay_uM, peak_uM)
     except (RuntimeError, ValueError) as exc:
         logger.debug("Calcium decay exponential fit failed: %s", exc)
-        fallback = _fallback_tau(t_decay, ca_decay_uM, peak_uM, baseline_uM)
-        if fallback is not None and fallback < min_resolved_tau_ms:
-            return None, False
-        return fallback, False
+        return resolved_fallback(), False
+
+    # Too short a τ means the trace fell to the asymptote within a few
+    # samples, a step or a noise spike; the 1/e crossing would be just as
+    # unresolved, so report no τ.
+    if fit.tau < min_resolved_tau_ms:
+        logger.debug(
+            "Calcium decay tau=%.4f ms is below the %.4f ms resolution limit",
+            fit.tau,
+            min_resolved_tau_ms,
+        )
+        return None, False
+    # An unreliable fit leaves no better estimate: the 1/e crossing would sit
+    # in the same window.
+    if not _accept_fit(fit, t_decay):
+        return None, False
+    return fit.tau, True
+
+
+def _decay_window_end(
+    ca_uM: np.ndarray,
+    peak_idx: int,
+    next_peak_idx: int | None,
+    max_decay_samples: int,
+) -> int:
+    """Return the exclusive end index of a transient's decay-fit window.
+
+    The window ends at the trough before the next transient, so the next
+    transient's rise never enters the fit, or at the end of the trace for the
+    last transient.  It is capped at ``max_decay_samples`` after the peak.
+
+    Args:
+        ca_uM: [Ca²⁺]ᵢ array (µM).
+        peak_idx: Index of the transient's peak.
+        next_peak_idx: Index of the next transient's peak, or ``None`` for
+            the last transient.
+        max_decay_samples: Largest window length in samples.
+
+    Returns:
+        Exclusive end index of the decay window; the window includes the
+        trough.
+    """
+    n = len(ca_uM)
+    if next_peak_idx is None:
+        end = n
+    else:
+        trough_offset = int(np.argmin(ca_uM[peak_idx : next_peak_idx + 1]))
+        end = peak_idx + trough_offset + 1
+    return min(end, peak_idx + max_decay_samples, n)
 
 
 def _find_onset(
@@ -330,45 +538,64 @@ def _find_onset(
     return search_floor_idx
 
 
-def _per_transient_baseline(
+def _baseline_before_peak(
+    time: np.ndarray,
     ca_uM: np.ndarray,
     peak_idx: int,
-    left_base: int,
+    trough_search_start: int,
+    window_floor: int,
     window_samples: int,
-) -> tuple[float, bool]:
-    """Estimate the [Ca²⁺]ᵢ baseline a transient rises from.
+) -> tuple[float, int]:
+    """Estimate the [Ca²⁺]ᵢ baseline a transient rises from, and its trough.
 
-    The baseline is the mean of a window of ``window_samples`` samples ending
-    at ``left_base``, the trough before the rise, so the rising phase never
-    contaminates it.  In a spike train, transients arrive faster than
-    [Ca²⁺]ᵢ decays and sum: the window then reaches back over the previous
-    transient's peak and tail, and its mean can sit above the current peak.
-    When any sample in the window is above the peak, the transient started
-    before a larger preceding one decayed, and the baseline is the trough
-    ``ca_uM[left_base]`` (the peak-minus-preceding-trough measure used for
-    summing transients).
+    The trough is the lowest sample between ``trough_search_start`` (the
+    previous transient's peak, so the trough is the one just before this
+    rise) and the peak.  In a spike train whose transients sum into a rising
+    staircase, every transient is then measured from the trough just before
+    it rather than from the baseline before the whole train.
 
-    Either way the baseline is below the peak: the window case contains no
-    sample above the peak and ends at a trough below it, and the trough case
-    sits at least the detection prominence below the peak.
+    The window of up to ``window_samples`` samples ending at the trough,
+    never reaching back past ``window_floor``, decides which level is the
+    baseline.  When a straight line through it changes by at most
+    :data:`_MAX_RESTING_BASELINE_CHANGE` of the rise from trough to peak, the
+    transient rises from a resting baseline, and the window mean is the
+    baseline, which averages out noise that would bias the trough sample
+    low.  Otherwise the transient rises from an earlier transient's tail (or
+    a drift), and the baseline is the trough sample: the peak-minus-trough
+    measure for summing transients.  A line through a sloped window would
+    misjudge a trough that rounds off as the next rise begins.
 
     Args:
+        time: Time array (ms).
         ca_uM: [Ca²⁺]ᵢ array (µM).
         peak_idx: Index of the transient's peak.
-        left_base: Index of the trough before the peak (the ``find_peaks``
-            left base).
-        window_samples: Length of the baseline window in samples.
+        trough_search_start: First index searched for the trough.
+        window_floor: Smallest index the baseline window may include.
+        window_samples: Largest baseline window length in samples.
 
     Returns:
-        Tuple ``(baseline_uM, overlaps_previous)`` where ``overlaps_previous``
-        is ``True`` when the transient rides on the decay of a larger
-        preceding one and the trough was used.
+        Tuple ``(baseline_uM, trough_idx)``.
     """
-    start = max(0, left_base - window_samples + 1)
-    window = ca_uM[start : left_base + 1]
-    if np.any(window > ca_uM[peak_idx]):
-        return float(ca_uM[left_base]), True
-    return float(np.mean(window)), False
+    # The last sample at the minimum, so on a flat baseline the trough sits
+    # just before the rise and the baseline window precedes it.
+    search = ca_uM[trough_search_start : peak_idx + 1]
+    trough_idx = trough_search_start + len(search) - 1 - int(np.argmin(search[::-1]))
+    trough_uM = float(ca_uM[trough_idx])
+    peak_uM = float(ca_uM[peak_idx])
+    start = max(window_floor, trough_idx - window_samples + 1)
+    if trough_idx + 1 - start < _MIN_BASELINE_FIT_SAMPLES:
+        return trough_uM, trough_idx
+
+    window = slice(start, trough_idx + 1)
+    t_window = time[window]
+    slope, _ = np.polyfit(t_window - time[trough_idx], ca_uM[window], 1)
+    change_uM = abs(float(slope)) * float(t_window[-1] - t_window[0])
+    if change_uM > _MAX_RESTING_BASELINE_CHANGE * (peak_uM - trough_uM):
+        return trough_uM, trough_idx
+    mean_uM = float(np.mean(ca_uM[window]))
+    if mean_uM >= peak_uM:
+        return trough_uM, trough_idx
+    return mean_uM, trough_idx
 
 
 def _empty_result(
@@ -408,15 +635,24 @@ def analyze_calcium_transients(
     Transients are detected with :func:`scipy.signal.find_peaks` using a
     prominence criterion expressed in µM; this is robust to slow baseline
     drift and does not require an absolute height threshold.  For each
-    detected peak the function locates the rise onset, computes a
-    per-transient baseline from a short pre-onset window, and fits a
-    single-exponential decay to the falling phase using
-    :func:`scipy.optimize.curve_fit`.
+    detected peak the function finds the trough just before it (after the
+    previous peak), takes it as the per-transient baseline (or the mean of
+    the samples leading into it when they are flat), locates the rise onset
+    between the trough and the peak, and fits a single-exponential decay to
+    the falling phase using :func:`scipy.optimize.curve_fit`.  Each transient
+    in a summing spike train is thereby measured from the trough just before
+    it, not from the baseline before the whole train.
 
-    A transient that starts before a larger preceding transient has decayed
-    (summing transients in a spike train or burst) is measured from the
-    trough just before it, and reports no decay τ: its decay lasts only until
-    the next transient and cannot be separated from the train.
+    The decay fit runs from the peak to the trough before the next transient,
+    with a free asymptote, because inside a spike train the decay heads
+    toward the level the whole train relaxes to rather than the transient's
+    own baseline.  A decay τ is reported only when that window lasts at least
+    one time constant, the decay is a single exponential, and the fit pins τ
+    down, so a transient followed closely by another reports no τ, and so
+    does the short decay after a single action potential or a voltage step.
+    The measured τ equals the Ca²⁺ removal time constant only while Ca²⁺
+    influx is steady or stopped; a shorter τ reflects changing influx, such
+    as Ca²⁺ channels inactivating, not removal.
 
     Args:
         time: Time array in ms, shape ``(N,)``.
@@ -426,7 +662,8 @@ def analyze_calcium_transients(
             (50 nM), which sits well above typical resting fluctuations and
             below typical AP-evoked transient amplitudes.
         min_separation_ms: Minimum spacing between detected peaks in ms.
-        max_decay_window_ms: Cap on the decay-fit window in ms.
+        max_decay_window_ms: Cap on the decay-fit window in ms.  A τ longer
+            than this window is not reported.
 
     Returns:
         A :class:`CalciumTransientAnalysisResult` with per-transient and
@@ -459,12 +696,10 @@ def analyze_calcium_transients(
     if len(peak_indices) == 0:
         return _empty_result(baseline_concentration=global_baseline_uM)
 
-    # `left_bases` from find_peaks is the lowest point to the left of each
-    # peak that bounds the prominence — i.e. the inter-transient trough.
-    # It anchors both onset detection and the per-transient baseline (see
-    # _per_transient_baseline), so closely spaced transients are measured
-    # from the trough between them.
-    left_bases = np.asarray(properties["left_bases"], dtype=int)
+    # The first transient's trough is searched from its `find_peaks` left
+    # base, the lowest point bounding its prominence; every later one's from
+    # the previous peak, so it is measured from the trough just before it.
+    first_left_base = int(properties["left_bases"][0])
 
     baseline_window_samples = max(1, int(round(_BASELINE_WINDOW_MS / dt_ms)))
     max_decay_samples = max(_MIN_DECAY_SAMPLES, int(round(max_decay_window_ms / dt_ms)))
@@ -474,34 +709,35 @@ def analyze_calcium_transients(
     for i, peak_idx in enumerate(peak_indices):
         peak_idx_int = int(peak_idx)
         peak_uM = float(ca_uM[peak_idx_int])
-        left_base = int(left_bases[i])
+        prev_peak_idx = int(peak_indices[i - 1]) if i > 0 else None
 
-        baseline_uM, overlaps_previous = _per_transient_baseline(
-            ca_uM, peak_idx_int, left_base, baseline_window_samples
+        baseline_uM, trough_idx = _baseline_before_peak(
+            time,
+            ca_uM,
+            peak_idx_int,
+            trough_search_start=(
+                first_left_base if prev_peak_idx is None else prev_peak_idx
+            ),
+            window_floor=0 if prev_peak_idx is None else prev_peak_idx,
+            window_samples=baseline_window_samples,
         )
 
         # --- Onset (walk back from peak to first sample below threshold) ---
-        onset_idx = _find_onset(ca_uM, peak_idx_int, baseline_uM, left_base)
+        onset_idx = _find_onset(ca_uM, peak_idx_int, baseline_uM, trough_idx)
 
-        # --- Decay fit window: peak → next onset / end / cap ---
-        if i + 1 < len(peak_indices):
-            decay_end_idx = int(peak_indices[i + 1])
-        else:
-            decay_end_idx = n
-        decay_end_idx = min(decay_end_idx, peak_idx_int + max_decay_samples)
-        decay_end_idx = min(decay_end_idx, n)
+        # --- Decay fit window: peak → trough before the next transient ---
+        next_peak_idx = int(peak_indices[i + 1]) if i + 1 < len(peak_indices) else None
+        decay_end_idx = _decay_window_end(
+            ca_uM, peak_idx_int, next_peak_idx, max_decay_samples
+        )
 
         decay_slice = slice(peak_idx_int, decay_end_idx)
         t_decay = time[decay_slice] - time[peak_idx_int]
         ca_decay_uM = ca_uM[decay_slice]
 
-        decay_tau: float | None
-        if overlaps_previous:
-            decay_tau, fit_converged = None, False
-        else:
-            decay_tau, fit_converged = _fit_decay(
-                t_decay, ca_decay_uM, peak_uM, baseline_uM
-            )
+        decay_tau, fit_converged = _fit_decay(
+            t_decay, ca_decay_uM, peak_uM, baseline_uM
+        )
 
         peak_time = float(time[peak_idx_int])
         onset_time = float(time[onset_idx])
@@ -558,7 +794,8 @@ def analyze_calcium_transients_from_result(
             equivalents.
         prominence_uM: Minimum peak prominence in µM.
         min_separation_ms: Minimum spacing between detected peaks in ms.
-        max_decay_window_ms: Cap on the decay-fit window in ms.
+        max_decay_window_ms: Cap on the decay-fit window in ms.  A τ longer
+            than this window is not reported.
 
     Returns:
         A :class:`CalciumTransientAnalysisResult` when ``ca_i`` is present,

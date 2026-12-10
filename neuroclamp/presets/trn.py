@@ -17,73 +17,95 @@ from neuroclamp.constants import (
     FI_CURVE,
     FREQUENCY_RESPONSE,
     HYPERPOLARIZATION_STEPS,
+    IV_CURVE,
+    NA_CHANNEL_ACTIVATION,
     REPETITIVE_FIRING,
+    STEADY_STATE_INACTIVATION,
     SUBTHRESHOLD_RESPONSE,
 )
 from neuroclamp.neuron import Neuron
+from neuroclamp.presets._calcium_tail import with_calcium_decay_tails
 
-PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
-    # Very low threshold with HP92 kinetics; 0.01 µA/cm² is safely subthreshold.
-    SUBTHRESHOLD_RESPONSE: {
-        "min_stimulus": 0.01,
-        "max_stimulus": 0.01,
+#: Ca²⁺ removal time constant (ms), shared by the calcium dynamics and the
+#: post-stimulus tails that leave room to measure the Ca²⁺ decay.
+_TAU_CA_MS: float = 20.0
+
+# Protocols lengthened by with_calcium_decay_tails show enough of the Ca²⁺
+# decay after the stimulus to measure its τ.  Protocols whose longer tail
+# would only add spontaneous or rebound spikes are left unchanged.
+PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = with_calcium_decay_tails(
+    {
+        # Very low threshold with HP92 kinetics; 0.01 µA/cm² is safely subthreshold.
+        SUBTHRESHOLD_RESPONSE: {
+            "min_stimulus": 0.01,
+            "max_stimulus": 0.01,
+        },
+        # TRN is a tonic pacemaker post-#308 retune (~10 Hz spontaneous from
+        # v_rest = −80 mV with ICaT half-deinactivated), so within the 22 ms
+        # ACTION_POTENTIAL window the cell fires several APs regardless of
+        # injected current — there is no "single-AP" pulse for this preset.
+        # Excluded from ``test_action_potential_preset`` via
+        # ``_QUIESCENT_PRESET_NAMES`` because the strict "exactly 1 AP"
+        # assertion does not apply to a pacemaker.  Stimulus parameters are
+        # kept at the pre-#308 values (5 µA/cm² × 2 ms) so users still see a
+        # stim-evoked perturbation on top of the spontaneous tonic train.
+        ACTION_POTENTIAL: {
+            "min_stimulus": 5.0,
+            "max_stimulus": 5.0,
+            "stimulus_duration": 2.0,
+        },
+        # Depolarizing step for sustained repetitive firing via ICaT;
+        # 3 µA/cm² gives ≥5 spikes over 200 ms with HP92 kinetics.
+        REPETITIVE_FIRING: {
+            "min_stimulus": 3.0,
+            "max_stimulus": 3.0,
+            "stimulus_duration": 200.0,
+        },
+        # Low threshold with HP92 kinetics; 0–5 µA/cm² in 0.5 µA steps.
+        FI_CURVE: {
+            "max_stimulus": 5.0,
+            "stimulus_step": 0.5,
+            "stimulus_duration": 100.0,
+        },
+        # Sweep −2.0 → −0.4 µA/cm² (in 0.4 µA steps) for 500 ms with 100 ms
+        # pre and 300 ms post.  The deepest sweep parks Vm near −106 mV — a
+        # realistic post-inhibitory rebound depth (real TRN slice/in-vivo
+        # protocols rarely take the cell below ~−100 to −110 mV; Huguenard &
+        # Prince 1992).  The three deeper sweeps (−2.0 to −1.2 µA/cm²)
+        # de-inactivate ICaT and activate Ih enough to fire the HP92 5–15
+        # spike rebound burst on release; the shallowest −0.4 µA step is a
+        # near-subthreshold reference so the burst is visible by contrast.
+        # Step duration is 500 ms (vs the 300 ms default) so Ih has time to
+        # fully activate.
+        HYPERPOLARIZATION_STEPS: {
+            "pre_stimulus_duration": 100.0,
+            "stimulus_duration": 500.0,
+            "post_stimulus_duration": 300.0,
+            "min_stimulus": -2.0,
+            "max_stimulus": -0.4,
+            "stimulus_step": 0.4,
+        },
+        # Autonomous pacemaker: a small hyperpolarizing holding current
+        # silences the tonic train during the chirp (mirrors a real ZAP
+        # experiment under current-clamp hold).  −0.5 µA/cm² parks the cell
+        # near −81 mV, slightly below v_rest = −80 mV — far enough to suppress
+        # firing while still keeping ICaT partially de-inactivated; amp=0.25
+        # keeps every chirp swing below the LTS threshold.
+        FREQUENCY_RESPONSE: {
+            "dc_offset": -0.5,
+            "amplitude": 0.25,
+        },
     },
-    # TRN is a tonic pacemaker post-#308 retune (~10 Hz spontaneous from
-    # v_rest = −80 mV with ICaT half-deinactivated), so within the 22 ms
-    # ACTION_POTENTIAL window the cell fires several APs regardless of
-    # injected current — there is no "single-AP" pulse for this preset.
-    # Excluded from ``test_action_potential_preset`` via
-    # ``_QUIESCENT_PRESET_NAMES`` because the strict "exactly 1 AP"
-    # assertion does not apply to a pacemaker.  Stimulus parameters are
-    # kept at the pre-#308 values (5 µA/cm² × 2 ms) so users still see a
-    # stim-evoked perturbation on top of the spontaneous tonic train.
-    ACTION_POTENTIAL: {
-        "min_stimulus": 5.0,
-        "max_stimulus": 5.0,
-        "stimulus_duration": 2.0,
-    },
-    # Depolarizing step for sustained repetitive firing via ICaT;
-    # 3 µA/cm² gives ≥5 spikes over 200 ms with HP92 kinetics.
-    REPETITIVE_FIRING: {
-        "min_stimulus": 3.0,
-        "max_stimulus": 3.0,
-        "stimulus_duration": 200.0,
-    },
-    # Low threshold with HP92 kinetics; 0–5 µA/cm² in 0.5 µA steps.
-    FI_CURVE: {
-        "max_stimulus": 5.0,
-        "stimulus_step": 0.5,
-        "stimulus_duration": 100.0,
-    },
-    # Sweep −2.0 → −0.4 µA/cm² (in 0.4 µA steps) for 500 ms with 100 ms
-    # pre and 300 ms post.  The deepest sweep parks Vm near −106 mV — a
-    # realistic post-inhibitory rebound depth (real TRN slice/in-vivo
-    # protocols rarely take the cell below ~−100 to −110 mV; Huguenard &
-    # Prince 1992).  The three deeper sweeps (−2.0 to −1.2 µA/cm²)
-    # de-inactivate ICaT and activate Ih enough to fire the HP92 5–15
-    # spike rebound burst on release; the shallowest −0.4 µA step is a
-    # near-subthreshold reference so the burst is visible by contrast.
-    # Step duration is 500 ms (vs the 300 ms default) so Ih has time to
-    # fully activate.
-    HYPERPOLARIZATION_STEPS: {
-        "pre_stimulus_duration": 100.0,
-        "stimulus_duration": 500.0,
-        "post_stimulus_duration": 300.0,
-        "min_stimulus": -2.0,
-        "max_stimulus": -0.4,
-        "stimulus_step": 0.4,
-    },
-    # Autonomous pacemaker: a small hyperpolarizing holding current
-    # silences the tonic train during the chirp (mirrors a real ZAP
-    # experiment under current-clamp hold).  −0.5 µA/cm² parks the cell
-    # near −81 mV, slightly below v_rest = −80 mV — far enough to suppress
-    # firing while still keeping ICaT partially de-inactivated; amp=0.25
-    # keeps every chirp swing below the LTS threshold.
-    FREQUENCY_RESPONSE: {
-        "dc_offset": -0.5,
-        "amplitude": 0.25,
-    },
-}
+    tau_ca_ms=_TAU_CA_MS,
+    protocols=(
+        IV_CURVE,
+        NA_CHANNEL_ACTIVATION,
+        STEADY_STATE_INACTIVATION,
+        SUBTHRESHOLD_RESPONSE,
+        REPETITIVE_FIRING,
+        FI_CURVE,
+    ),
+)
 
 
 def make_trn() -> Neuron:
@@ -183,6 +205,8 @@ def make_trn() -> Neuron:
         # TRN-specific 5–16 µM band: the REPETITIVE_FIRING peak here is the
         # transient buildup before IKCa AHPs and tau_ca extrusion bring it
         # back down, not a quasi-steady-state.
-        calcium_dynamics=CalciumDynamics(alpha_ca=1.2e-5, tau_ca=20.0, ca_rest=1e-4),
+        calcium_dynamics=CalciumDynamics(
+            alpha_ca=1.2e-5, tau_ca=_TAU_CA_MS, ca_rest=1e-4
+        ),
         area_cm2=7e-6,
     )

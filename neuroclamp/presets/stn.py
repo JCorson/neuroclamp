@@ -19,54 +19,74 @@ from neuroclamp.constants import (
     ACTION_POTENTIAL,
     FI_CURVE,
     FREQUENCY_RESPONSE,
+    IV_CURVE,
+    NA_CHANNEL_ACTIVATION,
     REPETITIVE_FIRING,
+    STEADY_STATE_INACTIVATION,
     SUBTHRESHOLD_RESPONSE,
 )
 from neuroclamp.neuron import Neuron
+from neuroclamp.presets._calcium_tail import with_calcium_decay_tails
 
-PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
-    # Very low threshold (~0.27 µA/cm²); keep subthreshold well below it.
-    SUBTHRESHOLD_RESPONSE: {
-        "min_stimulus": 0.15,
-        "max_stimulus": 0.15,
+#: Ca²⁺ removal time constant (ms), shared by the calcium dynamics and the
+#: post-stimulus tails that leave room to measure the Ca²⁺ decay.
+_TAU_CA_MS: float = 20.0
+
+# Protocols lengthened by with_calcium_decay_tails show enough of the Ca²⁺
+# decay after the stimulus to measure its τ.  Protocols whose longer tail
+# would only add spontaneous or rebound spikes are left unchanged.
+PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = with_calcium_decay_tails(
+    {
+        # Very low threshold (~0.27 µA/cm²); keep subthreshold well below it.
+        SUBTHRESHOLD_RESPONSE: {
+            "min_stimulus": 0.15,
+            "max_stimulus": 0.15,
+        },
+        # 2 µA/cm² at 5 ms evokes a single AP; default 30 ms produces 5.
+        ACTION_POTENTIAL: {
+            "min_stimulus": 2.0,
+            "max_stimulus": 2.0,
+            "stimulus_duration": 5.0,
+        },
+        # Depolarizing bias on top of the autonomous tonic train.  At
+        # +2 µA/cm² the cell fires at ~36 Hz (top of the Bevan & Wilson
+        # 1999 5–50 Hz autonomous range); 200 ms is long enough to
+        # comfortably exceed the ≥5 spike requirement of
+        # test_repetitive_firing_preset.
+        REPETITIVE_FIRING: {
+            "min_stimulus": 2.0,
+            "max_stimulus": 2.0,
+            "stimulus_duration": 200.0,
+        },
+        # Very low threshold; fine-grained 0 → 5 µA/cm² range with 0.5 steps
+        # to capture the abrupt onset of firing.
+        FI_CURVE: {
+            "max_stimulus": 5.0,
+            "stimulus_step": 0.5,
+            "stimulus_duration": 200.0,
+        },
+        # Inherits the base HYPERPOLARIZATION_STEPS range (−10 → −2 µA/cm²).
+        # Very high ICaT conductance (g=5.0 mS/cm²) produces a prominent
+        # post-inhibitory rebound burst on step release; Ih (g=1.0 mS/cm²)
+        # adds a depolarizing overshoot that can trigger additional spikes.
+        # Autonomous pacemaker: a hyperpolarizing holding current silences
+        # tonic firing during the chirp (mirrors a real ZAP experiment under
+        # current-clamp hold).  −2 µA/cm² holds the cell at ≈ −69 mV (below
+        # the INaP-driven oscillator window); amp=0.25 keeps the response in
+        # the linear regime.
+        FREQUENCY_RESPONSE: {
+            "dc_offset": -2.0,
+            "amplitude": 0.25,
+        },
     },
-    # 2 µA/cm² at 5 ms evokes a single AP; default 30 ms produces 5.
-    ACTION_POTENTIAL: {
-        "min_stimulus": 2.0,
-        "max_stimulus": 2.0,
-        "stimulus_duration": 5.0,
-    },
-    # Depolarizing bias on top of the autonomous tonic train.  At
-    # +2 µA/cm² the cell fires at ~36 Hz (top of the Bevan & Wilson
-    # 1999 5–50 Hz autonomous range); 200 ms is long enough to
-    # comfortably exceed the ≥5 spike requirement of
-    # test_repetitive_firing_preset.
-    REPETITIVE_FIRING: {
-        "min_stimulus": 2.0,
-        "max_stimulus": 2.0,
-        "stimulus_duration": 200.0,
-    },
-    # Very low threshold; fine-grained 0 → 5 µA/cm² range with 0.5 steps
-    # to capture the abrupt onset of firing.
-    FI_CURVE: {
-        "max_stimulus": 5.0,
-        "stimulus_step": 0.5,
-        "stimulus_duration": 200.0,
-    },
-    # Inherits the base HYPERPOLARIZATION_STEPS range (−10 → −2 µA/cm²).
-    # Very high ICaT conductance (g=5.0 mS/cm²) produces a prominent
-    # post-inhibitory rebound burst on step release; Ih (g=1.0 mS/cm²)
-    # adds a depolarizing overshoot that can trigger additional spikes.
-    # Autonomous pacemaker: a hyperpolarizing holding current silences
-    # tonic firing during the chirp (mirrors a real ZAP experiment under
-    # current-clamp hold).  −2 µA/cm² holds the cell at ≈ −69 mV (below
-    # the INaP-driven oscillator window); amp=0.25 keeps the response in
-    # the linear regime.
-    FREQUENCY_RESPONSE: {
-        "dc_offset": -2.0,
-        "amplitude": 0.25,
-    },
-}
+    tau_ca_ms=_TAU_CA_MS,
+    protocols=(
+        IV_CURVE,
+        NA_CHANNEL_ACTIVATION,
+        STEADY_STATE_INACTIVATION,
+        ACTION_POTENTIAL,
+    ),
+)
 
 
 def make_stn() -> Neuron:
@@ -173,7 +193,7 @@ def make_stn() -> Neuron:
         # peak ca_i ≤ 5 µM.  ca_init is a non-equilibrium Ca²⁺ starting guess
         # (the oscillator is never truly at rest).
         calcium_dynamics=CalciumDynamics(
-            alpha_ca=1.1e-5, tau_ca=20.0, ca_rest=1e-4, ca_init=7.325e-4
+            alpha_ca=1.1e-5, tau_ca=_TAU_CA_MS, ca_rest=1e-4, ca_init=7.325e-4
         ),
         area_cm2=7e-6,
     )

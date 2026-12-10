@@ -114,19 +114,47 @@ listed under **Changed** or **Removed**.
   and `find_coupled_equilibrium()` use the same `Ca_in`, so the resting
   potential they return no longer drifts when simulated, and
   `find_coupled_equilibrium()` returns `Ca_in` instead of 0.0 as its Ca²⁺.
-- Calcium transients that start before an earlier, larger transient has
-  decayed, as in a spike train or burst, are now measured from the trough
-  just before them. Their amplitude is always positive and their time to peak
-  is no longer 0. Before, their baseline could sit above their peak. Their
-  decay τ is now reported as `None` (shown as "—" in the app), because their
-  decay cannot be separated from the train. Before, they reported a
-  "converged" τ of 50 ms or about 0–1 ms, which also entered the mean decay
-  τ. `analyze_calcium_transients()` no longer reports a decay fit as
-  converged when its amplitude is not positive, and reports no τ for a decay
-  shorter than about three samples, such as a single-sample noise spike,
-  instead of a τ of about one sample that dragged down the mean. Mean decay τ changes for neurons that fire
-  repetitively, for example the Thalamic Reticular Nucleus, Thalamic Relay
-  and Purkinje neurons under the F-I Curve protocol.
+- Calcium transients in spike trains and bursts are now measured one by one.
+  Each transient is measured from the trough just before it, found after the
+  previous transient's peak (or the mean of the samples leading into it when
+  they are flat). Its amplitude and time to peak describe that transient
+  alone, and its amplitude is always positive.
+  Before, transients on a rising staircase were measured from the baseline
+  before the whole train, so their amplitude and time to peak were
+  cumulative; a transient on an earlier one's tail could get a baseline above
+  its peak; and a small change in peak height could switch its baseline and
+  amplitude abruptly.
+- Calcium decay τ is now fitted toward a free asymptote over the decay up to
+  the trough before the next transient, and is reported only when that decay
+  lasts at least one time constant, follows a single exponential, and pins τ
+  down; otherwise it is `None` (shown as "—" in the app). Before, the fit was held
+  at the transient's baseline and ran into the next transient's rise, so τ
+  inside trains was biased while reported as converged: for example 57 ms
+  instead of 20 ms for the first transient of a fast train, and around 200 ms
+  for the CA1 pyramidal neuron, whose Ca²⁺ relaxes toward a raised plateau
+  during a depolarizing step. `analyze_calcium_transients()` no longer
+  reports a decay fit as converged when its amplitude is not positive, and
+  reports no τ for a decay shorter than about three samples, such as a
+  single-sample noise spike. Mean decay τ changes for neurons that fire
+  repetitively (Purkinje, Subthalamic Nucleus, Thalamic Reticular Nucleus,
+  Thalamic Relay, CA1 pyramidal): far fewer transients report a τ, and those
+  that do lie close to the preset's `tau_ca`. Before, a τ fitted toward
+  the baseline over a decay cut short by the end of the trace could be off
+  by 50% or more.
+- The protocol presets now run on for two Ca²⁺ decay time constants
+  (`tau_ca`) after the stimulus for neurons with calcium dynamics, so the
+  decay of their Ca²⁺ transients can be measured. This applies to the I-V
+  Curve, Na+ Channel Activation and Steady-State Inactivation protocols for
+  every such neuron, and to current-clamp protocols where the longer trace
+  adds no spikes: Action Potential, Repetitive Firing and F-I Curve for the
+  SNc dopaminergic neuron, F-I Curve for the Thalamic Relay neuron, Action
+  Potential and Hyperpolarization Steps for the CA1 pyramidal neuron,
+  Action Potential for the Subthalamic Nucleus neuron, and Subthreshold
+  Response, Repetitive Firing and F-I Curve for the Thalamic Reticular
+  Nucleus neuron. Their traces are longer: for example, the CA1 I-V Curve
+  now runs 200 ms after each step instead of 5 ms. Results from these
+  `build_protocol_from_preset()` protocols and from the app's preset
+  protocols change accordingly.
 
 ## [0.1.0] - 2026-11-25
 

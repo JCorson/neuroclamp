@@ -14,67 +14,87 @@ from neuroclamp.constants import (
     ACTION_POTENTIAL,
     FI_CURVE,
     FREQUENCY_RESPONSE,
+    IV_CURVE,
+    NA_CHANNEL_ACTIVATION,
     REPETITIVE_FIRING,
+    STEADY_STATE_INACTIVATION,
     SUBTHRESHOLD_RESPONSE,
 )
 from neuroclamp.neuron import Neuron
+from neuroclamp.presets._calcium_tail import with_calcium_decay_tails
 
-PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
-    # Burst-mode TC has a very low rheobase (~0.012 µA/cm²) because the
-    # slow-inactivating ICaT (issue #287) and reduced g_K (=10) combine to
-    # amplify any depolarization through the LTS.  0.01 µA/cm² stays below
-    # threshold while still giving a visible voltage deflection.  The
-    # subthreshold margin is narrow: any stimulus ≥ ~0.05 µA/cm² already
-    # crosses LTS threshold and fires an AP, so a UI user nudging this
-    # value upward will hit threshold within a few clicks.
-    SUBTHRESHOLD_RESPONSE: {
-        "min_stimulus": 0.01,
-        "max_stimulus": 0.01,
+#: Ca²⁺ removal time constant (ms), shared by the calcium dynamics and the
+#: post-stimulus tails that leave room to measure the Ca²⁺ decay.
+_TAU_CA_MS: float = 20.0
+
+# Protocols lengthened by with_calcium_decay_tails show enough of the Ca²⁺
+# decay after the stimulus to measure its τ.  Protocols whose longer tail
+# would only add spontaneous or rebound spikes are left unchanged.
+PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = with_calcium_decay_tails(
+    {
+        # Burst-mode TC has a very low rheobase (~0.012 µA/cm²) because the
+        # slow-inactivating ICaT (issue #287) and reduced g_K (=10) combine to
+        # amplify any depolarization through the LTS.  0.01 µA/cm² stays below
+        # threshold while still giving a visible voltage deflection.  The
+        # subthreshold margin is narrow: any stimulus ≥ ~0.05 µA/cm² already
+        # crosses LTS threshold and fires an AP, so a UI user nudging this
+        # value upward will hit threshold within a few clicks.
+        SUBTHRESHOLD_RESPONSE: {
+            "min_stimulus": 0.01,
+            "max_stimulus": 0.01,
+        },
+        # 8 µA/cm² × 0.5 ms evokes a single AP under the retuned (g_Na=45,
+        # g_K=10) preset (#307).  Excitability rose with the lower g_K, so
+        # the previous 20 µA/cm² × 2.5 ms now triggers an LTS-coupled
+        # rebound spike on top of the primary AP.  Shortening the pulse to
+        # 0.5 ms narrows the de-inactivation window for ICaT enough that
+        # only a single AP fires.
+        ACTION_POTENTIAL: {
+            "min_stimulus": 8.0,
+            "max_stimulus": 8.0,
+            "stimulus_duration": 0.5,
+        },
+        # 8 µA/cm² drives sustained tonic firing via T-type Ca²⁺ and Ih
+        # over 200 ms (≥52 spikes).
+        REPETITIVE_FIRING: {
+            "min_stimulus": 8.0,
+            "max_stimulus": 8.0,
+            "stimulus_duration": 200.0,
+        },
+        # Sustained-firing threshold falls in the low-µA/cm² range; 1 µA/cm²
+        # steps over [0, 10] resolve the FI relation cleanly.  Single-spike
+        # rheobase is much lower (~0.02 µA/cm²) — see the SUBTHRESHOLD_RESPONSE
+        # comment — but resolving that floor would need finer steps.
+        FI_CURVE: {
+            "max_stimulus": 10.0,
+            "stimulus_step": 1.0,
+            "stimulus_duration": 100.0,
+        },
+        # Inherits the base HYPERPOLARIZATION_STEPS range (−10 → −2 µA/cm²).
+        # Sustained hyperpolarization de-inactivates the TC-tuned ICaT
+        # (g=2.5 mS/cm²); on release a textbook post-inhibitory LTS burst
+        # fires (issue #287; McCormick & Huguenard 1992).  Ih (g=1.0 mS/cm²)
+        # also contributes via sag and post-step overshoot.
+        # Very low LTS rheobase (≈ 0.05 µA/cm² with slow-inactivating ICaT,
+        # see SUBTHRESHOLD_RESPONSE) makes the global chirp default fire an
+        # LTS even at amp=0.1, so a small hyperpolarizing hold is applied.
+        # −1 µA/cm² parks the cell near −71 mV (further de-inactivating ICaT
+        # without crossing the LTS threshold during the chirp swing); amp=0.25
+        # then yields a ≈ 5 mV peak-to-peak subthreshold response over the
+        # full chirp window.
+        FREQUENCY_RESPONSE: {
+            "dc_offset": -1.0,
+            "amplitude": 0.25,
+        },
     },
-    # 8 µA/cm² × 0.5 ms evokes a single AP under the retuned (g_Na=45,
-    # g_K=10) preset (#307).  Excitability rose with the lower g_K, so
-    # the previous 20 µA/cm² × 2.5 ms now triggers an LTS-coupled
-    # rebound spike on top of the primary AP.  Shortening the pulse to
-    # 0.5 ms narrows the de-inactivation window for ICaT enough that
-    # only a single AP fires.
-    ACTION_POTENTIAL: {
-        "min_stimulus": 8.0,
-        "max_stimulus": 8.0,
-        "stimulus_duration": 0.5,
-    },
-    # 8 µA/cm² drives sustained tonic firing via T-type Ca²⁺ and Ih
-    # over 200 ms (≥52 spikes).
-    REPETITIVE_FIRING: {
-        "min_stimulus": 8.0,
-        "max_stimulus": 8.0,
-        "stimulus_duration": 200.0,
-    },
-    # Sustained-firing threshold falls in the low-µA/cm² range; 1 µA/cm²
-    # steps over [0, 10] resolve the FI relation cleanly.  Single-spike
-    # rheobase is much lower (~0.02 µA/cm²) — see the SUBTHRESHOLD_RESPONSE
-    # comment — but resolving that floor would need finer steps.
-    FI_CURVE: {
-        "max_stimulus": 10.0,
-        "stimulus_step": 1.0,
-        "stimulus_duration": 100.0,
-    },
-    # Inherits the base HYPERPOLARIZATION_STEPS range (−10 → −2 µA/cm²).
-    # Sustained hyperpolarization de-inactivates the TC-tuned ICaT
-    # (g=2.5 mS/cm²); on release a textbook post-inhibitory LTS burst
-    # fires (issue #287; McCormick & Huguenard 1992).  Ih (g=1.0 mS/cm²)
-    # also contributes via sag and post-step overshoot.
-    # Very low LTS rheobase (≈ 0.05 µA/cm² with slow-inactivating ICaT,
-    # see SUBTHRESHOLD_RESPONSE) makes the global chirp default fire an
-    # LTS even at amp=0.1, so a small hyperpolarizing hold is applied.
-    # −1 µA/cm² parks the cell near −71 mV (further de-inactivating ICaT
-    # without crossing the LTS threshold during the chirp swing); amp=0.25
-    # then yields a ≈ 5 mV peak-to-peak subthreshold response over the
-    # full chirp window.
-    FREQUENCY_RESPONSE: {
-        "dc_offset": -1.0,
-        "amplitude": 0.25,
-    },
-}
+    tau_ca_ms=_TAU_CA_MS,
+    protocols=(
+        IV_CURVE,
+        NA_CHANNEL_ACTIVATION,
+        STEADY_STATE_INACTIVATION,
+        FI_CURVE,
+    ),
+)
 
 
 def make_thalamic_relay() -> Neuron:
@@ -150,7 +170,7 @@ def make_thalamic_relay() -> Neuron:
         # current at rest elevates ca_i above ca_rest.  Use find_coupled_equilibrium
         # to recompute if CalciumDynamics or channel parameters change.
         calcium_dynamics=CalciumDynamics(
-            alpha_ca=2.6e-5, tau_ca=20.0, ca_rest=1e-4, ca_init=6.9107e-4
+            alpha_ca=2.6e-5, tau_ca=_TAU_CA_MS, ca_rest=1e-4, ca_init=6.9107e-4
         ),
         area_cm2=12e-6,
     )
