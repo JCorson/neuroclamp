@@ -151,9 +151,9 @@
       var fl = gd._fullLayout;
       if (!fl._size) return -1;
       var rect = gd.getBoundingClientRect();
-      // ya._offset is measured from the figure div top, so py must be too.
-      // px is relative to plot area (after left margin) because xa._offset=0.
-      var px = evt.event.clientX - rect.left - fl._size.l;
+      // Axis _offset values are measured from the figure div's top-left
+      // corner (they include the margins), so px and py are too.
+      var px = evt.event.clientX - rect.left;
       var py = evt.event.clientY - rect.top;
 
       // Identify which subplot row contains the cursor.
@@ -176,7 +176,7 @@
       var xa = fl.xaxis;
       if (!xa || !xa._length) return -1;
       var dataX = xa.range[0]
-        + ((px - (xa._offset || 0)) / xa._length)
+        + ((px - xa._offset) / xa._length)
         * (xa.range[1] - xa.range[0]);
 
       // Convert pixel Y to data Y (screen top = data max).
@@ -209,6 +209,11 @@
           var mid = (lo + hi) >> 1;
           if (xArr[mid] < dataX) lo = mid + 1; else hi = mid;
         }
+        // The search finds the first sample at or after dataX; step back when
+        // the previous sample is nearer.
+        if (lo > 0 && Math.abs(xArr[lo - 1] - dataX) <= Math.abs(xArr[lo] - dataX)) {
+          lo -= 1;
+        }
         var traceY = yArr[lo];
         if (traceY == null || traceY !== traceY) continue;  // null or NaN
         var dist = Math.abs(traceY - dataY);
@@ -235,18 +240,28 @@
       }
     }
 
-    var _moveTimer = null;
-    function onNativeMousemove(nativeEvt) {
-      if (S.selectedSweep >= 0) return;
-      // Debounce: skip if a frame is already scheduled (~16 ms / one frame).
-      if (_moveTimer) return;
-      _moveTimer = setTimeout(function() { _moveTimer = null; }, 16);
-      var si = _resolveSweepFromMouse({event: nativeEvt});
+    // Throttle to one highlight per animation frame, always for the latest
+    // mouse position, so the highlight ends on the sweep under the cursor
+    // even after a fast move.
+    var _moveFrame = null;
+    var _lastMoveEvt = null;
+    function _highlightLatest() {
+      _moveFrame = null;
+      if (!_lastMoveEvt || S.selectedSweep >= 0) return;
+      var si = _resolveSweepFromMouse({event: _lastMoveEvt});
       if (si >= 0) { _applyHoverHighlight(si); }
       else { _clearStyle(); }
     }
 
+    function onNativeMousemove(nativeEvt) {
+      if (S.selectedSweep >= 0) return;
+      _lastMoveEvt = nativeEvt;
+      if (!_moveFrame) _moveFrame = requestAnimationFrame(_highlightLatest);
+    }
+
     function onNativeMouseleave() {
+      _lastMoveEvt = null;
+      if (_moveFrame) { cancelAnimationFrame(_moveFrame); _moveFrame = null; }
       if (S.selectedSweep >= 0) return;
       _clearStyle();
     }
@@ -275,6 +290,7 @@
     document.addEventListener('keydown', onKeydown);
 
     S._cleanup = function() {
+      if (_moveFrame) { cancelAnimationFrame(_moveFrame); _moveFrame = null; }
       gd.removeEventListener('click', onNativeClick);
       gd.removeEventListener('mousemove', onNativeMousemove);
       gd.removeEventListener('mouseleave', onNativeMouseleave);

@@ -106,6 +106,9 @@ listed under **Changed** or **Removed**.
 
 ### Fixed
 
+- On multi-sweep plots in the app, hovering or clicking highlights the sweep
+  nearest the cursor, rather than the sweep nearest a point about 60 pixels
+  to its left.
 - `simulate_batch()` accepts the 2-D array from `build_protocol_from_preset()`
   directly, one sweep per row, instead of raising a `ValueError` about an
   ambiguous truth value. A `max_workers` below 1 now raises when
