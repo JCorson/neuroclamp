@@ -1,6 +1,7 @@
 """Behavior tests for the Plotly-JS render helpers in ``_figure_js``."""
 
 import os
+import re
 
 import pytest
 
@@ -9,7 +10,9 @@ import pytest
 os.environ.setdefault("PYTEST_CURRENT_TEST", "test_figure_js.py::setup")
 pytest.importorskip("reflex")
 
+from neuroclamp_ui.constants import HOVER_READOUT_ID  # noqa: E402
 from neuroclamp_ui.state._figure_js import (  # noqa: E402
+    _HOVER_READOUT_JS,
     _render_fetch_figure_js,
     _render_sweep_highlight_js,
 )
@@ -50,3 +53,13 @@ def test_no_stale_placeholder_tokens_remain_after_render() -> None:
     assert "abcdef" in fetch_js
     assert "POST_JS_BODY" in fetch_js
     assert "http://example.test" in fetch_js
+
+
+def test_hover_readout_js_targets_readout_box_and_has_no_placeholders() -> None:
+    """The readout module is injected verbatim, so it must be runnable as is.
+
+    It looks the readout box up by id, so the id it uses must match the one
+    ``trace_display`` renders.
+    """
+    assert re.search(r"/\*[A-Z_]+\*/", _HOVER_READOUT_JS) is None
+    assert f'"{HOVER_READOUT_ID}"' in _HOVER_READOUT_JS

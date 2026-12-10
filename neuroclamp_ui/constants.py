@@ -109,6 +109,13 @@ HIGHLIGHT_HOVER_WIDTH: float = 4.0
 HIGHLIGHT_DIM_WIDTH: float = 0.5
 """Line width (px) applied to dimmed (non-selected) sweep traces."""
 
+HOVER_READOUT_ID: str = "ps-hover-readout"
+"""DOM id of the multi-sweep hover readout box.
+
+Rendered by ``trace_display`` and filled by ``js/hover_readout.js``, which
+looks the box up by this literal id.
+"""
+
 # Dark-mode axis color overrides — single source of truth shared between the
 # Python-side _LAYOUT_DARK dict (trace_display.py) and the server-generated JS
 # snippet in _build_fetch_figure_js (state/simulation.py).  Both sites import

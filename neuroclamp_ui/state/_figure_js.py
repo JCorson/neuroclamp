@@ -25,6 +25,11 @@ _JS_DIR = pathlib.Path(__file__).parents[1] / "js"
 #: in :func:`_render_sweep_highlight_js`.
 _SWEEP_HIGHLIGHT_JS: str = (_JS_DIR / "sweep_highlight.js").read_text()
 
+#: Client-side multi-sweep hover readout.  Injected via ``rx.call_script()``
+#: after every figure render in multi-sweep mode, next to the sweep-highlight
+#: module.  It has no placeholder tokens.
+_HOVER_READOUT_JS: str = (_JS_DIR / "hover_readout.js").read_text()
+
 #: Client-side fetch-and-swap for side-channel figure delivery.  Placeholder
 #: tokens (``/*API_URL*/``, ``/*TOKEN*/``, ``/*DARK_AXIS_STYLE*/``,
 #: ``/*POST_JS*/``) are substituted per call in
