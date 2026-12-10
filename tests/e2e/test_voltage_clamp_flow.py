@@ -76,12 +76,9 @@ async def test_na_channel_activation_on_cortical_pyramidal(
 
     Cortical Pyramidal omits the HH-style core ``"K"`` channel since #320,
     so its VC simulation has no ``IK`` / ``IKL`` / ``INaL`` columns and no
-    ``n`` gate.  The combination of (a) a multi-sweep protocol, (b) default
-    visibility flags that try to render those columns, and (c) the
-    ``is_multi_sweep`` hover-table path previously raised
-    ``IndexError: index 0 is out of bounds for axis 1 with size 0`` from
-    ``_build_hover_tables`` and a similar error from the gating-carrier
-    fallback.  This exercises the whole pipeline to pin the regression.
+    ``n`` gate.  A multi-sweep protocol whose default visibility flags name
+    those columns must still build its figure.  This exercises the whole
+    pipeline.
     """
     result = await run_flow(
         state_tree,

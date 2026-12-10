@@ -1,10 +1,9 @@
 """Unit tests for the neuroclamp_ui.plotting package.
 
-Covers Sweep.from_result, build_figure, and _build_hover_tables.
-All three are pure functions with no Reflex dependency.
+Covers Sweep.from_result, build_figure, and compute_trace_visibility_map.
+All are pure functions with no Reflex dependency.
 """
 
-import math
 from collections import Counter
 
 import numpy as np
@@ -19,7 +18,6 @@ from neuroclamp_ui.plotting import (
     build_tau_v_figure,
     compute_trace_visibility_map,
 )
-from neuroclamp_ui.plotting.traces import _build_hover_tables
 from neuroclamp_ui.sweep import Sweep
 
 # ---------------------------------------------------------------------------
@@ -293,14 +291,10 @@ def test_build_figure_vc_skips_classic_columns_absent_from_simulation() -> None:
     columns and no ``n`` gate.  The ``Sweep.from_result`` classifier then
     leaves the corresponding classic attributes (``potassium_current``,
     ``k_leak_current``, ``na_leak_current``, ``potassium_activation``) as
-    empty lists.  Default ``TraceVisibility`` has all five flags set to True;
-    before this regression fix, the multi-sweep hover-table path called
-    ``np.array([[], []], dtype=float)[:, indices]`` and raised
-    ``IndexError: index 0 is out of bounds for axis 1 with size 0``.
-
-    Regression for the runtime crash hit by the Na+ Channel Activation
-    protocol on Cortical Pyramidal in voltage-clamp mode (which produces
-    multiple sweeps, exercising the ``is_multi_sweep`` hover-table path).
+    empty lists.  Default ``TraceVisibility`` has all five flags set to True,
+    so the figure must build every trace the sweep actually has and skip the
+    rest.  Two sweeps exercise the multi-sweep path, as the Na+ Channel
+    Activation protocol on Cortical Pyramidal does in voltage clamp.
     """
     n = _N
     t = np.linspace(0.0, 50.0, n)
@@ -321,7 +315,7 @@ def test_build_figure_vc_skips_classic_columns_absent_from_simulation() -> None:
     result["INa"] = np.zeros(n)
     result["m"] = np.full(n, 0.05)
     result["h"] = np.full(n, 0.6)
-    # Two sweeps so build_figure takes the is_multi_sweep hover-table path.
+    # Two sweeps so build_figure takes the multi-sweep path.
     sweep1 = Sweep.from_result(
         result, _make_stimulus(n), "s1", "#888888", "Voltage Clamp"
     )
@@ -453,62 +447,101 @@ def test_build_figure_show_hover_false_multi_sweep() -> None:
 
 
 # ---------------------------------------------------------------------------
-# build_figure — multi-sweep carrier traces
+# build_figure — multi-sweep hover readout metadata
 # ---------------------------------------------------------------------------
 
 
-def _count_carrier_traces(fig: go.Figure) -> int:
-    """Count invisible carrier traces (showlegend=False, hovertemplate set).
-
-    Args:
-        fig: The Plotly figure to inspect.
-
-    Returns:
-        Number of carrier traces found.
-    """
-    count = 0
-    for trace in fig.data:
-        if (
-            trace.showlegend is False
-            and trace.hovertemplate is not None
-            and "%{customdata}" in trace.hovertemplate
-        ):
-            count += 1
-    return count
-
-
-def test_build_figure_multi_sweep_adds_three_carrier_traces() -> None:
-    """Multi-sweep mode adds exactly 3 carrier traces (one per subplot)."""
+def test_build_figure_multi_sweep_adds_no_extra_traces() -> None:
+    """Multi-sweep figures contain only the sweeps' own traces."""
     sweeps = [_make_sweep(label=f"{v} mV") for v in [-60, -40, -20]]
-    fig = build_figure(sweeps, visibility=_all_flags_true(), clamp_mode="Voltage Clamp")
-    assert _count_carrier_traces(fig) == 3
-
-
-def test_build_figure_single_sweep_has_no_carrier_traces() -> None:
-    """Single-sweep mode adds no carrier traces."""
-    sweep = _make_sweep()
-    fig = build_figure(
-        [sweep], visibility=_all_flags_true(), clamp_mode="Current Clamp"
-    )
-    assert _count_carrier_traces(fig) == 0
+    fig = build_figure(sweeps, visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    # Current Clamp: voltage + 3 gating + stimulus per sweep.
+    assert len(fig.data) == 5 * len(sweeps)
+    assert all(t.meta["sweep"] >= 0 for t in fig.data)
 
 
 def test_build_figure_multi_sweep_data_traces_hoverinfo_skip() -> None:
-    """In multi-sweep mode, non-carrier traces have hoverinfo='skip'."""
+    """In multi-sweep mode every trace skips Plotly hover, so no tooltip box shows."""
     sweeps = [_make_sweep(label=f"{v} mV") for v in [-60, -40]]
     fig = build_figure(sweeps, visibility=_all_flags_true(), clamp_mode="Current Clamp")
-    carrier_count = _count_carrier_traces(fig)
     for trace in fig.data:
-        is_carrier = (
-            trace.showlegend is False
-            and trace.hovertemplate is not None
-            and "%{customdata}" in (trace.hovertemplate or "")
+        assert trace.hoverinfo == "skip", (
+            f"Expected hoverinfo='skip' on trace '{trace.name}'"
         )
-        if not is_carrier:
-            assert trace.hoverinfo == "skip", (
-                f"Expected hoverinfo='skip' on non-carrier trace '{trace.name}'"
-            )
-    assert carrier_count == 3
+
+
+def test_build_figure_multi_sweep_cc_readout_meta() -> None:
+    """Current Clamp multi-sweep traces carry sweep label, column and decimals."""
+    sweeps = [_make_sweep(label=f"{v} pA") for v in [-80, 120]]
+    fig = build_figure(sweeps, visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    by_sweep: dict[int, list[tuple[str, str, int]]] = {}
+    for t in fig.data:
+        m = t.meta
+        by_sweep.setdefault(m["sweep"], []).append(
+            (m["label"], m["column"], m["decimals"])
+        )
+    assert by_sweep[0] == [
+        ("-80 pA", "V (mV)", 2),
+        ("-80 pA", "n", 3),
+        ("-80 pA", "m", 3),
+        ("-80 pA", "h", 3),
+        ("-80 pA", "Stim", 2),
+    ]
+    assert [col for _, col, _ in by_sweep[1]] == [col for _, col, _ in by_sweep[0]]
+    assert {label for label, _, _ in by_sweep[1]} == {"120 pA"}
+
+
+def test_build_figure_multi_sweep_vc_readout_columns() -> None:
+    """Voltage Clamp readout columns use the registry current labels."""
+    sweeps = [_make_sweep(label=f"{v} mV", mode="Voltage Clamp") for v in [-60, 0]]
+    fig = build_figure(sweeps, visibility=_all_flags_true(), clamp_mode="Voltage Clamp")
+    columns = [t.meta["column"] for t in fig.data if t.meta["sweep"] == 0]
+    assert columns[0] == "I_total"
+    assert "I_Na" in columns
+    assert "I_K" in columns
+    assert columns[-1] == "Cmd (mV)"
+    decimals = {t.meta["column"]: t.meta["decimals"] for t in fig.data}
+    assert decimals["I_total"] == 2
+    assert decimals["h"] == 3
+    assert decimals["Cmd (mV)"] == 2
+
+
+def test_build_figure_single_sweep_has_no_readout_meta() -> None:
+    """Single-sweep traces keep the Plotly tooltip and carry no readout metadata."""
+    fig = build_figure(
+        [_make_sweep()], visibility=_all_flags_true(), clamp_mode="Current Clamp"
+    )
+    for t in fig.data:
+        assert t.meta == {"sweep": 0}
+        assert t.hoverinfo is None
+
+
+def test_build_figure_stored_traces_have_no_readout_meta() -> None:
+    """Stored reference traces are left out of the multi-sweep readout."""
+    sweeps = [_make_sweep(label=f"s{i}") for i in range(2)]
+    stored = [_make_sweep(label="Ref")]
+    fig = build_figure(sweeps, _all_flags_true(), "Current Clamp", stored_traces=stored)
+    stored_traces = [t for t in fig.data if t.meta["sweep"] == -1]
+    assert len(stored_traces) == 2  # voltage + stimulus
+    for t in stored_traces:
+        assert "column" not in t.meta
+
+
+def test_compute_trace_visibility_map_multi_sweep_indices_match_figure() -> None:
+    """Visibility-map indices point at the matching traces of a multi-sweep figure."""
+    sweeps = [_make_sweep(label=f"s{i}", mode="Voltage Clamp") for i in range(3)]
+    stored = [_make_sweep(label="Ref", mode="Voltage Clamp")]
+    fig = build_figure(sweeps, _all_flags_true(), "Voltage Clamp", stored_traces=stored)
+    result = compute_trace_visibility_map(
+        sweeps,
+        "Voltage Clamp",
+        additional_gating_field_map={"h": "show_h"},
+        stored_traces=stored,
+    )
+    assert [fig.data[i].meta["column"] for i in result["show_total_current"]] == [
+        "I_total"
+    ] * 3
+    assert [fig.data[i].meta["column"] for i in result["show_h"]] == ["h"] * 3
 
 
 # ---------------------------------------------------------------------------
@@ -550,176 +583,6 @@ def test_build_figure_gating_traces_hidden_when_flags_off() -> None:
 # ---------------------------------------------------------------------------
 # build_figure — saved sweeps
 # ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# _build_hover_tables — return shape and length
-# ---------------------------------------------------------------------------
-
-
-def _default_hover_args(sweeps: list[Sweep], *, is_vc: bool = False) -> dict:
-    """Build default keyword arguments for _build_hover_tables.
-
-    Args:
-        sweeps: List of Sweep instances to pass as current_sweeps.
-        is_vc: Whether to use Voltage Clamp column layout.
-
-    Returns:
-        Dict of keyword arguments suitable for unpacking into _build_hover_tables.
-    """
-    return dict(
-        current_sweeps=sweeps,
-        visibility=TraceVisibility(),
-        add_current_keys=[],
-        add_gating_keys=[],
-        is_vc=is_vc,
-        stride=1,
-    )
-
-
-def test_build_hover_tables_returns_three_lists() -> None:
-    """_build_hover_tables returns a 3-tuple of lists."""
-    sweeps = [_make_sweep(label=f"{v} mV") for v in [-60, -40]]
-    result = _build_hover_tables(**_default_hover_args(sweeps))
-    assert len(result) == 3
-    for lst in result:
-        assert isinstance(lst, list)
-
-
-def test_build_hover_tables_lists_have_equal_length() -> None:
-    """All three returned lists have the same length."""
-    sweeps = [_make_sweep(label=f"{v} mV") for v in [-60, -40, -20]]
-    resp, gating, stim = _build_hover_tables(**_default_hover_args(sweeps))
-    assert len(resp) == len(gating) == len(stim)
-
-
-def test_build_hover_tables_length_equals_time_points_at_stride_1() -> None:
-    """With stride=1, output length equals the number of time points."""
-    sweeps = [_make_sweep(label="A"), _make_sweep(label="B")]
-    resp, _, _ = _build_hover_tables(**_default_hover_args(sweeps))
-    assert len(resp) == _N
-
-
-def test_build_hover_tables_stride_downsamples_output() -> None:
-    """With stride=k, output length equals ceil(n / k)."""
-    sweeps = [_make_sweep(label="A"), _make_sweep(label="B")]
-    stride = 5
-    args = {**_default_hover_args(sweeps), "stride": stride}
-    resp, _, _ = _build_hover_tables(**args)
-    expected = math.ceil(_N / stride)
-    assert len(resp) == expected
-
-
-def test_build_hover_tables_html_contains_sweep_label() -> None:
-    """Each HTML string contains the sweep label."""
-    sweeps = [_make_sweep(label="MySweep"), _make_sweep(label="OtherSweep")]
-    resp, _, _ = _build_hover_tables(**_default_hover_args(sweeps))
-    assert all("MySweep" in html for html in resp)
-    assert all("OtherSweep" in html for html in resp)
-
-
-def test_build_hover_tables_cc_resp_contains_voltage_header() -> None:
-    """Current Clamp response HTML contains the voltage column header."""
-    sweeps = [_make_sweep(label="A"), _make_sweep(label="B")]
-    resp, _, _ = _build_hover_tables(**_default_hover_args(sweeps, is_vc=False))
-    assert all("V (mV)" in html for html in resp)
-
-
-def test_build_hover_tables_vc_resp_contains_current_header() -> None:
-    """Voltage Clamp response HTML contains a current column header."""
-    sweeps = [_make_sweep(label="A"), _make_sweep(label="B")]
-    resp, _, _ = _build_hover_tables(**_default_hover_args(sweeps, is_vc=True))
-    assert all("I_total" in html for html in resp)
-
-
-def test_build_hover_tables_stim_html_contains_time_data() -> None:
-    """Stimulus HTML strings are non-empty and contain numeric content."""
-    sweeps = [_make_sweep(label="X"), _make_sweep(label="Y")]
-    _, _, stim = _build_hover_tables(**_default_hover_args(sweeps))
-    assert all(len(html) > 0 for html in stim)
-
-
-def test_build_hover_tables_all_flags_off_gating_returns_empty_strings() -> None:
-    """When all gating visibility flags are False, gating HTML entries are empty."""
-    sweeps = [_make_sweep(label="A"), _make_sweep(label="B")]
-    vis = TraceVisibility(channel_gating={"n": False, "m": False, "h": False})
-    args = {**_default_hover_args(sweeps), "visibility": vis}
-    _, gating, _ = _build_hover_tables(**args)
-    assert all(html == "" for html in gating)
-
-
-def test_build_hover_tables_vc_all_current_flags_off_resp_returns_empty_strings() -> (
-    None
-):
-    """In VC mode with all current flags off, response HTML entries are empty."""
-    sweeps = [_make_sweep(label="A"), _make_sweep(label="B")]
-    vis = TraceVisibility(
-        total_current=False,
-        channel_currents={"INa": False, "IK": False, "INaL": False, "IKL": False},
-    )
-    args = {**_default_hover_args(sweeps, is_vc=True), "visibility": vis}
-    resp, _, _ = _build_hover_tables(**args)
-    assert all(html == "" for html in resp)
-
-
-def _single_point_sweep(label: str, voltage: float, gate: float) -> Sweep:
-    """Return a one-sample Current Clamp sweep with a single gate ``m``.
-
-    Args:
-        label: Sweep label.
-        voltage: The voltage sample (mV).
-        gate: The ``m`` gate sample.
-
-    Returns:
-        A Sweep with one time point.
-    """
-    return Sweep(
-        label=label,
-        color="",
-        time=[0.0],
-        voltage=[voltage],
-        dvdt=[0.0],
-        total_current=[0.0],
-        stimulus=[-1.5],
-        clamp_mode="Current Clamp",
-        channel_gating={"m": [gate]},
-    )
-
-
-def test_build_hover_tables_formats_negative_and_non_finite_values() -> None:
-    """Hover rows render signed, nan and inf values right-aligned in fixed columns."""
-    sweeps = [
-        _single_point_sweep("-80 pA", -65.4321, float("nan")),
-        _single_point_sweep("120 pA", float("inf"), 0.0526),
-    ]
-    args = {**_default_hover_args(sweeps), "add_gating_keys": ["m"]}
-    resp, gating, stim = _build_hover_tables(**args)
-    style = '<span style="font-family: monospace; font-size: 11px;">'
-    assert resp == [f"{style}        V (mV)<br>-80 pA  -65.43<br>120 pA     inf</span>"]
-    assert gating == [
-        f"{style}             m<br>-80 pA     nan<br>120 pA   0.053</span>"
-    ]
-    assert stim == [f"{style}          Stim<br>-80 pA   -1.50<br>120 pA   -1.50</span>"]
-
-
-def test_build_hover_tables_label_with_percent_sign() -> None:
-    """A ``%`` in a sweep label appears literally in the hover row."""
-    sweeps = [
-        _single_point_sweep("50% Na", -60.0, 0.1),
-        _single_point_sweep("100%", -55.0, 0.2),
-    ]
-    resp, _, _ = _build_hover_tables(**_default_hover_args(sweeps))
-    assert "50% Na  -60.00" in resp[0]
-    assert "100%    -55.00" in resp[0]
-
-
-def test_build_hover_tables_stride_2_length() -> None:
-    """Stride 2 halves the number of hover points (ceiling division)."""
-    n = 10
-    sweeps = [_make_sweep(label="A", n=n), _make_sweep(label="B", n=n)]
-    args = {**_default_hover_args(sweeps), "stride": 2}
-    resp, _, _ = _build_hover_tables(**args)
-    assert len(resp) == math.ceil(n / 2)
 
 
 # ---------------------------------------------------------------------------
@@ -1064,23 +927,6 @@ def test_sweep_meta_negative_for_stored_traces() -> None:
         assert t.meta["sweep"] == -1
 
 
-def test_sweep_meta_negative_for_carrier_traces() -> None:
-    """Carrier traces in multi-sweep mode have meta.sweep == -1."""
-    sweeps = [_make_sweep(label=f"s{i}", mode="Voltage Clamp") for i in range(3)]
-    fig = build_figure(sweeps, TraceVisibility(), "Voltage Clamp")
-    # Carrier traces are identified by their customdata hovertemplate — unique
-    # to these invisible hover-proxy traces.  There should be exactly 3 (one
-    # per subplot row) and each must have sweep=-1.
-    carrier_traces = [
-        t for t in fig.data if t.hovertemplate == "%{customdata}<extra></extra>"
-    ]
-    assert len(carrier_traces) == 3, (  # noqa: PLR2004
-        f"Expected 3 carrier traces (one per subplot row), got {len(carrier_traces)}"
-    )
-    for t in carrier_traces:
-        assert t.meta["sweep"] == -1, "Carrier trace should have sweep=-1"
-
-
 def test_sweep_meta_with_additional_channels() -> None:
     """Additional current/gating traces carry the correct sweep index."""
     extra = {"ih_current": [0.5] * _N}
@@ -1111,7 +957,7 @@ def test_sweep_traces_have_correct_yaxis_assignments() -> None:
     ]
     fig = build_figure(sweeps, TraceVisibility(), "Voltage Clamp")
 
-    # Filter by meta.sweep >= 0 to exclude carrier traces at the end.
+    # Filter by meta.sweep >= 0 to exclude stored traces.
     sweep_traces = [t for t in fig.data if t.meta and t.meta.get("sweep", -1) >= 0]
 
     yaxis_values = {t.yaxis for t in sweep_traces}

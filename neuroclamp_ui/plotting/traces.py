@@ -1,8 +1,7 @@
 """Main multi-axis trace figure plus visibility-flag bookkeeping.
 
-Holds :class:`TraceVisibility`, :func:`compute_trace_visibility_map`,
-:func:`build_figure`, and the private hover-table helper.  Pure functions —
-no Reflex dependency.
+Holds :class:`TraceVisibility`, :func:`compute_trace_visibility_map`, and
+:func:`build_figure`.  Pure functions — no Reflex dependency.
 """
 
 from dataclasses import dataclass, field
@@ -23,19 +22,15 @@ from neuroclamp_ui.constants import (
 )
 from neuroclamp_ui.sweep import Sweep
 
-# Pre-built ``column_name → "I_<current_key>"`` lookup so traces and hover
-# tables get their display labels from the registry rather than hand-rolled
+# Pre-built ``column_name → "I_<current_key>"`` lookup so traces and the hover
+# readout get their display labels from the registry rather than hand-rolled
 # string surgery.  Falls back to ``f"I_{column_name}"`` for unknown keys.
 _CURRENT_LABELS: dict[str, str] = {ch.column_name: ch.current_label for ch in CHANNELS}
 
-# Maximum number of hover carrier points; keeps tooltip HTML build time short.
-_MAX_HOVER_POINTS = 2000
-
-# Hover tooltip column width in characters.
-_HOVER_COL_WIDTH = 8
-
-# Inline CSS applied to hover tooltip ``<span>`` elements.
-_HOVER_MONO_STYLE = "font-family: monospace; font-size: 11px;"
+# Decimal places the multi-sweep hover readout uses for each subplot row
+# (response, gating, stimulus).  Gating variables are dimensionless fractions
+# in [0, 1], so they get one more digit than the mV / µA/cm² rows.
+_READOUT_DECIMALS = {1: 2, 2: 3, 3: 2}
 
 # Relative row heights for the 3-row subplot layout (response, gating, stimulus).
 _SUBPLOT_ROW_HEIGHTS = [0.5, 0.25, 0.25]
@@ -56,8 +51,7 @@ class TraceVisibility:
 
     All bool flags default to ``True`` so callers only need to supply the
     flags they want to override.  Channel-current and channel-gating dicts
-    are empty by default, which ``build_figure`` and
-    ``_build_hover_tables`` treat as "show all".
+    are empty by default, which ``build_figure`` treats as "show all".
 
     Attributes:
         voltage: Show the membrane voltage trace (Current Clamp).
@@ -76,164 +70,6 @@ class TraceVisibility:
     channel_gating: dict[str, bool] = field(default_factory=dict)
 
 
-def _build_hover_tables(
-    current_sweeps: list[Sweep],
-    visibility: TraceVisibility,
-    add_current_keys: list[str],
-    add_gating_keys: list[str],
-    is_vc: bool,
-    stride: int,
-) -> tuple[list[str], list[str], list[str]]:
-    """Build per-time-point HTML table strings for multi-sweep hover tooltips.
-
-    For each downsampled time point, produces a monospace HTML table showing
-    all sweeps as rows and visible quantities as columns — one table string
-    per subplot (response, gating, stimulus).
-
-    Args:
-        current_sweeps: The N sweeps from the multi-sweep run.
-        visibility: Consolidated trace visibility flags.
-        add_current_keys: Ordered list of additional current channel names.
-        add_gating_keys: Ordered list of additional gating variable names.
-        is_vc: True when in Voltage Clamp mode.
-        stride: Downsampling stride — every Nth time point is included.
-
-    Returns:
-        A 3-tuple of ``(resp_html, gating_html, stim_html)``, each a list of
-        HTML strings, one per downsampled time point.
-    """
-    time_vals = current_sweeps[0].time
-    indices = np.arange(0, len(time_vals), stride)
-    n_pts = len(indices)
-    col_w = _HOVER_COL_WIDTH
-    label_w = max((len(s.label) for s in current_sweeps), default=6)
-    mono_style = _HOVER_MONO_STYLE
-    n_sweeps = len(current_sweeps)
-    # Pre-compute padded labels once — reused across all subplots.
-    labels = [f"{s.label:<{label_w}}" for s in current_sweeps]
-
-    def _fmt_table(header: str, row_groups: list[list[str]]) -> list[str]:
-        """Format a list of HTML table strings from per-time-point row groups.
-
-        Args:
-            header: The fixed header row string shared across all time points.
-            row_groups: One list of row strings per time point.
-
-        Returns:
-            List of HTML strings, one per time point.
-        """
-        return [
-            f'<span style="{mono_style}">{header}<br>{"<br>".join(rows)}</span>'
-            for rows in row_groups
-        ]
-
-    def _build_rows_html(
-        cols: list[tuple[str, str, str]],
-        fmt_spec: str,
-    ) -> list[str]:
-        """Build per-time-point HTML for one subplot given column specs.
-
-        Pre-extracts all column data into a numpy array and downsamples once
-        with fancy indexing, eliminating per-element ``getattr`` and
-        ``dict.get`` calls from the inner loop.
-
-        Closes over ``indices``, ``current_sweeps``, ``col_w``, ``label_w``,
-        ``n_pts``, ``n_sweeps``, ``labels``, and ``_fmt_table``.
-
-        Args:
-            cols: Column spec triples ``(header_label, attr, key)``.
-                ``attr`` is either a ``Sweep`` scalar attribute (``"voltage"``,
-                ``"total_current"``) or the name of a ``Sweep`` dict attribute
-                (``"channel_currents"``, ``"channel_gating"``).  When ``attr``
-                names a dict, ``key`` is the lookup key; plain attributes use
-                an empty ``key``.
-            fmt_spec: Python format spec for numeric values (e.g. ``".2f"``).
-
-        Returns:
-            List of HTML strings, one per time point, or a list of empty
-            strings when ``cols`` is empty.
-        """
-        if not cols:
-            return [""] * n_pts
-        header = " " * label_w + "".join(f"{c[0]:>{col_w}}" for c in cols)
-        # Pre-extract every column into a (n_sweeps, n_hover_pts) array.
-        # Downsampling via fancy indexing is done once per column rather than
-        # per time-point, eliminating getattr/dict.get from the inner loop.
-        col_arrays: list[np.ndarray] = []
-        for _, attr, key in cols:
-            if key:
-                raw = np.array(
-                    [getattr(s, attr).get(key, []) for s in current_sweeps],
-                    dtype=float,
-                )
-            else:
-                raw = np.array([getattr(s, attr) for s in current_sweeps], dtype=float)
-            col_arrays.append(raw[:, indices])  # (n_sweeps, n_hover_pts)
-        # Stack and transpose to (n_hover_pts, n_sweeps, n_cols) for time-first
-        # iteration — each slice data_t[t] is (n_sweeps, n_cols).
-        # Convert to a nested Python list via .tolist() so that inner
-        # iteration works on Python floats rather than numpy scalars,
-        # avoiding per-element boxing overhead.
-        data_py: list[list[list[float]]] = (
-            np.stack(col_arrays).transpose(2, 1, 0).tolist()
-        )
-        # One printf-style template per sweep row formats every column in a
-        # single ``%`` operation; ``%8.2f`` renders exactly like the format
-        # spec ``>8.2f``, including ``nan`` and ``inf``.  A literal ``%`` in a
-        # sweep label is escaped so it is not read as a conversion.
-        value_fmt = f"%{col_w}{fmt_spec}" * len(cols)
-        row_templates = [label.replace("%", "%%") + value_fmt for label in labels]
-        row_groups = [
-            [row_templates[s] % tuple(data_py[t][s]) for s in range(n_sweeps)]
-            for t in range(n_pts)
-        ]
-        return _fmt_table(header, row_groups)
-
-    # --- Response subplot (row 1) ---
-    # Col spec: (header_label, attr, key).  Per-channel currents live in the
-    # ``channel_currents`` dict on ``Sweep`` keyed by simulation column name;
-    # a key absent from the dict (e.g. ``"IK"`` on Cortical Pyramidal which
-    # omits the ``"K"`` channel since #320) is silently skipped here.
-    if is_vc:
-        resp_cols: list[tuple[str, str, str]] = []
-        first = current_sweeps[0]
-        if visibility.total_current and first.total_current:
-            resp_cols.append(("I_total", "total_current", ""))
-        for ch_name in add_current_keys:
-            if visibility.channel_currents.get(ch_name, True):
-                label = _CURRENT_LABELS.get(ch_name, f"I_{ch_name}")
-                resp_cols.append((label, "channel_currents", ch_name))
-    else:
-        resp_cols = [("V (mV)", "voltage", "")]
-
-    resp_html = _build_rows_html(resp_cols, ".2f")
-
-    # --- Gating subplot (row 2) ---
-    # Per-channel gates live in ``channel_gating`` keyed by gate name.
-    # Gates absent from the active preset are simply not in the dict.
-    gating_cols: list[tuple[str, str, str]] = []
-    for gv_name in add_gating_keys:
-        if visibility.channel_gating.get(gv_name, True):
-            gating_cols.append((gv_name, "channel_gating", gv_name))
-
-    gating_html = _build_rows_html(gating_cols, ".3f")
-
-    # --- Stimulus subplot (row 3) ---
-    stim_col_label = "Cmd (mV)" if is_vc else "Stim"
-    stim_header = " " * label_w + f"{stim_col_label:>{col_w}}"
-    # Pre-extract stimulus arrays and downsample once: (n_sweeps, n_hover_pts).
-    # .tolist() converts to Python floats before the formatting loop.
-    stim_raw = np.array([s.stimulus for s in current_sweeps], dtype=float)
-    stim_py: list[list[float]] = stim_raw[:, indices].T.tolist()
-    stim_row_groups = [
-        [labels[s] + f"{stim_py[t][s]:>{col_w}.2f}" for s in range(n_sweeps)]
-        for t in range(n_pts)
-    ]
-    stim_html = _fmt_table(stim_header, stim_row_groups)
-
-    return resp_html, gating_html, stim_html
-
-
 def compute_trace_visibility_map(
     current_sweeps: list[Sweep],
     clamp_mode: str,
@@ -246,8 +82,8 @@ def compute_trace_visibility_map(
     Mirrors the trace-insertion order used by ``build_figure`` so callers can
     toggle individual traces via ``Plotly.restyle`` without rebuilding the
     figure.  Only current-sweep traces controlled by a ``show_*`` field are
-    mapped; stored traces and carrier traces advance the counter but are not
-    included (they are always visible).
+    mapped; stored traces advance the counter but are not included (they are
+    always visible).
 
     Args:
         current_sweeps: Latest simulation result sweeps.
@@ -274,7 +110,6 @@ def compute_trace_visibility_map(
     idx = 0
     add_curr = additional_current_field_map or {}
     add_gating = additional_gating_field_map or {}
-    is_multi_sweep = len(current_sweeps) > 1
 
     def _map(field: str) -> None:
         """Record the current index under field and advance the counter."""
@@ -321,11 +156,6 @@ def compute_trace_visibility_map(
             _skip()  # total_current
         _skip()  # stimulus
 
-    # Invisible hover-carrier traces in multi-sweep mode — always visible.
-    if is_multi_sweep and current_sweeps:
-        for _ in range(3):
-            _skip()
-
     return result
 
 
@@ -352,11 +182,16 @@ def build_figure(
     subplot (row 1) with each channel identified by a fixed color from
     ``CHANNEL_COLORS`` and a legend entry.
 
-    When there are multiple current sweeps (multi-sweep mode), hover on all
-    real traces is suppressed and replaced with invisible carrier traces that
-    display a monospace HTML table — sweeps as rows, quantities as columns —
-    via ``hovertemplate``/``customdata``.  Single-sweep modes keep the
-    standard ``hovermode="x unified"`` behavior.
+    When there are multiple current sweeps (multi-sweep mode), Plotly hover
+    is suppressed on every trace (``hoverinfo="skip"``): a table of every
+    quantity for every sweep is too large to show without hiding the plot.
+    Instead, each current-sweep trace carries a readout description in its
+    ``meta`` (``label``, ``column``, ``decimals``), which the client-side
+    ``hover_readout.js`` module uses to show a small box beside the cursor
+    listing the nearest trace's quantity for every sweep.  ``hovermode``
+    still records whether tooltips are on, so the module follows the hover
+    toggle.  Single-sweep modes keep the standard ``hovermode="x unified"``
+    tooltip.
 
     Args:
         current_sweeps: Latest simulation result (1 sweep for standard runs,
@@ -367,22 +202,12 @@ def build_figure(
             faded dashed lines behind the live traces.
         show_hover: When ``True`` (default) the figure's ``hovermode`` is set
             to ``"x"`` (multi-sweep) or ``"x unified"`` (single-sweep).  When
-            ``False``, ``hovermode`` is set to ``False`` to suppress tooltips.
+            ``False``, ``hovermode`` is set to ``False`` to suppress tooltips
+            and the multi-sweep readout.
 
     Returns:
         A Plotly Figure with response, gating, and stimulus subplots.
     """
-    # Collect per-channel keys present in current sweeps.
-    add_gating_keys: list[str] = []
-    add_current_keys: list[str] = []
-    for sweep in current_sweeps:
-        for key in sweep.channel_gating:
-            if key not in add_gating_keys:
-                add_gating_keys.append(key)
-        for key in sweep.channel_currents:
-            if key not in add_current_keys:
-                add_current_keys.append(key)
-
     is_vc = clamp_mode == VOLTAGE_CLAMP
     is_multi_sweep = len(current_sweeps) > 1
 
@@ -419,6 +244,7 @@ def build_figure(
         showlegend=True,
         legend_ref: str = "legend",
         sweep_index: int = -1,
+        column: str = "",
     ):
         """Add a Scattergl trace to the figure.
 
@@ -438,8 +264,18 @@ def build_figure(
                 (``"legend"`` for the response row, ``"legend2"`` for the
                 gating row).
             sweep_index: Index of the sweep this trace belongs to.  ``-1``
-                marks non-sweep traces (saved, stored, carrier).
+                marks non-sweep traces (stored references).
+            column: Header the multi-sweep hover readout shows for this
+                trace's quantity (e.g. ``"V (mV)"``, ``"I_Na"``, ``"h"``).
+                In multi-sweep mode a current-sweep trace with a column gets
+                the readout keys ``label``, ``column`` and ``decimals`` in
+                its ``meta``; otherwise ``meta`` holds only ``sweep``.
         """
+        meta: dict = {"sweep": sweep_index}
+        if is_multi_sweep and column and sweep_index >= 0:
+            meta["label"] = current_sweeps[sweep_index].label
+            meta["column"] = column
+            meta["decimals"] = _READOUT_DECIMALS[row]
         line: dict = {"color": color} if color is not None else {}
         if dash is not None:
             line["dash"] = dash
@@ -461,7 +297,7 @@ def build_figure(
                 visible=visible,
                 showlegend=showlegend,
                 legend=legend_ref,
-                meta={"sweep": sweep_index},
+                meta=meta,
                 **kwargs,
             ),
             row=row,
@@ -497,7 +333,7 @@ def build_figure(
             showlegend: Whether these traces appear in the legend.
             legend_ref: Which Plotly legend object these traces belong to.
             sweep_index: Index of the sweep this trace belongs to.  ``-1``
-                marks non-sweep traces (saved, stored, carrier).
+                marks non-sweep traces (stored references).
         """
         total_vis = visibility.total_current if visibility is not None else True
         _scatter(
@@ -513,6 +349,7 @@ def build_figure(
             showlegend=showlegend,
             legend_ref=legend_ref,
             sweep_index=sweep_index,
+            column="I_total",
         )
         for ch_name, vals in sweep.channel_currents.items():
             vis = (
@@ -533,10 +370,11 @@ def build_figure(
                 showlegend=showlegend,
                 legend_ref=legend_ref,
                 sweep_index=sweep_index,
+                column=label,
             )
 
-    # In multi-sweep mode all real traces suppress hover; carrier traces
-    # deliver the table tooltips instead.
+    # In multi-sweep mode every trace suppresses Plotly hover; the client-side
+    # readout reads the per-trace ``meta`` instead.
     hi = "skip" if is_multi_sweep else None
 
     for sweep_idx, sweep in enumerate(current_sweeps):
@@ -562,13 +400,14 @@ def build_figure(
                 hoverinfo=hi,
                 showlegend=sl,
                 sweep_index=sweep_idx,
+                column="V (mV)",
             )
         else:
             # Voltage Clamp: all currents overlaid on row 1 with channel colors.
             # Legend-eligible traces (first sweep) use an empty prefix so the
             # voltage-clamp command level doesn't appear in the legend label
-            # (e.g. "I_total" not "100 mV I_total").  Individual hover is
-            # suppressed in multi-sweep mode anyway, so the name is legend-only.
+            # (e.g. "I_total" not "100 mV I_total").  Plotly hover is
+            # suppressed in multi-sweep mode, so the name is legend-only.
             vc_pfx = "" if sl else pfx
             _add_vc_currents(
                 sweep,
@@ -598,6 +437,7 @@ def build_figure(
                 showlegend=sl,
                 legend_ref="legend2",
                 sweep_index=sweep_idx,
+                column=gv_name,
             )
 
         _scatter(
@@ -609,6 +449,7 @@ def build_figure(
             hoverinfo=hi,
             showlegend=False,
             sweep_index=sweep_idx,
+            column="Stim" if sweep_mode == CURRENT_CLAMP else "Cmd (mV)",
         )
 
     for i, sweep in enumerate(stored_traces or []):
@@ -645,64 +486,6 @@ def build_figure(
             hoverinfo="skip",
             showlegend=False,
         )
-
-    # Add invisible hover carrier traces for multi-sweep mode.
-    # Each carrier sits on one subplot and delivers a per-time-point HTML
-    # table via customdata / hovertemplate.
-    if is_multi_sweep and current_sweeps:
-        first = current_sweeps[0]
-        time_vals = first.time
-        n_t = len(time_vals)
-        stride = max(1, n_t // _MAX_HOVER_POINTS)
-        indices = np.arange(0, n_t, stride)
-        carrier_x = np.asarray(time_vals)[indices]
-
-        resp_html, gating_html, stim_html = _build_hover_tables(
-            current_sweeps=current_sweeps,
-            visibility=visibility,
-            add_current_keys=add_current_keys,
-            add_gating_keys=add_gating_keys,
-            is_vc=is_vc,
-            stride=stride,
-        )
-
-        # Carrier y values mirror the first sweep so autorange is unaffected.
-        # Pick the first non-empty gating attribute so presets that omit the
-        # ``n`` gate (e.g. Cortical Pyramidal, STN since #320) still produce
-        # a valid carrier; fall back to zeros if no gating column exists.
-        if is_vc:
-            carrier_y1 = np.asarray(first.total_current)[indices]
-        else:
-            carrier_y1 = np.asarray(first.voltage)[indices]
-        for _gating_data in first.channel_gating.values():
-            if _gating_data:
-                carrier_y_gating = np.asarray(_gating_data)[indices]
-                break
-        else:
-            carrier_y_gating = np.zeros_like(carrier_x)
-        carrier_y_stim = np.asarray(first.stimulus)[indices]
-
-        transparent = dict(color="rgba(0,0,0,0)")
-        for carrier_y, html_strings, sub_row in (
-            (carrier_y1, resp_html, 1),
-            (carrier_y_gating, gating_html, gating_row),
-            (carrier_y_stim, stim_html, stimulus_row),
-        ):
-            fig.add_trace(
-                go.Scattergl(
-                    x=carrier_x,
-                    y=carrier_y,
-                    mode="lines",
-                    line=transparent,
-                    showlegend=False,
-                    hovertemplate="%{customdata}<extra></extra>",
-                    customdata=html_strings,
-                    name="",
-                    meta={"sweep": -1},
-                ),
-                row=sub_row,
-                col=1,
-            )
 
     # Suppress legend for any subplot row that has only one entry — the
     # y-axis label is sufficient in that case.
