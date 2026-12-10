@@ -55,10 +55,12 @@ _DESCRIBE_PLOT = (
 
 
 #: JS predicate: the trace plot shows a multi-sweep result (traces from more
-#: than one sweep, identified by ``meta.sweep``).
+#: than one sweep, identified by ``meta.sweep``) and the hover readout has
+#: attached its listeners, which happens only after ``Plotly.react`` resolves.
 _MULTI_SWEEP_RENDERED = (
     f"() => {{ const g = {_GRAPH_DIV};"
-    " return !!(g && g.data && g.data.some(d => d.meta && d.meta.sweep > 0)); }"
+    " return !!(g && g.data && g.data.some(d => d.meta && d.meta.sweep > 0)"
+    " && window._psReadout && window._psReadout._cleanup); }"
 )
 
 #: JS returning the page coordinates of the center of the response subplot and
@@ -185,7 +187,9 @@ def _check_hover_readout(page: Page) -> None:
     except PlaywrightTimeout as exc:
         raise SmokeTestError("the I-V Curve preset did not render sweeps") from exc
     target = page.evaluate(_RESPONSE_CENTER)
-    page.mouse.move(target["x"], target["y"])
+    # Several steps, so a mousemove still arrives if the first one is missed.
+    page.mouse.move(target["x"] - 10, target["y"])
+    page.mouse.move(target["x"], target["y"], steps=5)
     readout = page.locator(_READOUT)
     try:
         readout.wait_for(state="visible", timeout=5_000)

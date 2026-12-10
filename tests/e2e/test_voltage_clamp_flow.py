@@ -74,8 +74,8 @@ async def test_na_channel_activation_on_cortical_pyramidal(
 ) -> None:
     """Na+ Channel Activation on Cortical Pyramidal runs end-to-end without crashing.
 
-    Cortical Pyramidal omits the HH-style core ``"K"`` channel since #320,
-    so its VC simulation has no ``IK`` / ``IKL`` / ``INaL`` columns and no
+    Cortical Pyramidal omits the HH-style core ``"K"`` channel, so its VC
+    simulation has no ``IK`` / ``IKL`` / ``INaL`` columns and no
     ``n`` gate.  A multi-sweep protocol whose default visibility flags name
     those columns must still build its figure.  This exercises the whole
     pipeline.

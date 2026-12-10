@@ -28,9 +28,10 @@ from neuroclamp_ui.sweep import Sweep
 _CURRENT_LABELS: dict[str, str] = {ch.column_name: ch.current_label for ch in CHANNELS}
 
 # Decimal places the multi-sweep hover readout uses for each subplot row
-# (response, gating, stimulus).  Gating variables are dimensionless fractions
-# in [0, 1], so they get one more digit than the mV / µA/cm² rows.
-_READOUT_DECIMALS = {1: 2, 2: 3, 3: 2}
+# (response, gating, stimulus), keyed by the row numbers ``build_figure``
+# places them in.  Gating variables are dimensionless fractions in [0, 1], so
+# they get one more digit than the mV / µA/cm² rows.
+_READOUT_DECIMALS: dict[int, int] = {1: 2, 2: 3, 3: 2}
 
 # Relative row heights for the 3-row subplot layout (response, gating, stimulus).
 _SUBPLOT_ROW_HEIGHTS = [0.5, 0.25, 0.25]

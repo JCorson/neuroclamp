@@ -40,6 +40,7 @@
   var frame = null;
   var lastEvt = null;
 
+  // Hide the box without clearing it.
   function hide() {
     box.style.display = "none";
   }
@@ -133,6 +134,7 @@
     return { column: best.meta.column, time: best.time, nearest: best.meta.sweep, rows: rows };
   }
 
+  // A table cell of the given tag holding text, aligned and left-padded.
   function cell(tag, text, align) {
     var el = document.createElement(tag);
     el.textContent = text;
@@ -181,6 +183,8 @@
     box.style.top = top + "px";
   }
 
+  // Show, fill and place the box for the latest mouse event, or hide it when
+  // the cursor is not over a readout trace.  Runs once per animation frame.
   function update() {
     frame = null;
     var evt = lastEvt;
@@ -200,11 +204,13 @@
     place(evt);
   }
 
+  // Record the event and schedule one update for the next animation frame.
   function onMousemove(evt) {
     lastEvt = evt;
     if (!frame) frame = requestAnimationFrame(update);
   }
 
+  // Drop any pending update and hide the box when the cursor leaves the plot.
   function onMouseleave() {
     lastEvt = null;
     if (frame) {
