@@ -177,11 +177,14 @@ def _build_hover_tables(
         data_py: list[list[list[float]]] = (
             np.stack(col_arrays).transpose(2, 1, 0).tolist()
         )
+        # One printf-style template per sweep row formats every column in a
+        # single ``%`` operation; ``%8.2f`` renders exactly like the format
+        # spec ``>8.2f``, including ``nan`` and ``inf``.  A literal ``%`` in a
+        # sweep label is escaped so it is not read as a conversion.
+        value_fmt = f"%{col_w}{fmt_spec}" * len(cols)
+        row_templates = [label.replace("%", "%%") + value_fmt for label in labels]
         row_groups = [
-            [
-                labels[s] + "".join(f"{v:>{col_w}{fmt_spec}}" for v in data_py[t][s])
-                for s in range(n_sweeps)
-            ]
+            [row_templates[s] % tuple(data_py[t][s]) for s in range(n_sweeps)]
             for t in range(n_pts)
         ]
         return _fmt_table(header, row_groups)
@@ -467,6 +470,7 @@ def build_figure(
 
     def _add_vc_currents(
         sweep: Sweep,
+        time: np.ndarray,
         pfx: str,
         dash: str | None = None,
         hoverinfo: str | None = None,
@@ -483,6 +487,8 @@ def build_figure(
 
         Args:
             sweep: The sweep whose current data to plot.
+            time: The sweep's time samples as an array, converted once by the
+                caller and shared by every trace of the sweep.
             pfx: Label prefix prepended to each trace name.
             dash: Line dash style (e.g. ``"dash"``); ``None`` for solid.
             hoverinfo: Plotly hoverinfo value; ``None`` uses the default.
@@ -495,7 +501,7 @@ def build_figure(
         """
         total_vis = visibility.total_current if visibility is not None else True
         _scatter(
-            sweep.time,
+            time,
             sweep.total_current,
             f"{pfx}I_total",
             1,
@@ -516,7 +522,7 @@ def build_figure(
             )
             label = _CURRENT_LABELS.get(ch_name, f"I_{ch_name}")
             _scatter(
-                sweep.time,
+                time,
                 vals,
                 f"{pfx}{label}",
                 1,
@@ -534,7 +540,8 @@ def build_figure(
     hi = "skip" if is_multi_sweep else None
 
     for sweep_idx, sweep in enumerate(current_sweeps):
-        t = sweep.time
+        # Convert once per sweep; every trace of the sweep shares this array.
+        t = np.asarray(sweep.time)
         sweep_mode = sweep.clamp_mode
         pfx = f"{sweep.label} " if sweep.label else ""
         stim_label = (
@@ -565,6 +572,7 @@ def build_figure(
             vc_pfx = "" if sl else pfx
             _add_vc_currents(
                 sweep,
+                t,
                 vc_pfx,
                 hoverinfo=hi,
                 visibility=visibility,
@@ -606,9 +614,10 @@ def build_figure(
     for i, sweep in enumerate(stored_traces or []):
         c = sweep.color or STORED_TRACE_COLORS[i % len(STORED_TRACE_COLORS)]
         label = sweep.label or f"Stored {i + 1}"
+        stored_t = np.asarray(sweep.time)
         if sweep.clamp_mode == CURRENT_CLAMP:
             _scatter(
-                sweep.time,
+                stored_t,
                 sweep.voltage,
                 label,
                 1,
@@ -618,7 +627,7 @@ def build_figure(
             )
         else:
             _scatter(
-                sweep.time,
+                stored_t,
                 sweep.total_current,
                 label,
                 1,
@@ -627,7 +636,7 @@ def build_figure(
                 hoverinfo="skip",
             )
         _scatter(
-            sweep.time,
+            stored_t,
             sweep.stimulus,
             label,
             stimulus_row,

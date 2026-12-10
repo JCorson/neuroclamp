@@ -88,6 +88,11 @@ listed under **Changed** or **Removed**.
   most of all on slow cases such as the Squid Giant Axon Na⁺ activation
   protocol (about 1.6 times faster). Fitted time constants change only by
   numerical-precision amounts, less than ten parts per million.
+- The app prepares the trace plot after a run faster, most of all for
+  multi-sweep protocols: about 1.9 times faster for the Hippocampal CA1
+  Steady-State Inactivation protocol (2.0 s down to 1.1 s on the server).
+  Storing and clearing reference traces is faster too. The plot itself is
+  unchanged.
 
 ### Removed
 

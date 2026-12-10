@@ -662,6 +662,57 @@ def test_build_hover_tables_vc_all_current_flags_off_resp_returns_empty_strings(
     assert all(html == "" for html in resp)
 
 
+def _single_point_sweep(label: str, voltage: float, gate: float) -> Sweep:
+    """Return a one-sample Current Clamp sweep with a single gate ``m``.
+
+    Args:
+        label: Sweep label.
+        voltage: The voltage sample (mV).
+        gate: The ``m`` gate sample.
+
+    Returns:
+        A Sweep with one time point.
+    """
+    return Sweep(
+        label=label,
+        color="",
+        time=[0.0],
+        voltage=[voltage],
+        dvdt=[0.0],
+        total_current=[0.0],
+        stimulus=[-1.5],
+        clamp_mode="Current Clamp",
+        channel_gating={"m": [gate]},
+    )
+
+
+def test_build_hover_tables_formats_negative_and_non_finite_values() -> None:
+    """Hover rows render signed, nan and inf values right-aligned in fixed columns."""
+    sweeps = [
+        _single_point_sweep("-80 pA", -65.4321, float("nan")),
+        _single_point_sweep("120 pA", float("inf"), 0.0526),
+    ]
+    args = {**_default_hover_args(sweeps), "add_gating_keys": ["m"]}
+    resp, gating, stim = _build_hover_tables(**args)
+    style = '<span style="font-family: monospace; font-size: 11px;">'
+    assert resp == [f"{style}        V (mV)<br>-80 pA  -65.43<br>120 pA     inf</span>"]
+    assert gating == [
+        f"{style}             m<br>-80 pA     nan<br>120 pA   0.053</span>"
+    ]
+    assert stim == [f"{style}          Stim<br>-80 pA   -1.50<br>120 pA   -1.50</span>"]
+
+
+def test_build_hover_tables_label_with_percent_sign() -> None:
+    """A ``%`` in a sweep label appears literally in the hover row."""
+    sweeps = [
+        _single_point_sweep("50% Na", -60.0, 0.1),
+        _single_point_sweep("100%", -55.0, 0.2),
+    ]
+    resp, _, _ = _build_hover_tables(**_default_hover_args(sweeps))
+    assert "50% Na  -60.00" in resp[0]
+    assert "100%    -55.00" in resp[0]
+
+
 def test_build_hover_tables_stride_2_length() -> None:
     """Stride 2 halves the number of hover points (ceiling division)."""
     n = 10
