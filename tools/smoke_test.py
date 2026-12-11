@@ -38,11 +38,12 @@ _GRAPH_DIV = (
 
 #: JS predicate: the trace plot holds at least one trace with samples. Plotly
 #: serializes numpy arrays as ``{dtype, bdata}`` (base64) objects, which
-#: ``graphDiv.data`` keeps as-is, so accept either encoding.
+#: ``graphDiv.data`` keeps as-is, so accept either encoding. Evenly spaced time
+#: is sent as ``x0``/``dx`` with no ``x`` array, so check ``y``.
 _TRACE_HAS_DATA = (
     f"() => {{ const g = {_GRAPH_DIV};"
-    " return !!(g && g.data && g.data.some(d => d.x"
-    " && (d.x.length > 0 || (d.x.bdata && d.x.bdata.length > 0)))); }"
+    " return !!(g && g.data && g.data.some(d => d.y"
+    " && (d.y.length > 0 || (d.y.bdata && d.y.bdata.length > 0)))); }"
 )
 
 #: JS that summarizes the trace plot's state for a failure message.
@@ -50,7 +51,7 @@ _DESCRIBE_PLOT = (
     f"() => {{ const g = {_GRAPH_DIV};"
     " if (!g) return 'no rendered Plotly graph in #ps-trace-plot';"
     " return JSON.stringify((g.data || []).map(d => ({type: d.type,"
-    " x: d.x ? Object.keys(d.x).slice(0, 3) : null}))); }"
+    " y: d.y ? Object.keys(d.y).slice(0, 3) : null}))); }"
 )
 
 

@@ -73,8 +73,8 @@ def _run_and_wait(page: Page) -> None:
         "() => { const e = document.querySelector('#ps-trace-plot');"
         " const g = e && (e.classList.contains('js-plotly-plot')"
         " ? e : e.querySelector('.js-plotly-plot'));"
-        " if (!g || !g.data) return null;"
-        " return JSON.stringify(g.data.map(d => d.x ? d.x.length : 0)); }"
+        " if (!g || !g._fullData) return null;"
+        " return JSON.stringify(g._fullData.map(d => d._length || 0)); }"
     )
     before = page.evaluate(signature)
     changed = (
