@@ -110,10 +110,10 @@ listed under **Changed** or **Removed**.
 - The app prepares the trace plot after a run faster, most of all for
   multi-sweep protocols: about 1.9 times faster for the Hippocampal CA1
   Steady-State Inactivation protocol (2.0 s down to 1.1 s on the server).
-  Building and encoding the plot data is faster again: about 2.7 times for
-  that protocol (0.36 s down to 0.13 s) and about 10 times for the Purkinje
-  I-V Curve protocol (0.31 s down to 0.03 s). Storing and clearing reference
-  traces is faster too. The plot itself is unchanged.
+  The step that builds the plot from the results and encodes it for the
+  browser now takes about 0.13 s instead of 0.36 s for that protocol, and
+  0.03 s instead of 0.31 s for the Purkinje I-V Curve protocol. Storing and
+  clearing reference traces is faster too. The plot itself is unchanged.
 
 ### Removed
 
