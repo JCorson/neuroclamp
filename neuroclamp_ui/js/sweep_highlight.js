@@ -144,8 +144,10 @@
     // If Plotly restructures these internals in a future release this function
     // will silently return -1 (no sweep resolved) without breaking anything else.
     //
-    // Note: gd.data[i].x holds a Plotly v3 binary descriptor {dtype,bdata};
-    // decoded typed arrays live in gd._fullData[i].x.
+    // Note: gd.data[i].y holds a Plotly v3 binary descriptor {dtype,bdata};
+    // the decoded typed array lives in gd._fullData[i].y.  Traces with evenly
+    // spaced samples carry x0/dx and no x array, so the nearest sample index
+    // follows from the spacing; an explicit x array is binary-searched.
     function _resolveSweepFromMouse(evt) {
       if (!evt || !evt.event || !gd._fullLayout) return -1;
       var fl = gd._fullLayout;
@@ -201,18 +203,25 @@
         var _fd = gd._fullData[_i];
         var xArr = _fd && _fd.x;
         var yArr = _fd && _fd.y;
-        if (!xArr || !yArr || !xArr.length) continue;
-        // Binary search for the nearest x index.
-        // xArr is the simulation time axis — always monotonically increasing.
-        var lo = 0, hi = xArr.length - 1;
-        while (lo < hi) {
-          var mid = (lo + hi) >> 1;
-          if (xArr[mid] < dataX) lo = mid + 1; else hi = mid;
-        }
-        // The search finds the first sample at or after dataX; step back when
-        // the previous sample is nearer.
-        if (lo > 0 && Math.abs(xArr[lo - 1] - dataX) <= Math.abs(xArr[lo] - dataX)) {
-          lo -= 1;
+        if (!yArr || !_fd._length) continue;
+        var lo;
+        if (!xArr || !xArr.length) {
+          lo = Math.round((dataX - _fd.x0) / _fd.dx);
+          lo = Math.min(Math.max(lo, 0), _fd._length - 1);
+        } else {
+          // Binary search for the nearest x index.
+          // xArr is the simulation time axis — always monotonically increasing.
+          lo = 0;
+          var hi = xArr.length - 1;
+          while (lo < hi) {
+            var mid = (lo + hi) >> 1;
+            if (xArr[mid] < dataX) lo = mid + 1; else hi = mid;
+          }
+          // The search finds the first sample at or after dataX; step back
+          // when the previous sample is nearer.
+          if (lo > 0 && Math.abs(xArr[lo - 1] - dataX) <= Math.abs(xArr[lo] - dataX)) {
+            lo -= 1;
+          }
         }
         var traceY = yArr[lo];
         if (traceY == null || traceY !== traceY) continue;  // null or NaN
