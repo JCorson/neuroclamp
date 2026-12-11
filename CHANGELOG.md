@@ -61,9 +61,11 @@ listed under **Changed** or **Removed**.
 - Current-clamp runs in the app start at the cell's resting potential,
   computed from its ion concentrations and conductances, so a run with no
   stimulus is flat from the first sample, also after you change a
-  concentration or a conductance. Spontaneously firing cells (Purkinje, SNc
-  dopaminergic, subthalamic, thalamic reticular) have no stable resting
-  potential and start from their preset voltage as before. In continuous
+  concentration or a conductance. Spontaneously firing cells (Purkinje,
+  subthalamic, thalamic reticular) have no stable resting potential and start
+  from their preset voltage as before, as does a cell for which no resting
+  potential is found, such as the SNc dopaminergic neuron. Exported CSV
+  metadata records the computed starting voltage as `v_rest`. In continuous
   mode, this applies to the first run and to restarts after loading a
   different neuron.
 - The trace plot appears sooner after a run, because the data sent to the

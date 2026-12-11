@@ -209,7 +209,6 @@ def test_find_coupled_equilibrium_holds_ca_in_without_dynamics() -> None:
 _RESTING_PRESET_NAMES = [
     SQUID_GIANT_AXON,
     FAST_SPIKING_INTERNEURON,
-    CA1_PYRAMIDAL,
     CORTICAL_PYRAMIDAL,
     THALAMIC_RELAY,
     CA1_PYRAMIDAL,
