@@ -865,8 +865,8 @@ class SimulationState(rx.State):
 
                 sweep = Sweep.from_result(result, stimulus, "", "", mode)
 
-                # Build and serialise the figure outside the state lock so that
-                # fig.to_json() does not inflate the flush time.
+                # Build and encode the figure outside the state lock so that
+                # encoding does not inflate the flush time.
                 _cont_fig = build_figure(
                     current_sweeps=[sweep],
                     visibility=TraceVisibility(),

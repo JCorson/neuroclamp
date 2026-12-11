@@ -12,7 +12,7 @@ pytest.importorskip("starlette")
 import plotly.graph_objects as go  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
-from neuroclamp.constants import CURRENT_CLAMP  # noqa: E402
+from neuroclamp.constants import CURRENT_CLAMP, VOLTAGE_CLAMP  # noqa: E402
 from neuroclamp_ui.api import traces  # noqa: E402
 from neuroclamp_ui.api.traces import (  # noqa: E402
     get_bytes,
@@ -24,26 +24,29 @@ from neuroclamp_ui.plotting import (  # noqa: E402
     TraceVisibility,
     build_figure,
     build_stored_traces,
+    compute_trace_visibility_map,
 )
 from neuroclamp_ui.sweep import Sweep  # noqa: E402
 
 
-def _make_fig(n_traces: int = 2, n_pts: int = 10) -> go.Figure:
-    """Return a small test figure with *n_traces* Scattergl traces.
+def _make_fig(n_traces: int = 2, n_pts: int = 10) -> dict:
+    """Return a small figure dict with *n_traces* scattergl traces.
 
     Args:
-        n_traces: Number of Scattergl traces to add.
+        n_traces: Number of scattergl traces to add.
         n_pts: Number of data points per trace.
 
     Returns:
-        A ``go.Figure`` suitable for round-trip serialization tests.
+        A figure dict with numpy trace values, as ``build_figure`` returns.
     """
-    fig = go.Figure()
-    for i in range(n_traces):
-        x = list(np.linspace(0, 1, n_pts))
-        y = list(np.sin(np.array(x) + i))
-        fig.add_trace(go.Scattergl(x=x, y=y, name=f"trace-{i}"))
-    return fig
+    x = np.linspace(0.0, 1.0, n_pts)
+    return {
+        "data": [
+            {"type": "scattergl", "x": x, "y": np.sin(x + i), "name": f"trace-{i}"}
+            for i in range(n_traces)
+        ],
+        "layout": {},
+    }
 
 
 @pytest.fixture(autouse=True)
@@ -68,13 +71,13 @@ def test_put_and_get_round_trip() -> None:
 
 
 def test_trace_values_preserved() -> None:
-    """Float values in the stored figure match the original sweep arrays."""
+    """Float values in the stored figure match the original arrays exactly."""
     fig = _make_fig(n_traces=1, n_pts=5)
-    original_x = list(fig.data[0].x)
     put("tok-vals", fig)
     decoded = json.loads(get_bytes("tok-vals"))
-    stored_x = decoded["data"][0]["x"]
-    assert stored_x == pytest.approx(original_x)
+    trace = decoded["data"][0]
+    np.testing.assert_array_equal(_decode_array(trace["x"]), fig["data"][0]["x"])
+    np.testing.assert_array_equal(_decode_array(trace["y"]), fig["data"][0]["y"])
 
 
 def test_missing_token_raises() -> None:
@@ -172,7 +175,7 @@ def test_large_numpy_figure_round_trips_exactly() -> None:
     ys = [rng.normal(size=x.size) for _ in range(3)]
     fig = go.Figure([go.Scattergl(x=x, y=y, name=f"s{i}") for i, y in enumerate(ys)])
     fig.update_layout(title="I/V <b>sweep</b>")
-    put("tok-big", fig)
+    put("tok-big", fig.to_dict())
     raw = get_bytes("tok-big")
     assert b"NaN" in raw
     decoded = _strict_loads(raw)
@@ -185,7 +188,7 @@ def test_large_numpy_figure_round_trips_exactly() -> None:
 def test_non_finite_list_values_encode_as_null() -> None:
     """Non-finite floats outside numpy arrays become ``null``, never NaN tokens."""
     fig = go.Figure(go.Scatter(x=[0.0, 1.0, 2.0], y=[1.0, float("nan"), float("inf")]))
-    put("tok-nan", fig)
+    put("tok-nan", fig.to_dict())
     decoded = _strict_loads(get_bytes("tok-nan"))
     assert decoded["data"][0]["y"] == [1.0, None, None]
 
@@ -211,7 +214,7 @@ def test_multi_sweep_trace_figure_round_trips() -> None:
     fig = build_figure(sweeps, TraceVisibility(), CURRENT_CLAMP)
     put("tok-sweeps", fig)
     decoded = _strict_loads(get_bytes("tok-sweeps"))
-    assert decoded == json.loads(fig.to_json())
+    assert decoded == json.loads(go.Figure(fig).to_json())
     # Compact payload: no per-trace time array, and float32 values.
     for trace, sweep in zip(decoded["data"][::3], sweeps, strict=True):
         assert "x" not in trace
@@ -286,10 +289,129 @@ def test_encode_dict_leaves_its_input_unchanged() -> None:
 def test_trace_uids_are_dropped() -> None:
     """Trace ``uid`` values are left out of the stored figure, as in to_json."""
     fig = go.Figure(go.Scatter(x=[0.0, 1.0], y=[1.0, 2.0], uid="abc"))
-    put("tok-uid", fig)
+    put("tok-uid", fig.to_dict())
     decoded = _strict_loads(get_bytes("tok-uid"))
     assert "uid" not in decoded["data"][0]
     assert decoded == json.loads(fig.to_json())
+
+
+# ---------------------------------------------------------------------------
+# build_figure's dict payload matches Plotly's serialization of the same figure
+# ---------------------------------------------------------------------------
+
+
+def _sweep(
+    mode: str = CURRENT_CLAMP,
+    n: int = 101,
+    label: str = "",
+    color: str = "",
+    time: np.ndarray | None = None,
+    voltage: np.ndarray | None = None,
+) -> Sweep:
+    """Return a sweep with known and unknown channels and gates.
+
+    ``Ifoo`` and ``zz`` have no entry in the channel and gating color maps,
+    so their traces have no line color.
+
+    Args:
+        mode: Clamp mode of the sweep.
+        n: Number of samples.
+        label: Sweep label.
+        color: Sweep color.
+        time: Time samples; evenly spaced over 0-10 ms when ``None``.
+        voltage: Current Clamp voltage; a sine when ``None``.
+
+    Returns:
+        The sweep.
+    """
+    t = np.linspace(0.0, 10.0, n) if time is None else time
+    is_cc = mode == CURRENT_CLAMP
+    v = -65.0 + 10.0 * np.sin(t) if voltage is None else voltage
+    return Sweep(
+        time=t,
+        voltage=v if is_cc else np.array([]),
+        dvdt=np.zeros(n) if is_cc else np.array([]),
+        total_current=np.cos(t),
+        stimulus=np.where(t > 2.0, 5.0, 0.0),
+        channel_currents={} if is_cc else {"INa": -np.sin(t), "Ifoo": 0.5 * t},
+        channel_gating={"m": np.full(n, 0.05), "h": np.full(n, 0.6), "zz": 0.01 * t},
+        clamp_mode=mode,
+        label=label,
+        color=color,
+    )
+
+
+def _parity_cases() -> dict[str, tuple[list[Sweep], dict]]:
+    """Return build_figure argument sets covering every trace variant.
+
+    Returns:
+        Mapping of case id to ``(sweeps, build_figure keyword arguments)``.
+    """
+    cc = [_sweep(label=f"{k} µA/cm²", color="#123456") for k in range(3)]
+    vc = [_sweep(VOLTAGE_CLAMP, label=f"{k} mV") for k in range(2)]
+    uneven = np.linspace(0.0, 10.0, 101)
+    uneven[5] += 0.03
+    with_nan = -65.0 + np.sin(np.linspace(0.0, 10.0, 101))
+    with_nan[7] = np.nan
+    hidden = TraceVisibility(
+        voltage=False, channel_currents={"INa": False}, channel_gating={"h": False}
+    )
+    return {
+        "cc_single": (cc[:1], {}),
+        "cc_multi_with_stored_vc": (cc, {"stored_traces": vc[:1]}),
+        "vc_single_with_stored_cc": (vc[:1], {"stored_traces": [cc[0], _sweep()]}),
+        "vc_multi": (vc, {"clamp_mode": VOLTAGE_CLAMP}),
+        "no_hover_multi": (cc, {"show_hover": False}),
+        "hidden_rows_cc": (cc[:1], {"visibility": hidden}),
+        "hidden_rows_vc": (vc, {"visibility": hidden, "clamp_mode": VOLTAGE_CLAMP}),
+        "uneven_time": ([_sweep(time=uneven)], {}),
+        "nan_voltage": ([_sweep(voltage=with_nan)], {}),
+        "single_sample": ([_sweep(n=1)], {}),
+        "empty_sweep": ([_sweep(n=0)], {}),
+        "no_sweeps": ([], {"stored_traces": [_sweep()]}),
+    }
+
+
+@pytest.mark.parametrize("case", list(_parity_cases()))
+def test_figure_dict_payload_matches_plotly_serialization(case: str) -> None:
+    """build_figure's dict encodes to the payload of the same figure in Plotly.
+
+    The reference loads the dict into ``go.Figure``, which validates every
+    property, and serializes it with Plotly's ``to_dict``.
+
+    Args:
+        case: Id of the build_figure argument set.
+    """
+    sweeps, kwargs = _parity_cases()[case]
+    kwargs = {"visibility": TraceVisibility(), "clamp_mode": CURRENT_CLAMP, **kwargs}
+    payload = traces._encode_dict(build_figure(sweeps, **kwargs))
+    reference = traces._encode_dict(go.Figure(build_figure(sweeps, **kwargs)).to_dict())
+    assert _strict_loads(payload) == _strict_loads(reference)
+
+
+def test_figure_dict_trace_order_matches_visibility_map() -> None:
+    """The visibility map's indices point at the traces they control."""
+    sweeps = [_sweep(VOLTAGE_CLAMP, label=f"{k} mV") for k in range(2)]
+    stored = [_sweep()]
+    fig = build_figure(sweeps, TraceVisibility(), VOLTAGE_CLAMP, stored_traces=stored)
+    vis_map = compute_trace_visibility_map(
+        sweeps,
+        VOLTAGE_CLAMP,
+        additional_current_field_map={"INa": "show_na_current"},
+        additional_gating_field_map={"h": "show_na_gating"},
+        stored_traces=stored,
+    )
+    names = [trace["name"] for trace in fig["data"]]
+    assert [names[i] for i in vis_map["show_total_current"]] == [
+        "I_total",
+        "1 mV I_total",
+    ]
+    assert [names[i] for i in vis_map["show_na_current"]] == ["I_Na", "1 mV I_Na"]
+    assert [names[i] for i in vis_map["show_na_gating"]] == ["h", "h"]
+    # Per sweep: total current, two channel currents, three gates, command;
+    # then the stored sweep's response and stimulus.
+    sweep_of_trace = [trace["meta"]["sweep"] for trace in fig["data"]]
+    assert sweep_of_trace == [0] * 7 + [1] * 7 + [-1, -1]
 
 
 # ---------------------------------------------------------------------------
