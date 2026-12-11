@@ -550,11 +550,7 @@ class SimulationState(rx.State):
         idx = len(self._stored_traces)
         color = constants.STORED_TRACE_COLORS[idx % len(constants.STORED_TRACE_COLORS)]
         label = f"Stored {idx + 1} ({self._label_neuron_type})"
-        # Assign a new list so the computed vars that read it see the change.
-        self._stored_traces = [
-            *self._stored_traces,
-            self._current_sweeps[0].as_reference(label, color),
-        ]
+        self._stored_traces.append(self._current_sweeps[0].as_reference(label, color))
 
     def store_trace(self):
         """Snapshot the current sweep into the oscilloscope stored traces.
