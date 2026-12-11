@@ -43,7 +43,13 @@ class Neuron:
             is fully configured with its own ``g_max`` and kinetics; there is
             no separate "core" Na/K slot.  Channel names must be unique.
         C_m: Membrane capacitance in uF/cm^2.
-        v_rest: Resting potential in mV.
+        v_rest: Membrane voltage in mV at which a current-clamp run starts;
+            the gating variables start at their steady state for this
+            voltage.  It does not set the resting potential: the cell
+            settles to the zero-current potential fixed by its
+            conductances and reversal potentials (see
+            :func:`~neuroclamp.find_coupled_equilibrium`).  Voltage-clamp
+            runs start from the first command voltage instead.
         Na_out: Extracellular sodium concentration in mM.
         Na_in: Intracellular sodium concentration in mM.
         K_out: Extracellular potassium concentration in mM.

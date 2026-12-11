@@ -941,6 +941,11 @@ def simulate_current_clamp(
     When the neuron has ``calcium_dynamics`` configured, a ``ca_i`` field
     containing intracellular Ca²⁺ concentration in mM is included.
 
+    The run starts at ``neuron.v_rest`` with every gating variable at its
+    steady state for that voltage, and intracellular Ca²⁺ at the dynamics'
+    ``ca_init`` (or ``ca_rest`` when it is unset).  Without Ca²⁺ dynamics,
+    Ca²⁺ is held at ``neuron.Ca_in``.
+
     Args:
         neuron: The conductance-based neuron model to simulate.
         current_external: External current in µA/cm² for a time-varying current
