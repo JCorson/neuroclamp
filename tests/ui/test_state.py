@@ -2717,3 +2717,33 @@ def test_build_neuron_starts_at_the_rest_set_by_the_sliders() -> None:
     v_eq, _ = find_coupled_equilibrium(neuron)
     assert neuron.v_rest == pytest.approx(v_eq, abs=1e-6)
     assert neuron.v_rest > -63.0  # depolarized from the preset's −65 mV
+
+
+def test_zero_current_potential_display_follows_the_sliders() -> None:
+    """The read-only zero-current potential moves with a concentration change."""
+    ns = _make_neuron_state()
+    ns.active_neuron_type = SQUID_GIANT_AXON
+    for name, value in neuron_to_ui_state(NEURON_PRESETS[SQUID_GIANT_AXON]()).items():
+        setattr(ns, name, value)
+    assert ns.zero_current_potential == "-65.02 mV"
+    ns.K_out = 10.0
+    assert ns.zero_current_potential == "-60.98 mV"
+
+
+def test_zero_current_potential_display_marks_a_pacemaker_unstable() -> None:
+    """A spontaneously firing cell's zero-current potential reads as unstable."""
+    ns = _make_neuron_state()
+    ns.active_neuron_type = PURKINJE
+    for name, value in neuron_to_ui_state(NEURON_PRESETS[PURKINJE]()).items():
+        setattr(ns, name, value)
+    assert ns.zero_current_potential == "-40.59 mV (unstable)"
+
+
+def test_zero_current_potential_display_without_a_root() -> None:
+    """With no zero-current potential in the search range, the display is a dash."""
+    ns = _make_neuron_state()
+    ns.active_neuron_type = CORTICAL_PYRAMIDAL
+    for name, value in neuron_to_ui_state(NEURON_PRESETS[CORTICAL_PYRAMIDAL]()).items():
+        setattr(ns, name, value)
+    ns.K_out = 50.0
+    assert ns.zero_current_potential == "—"
