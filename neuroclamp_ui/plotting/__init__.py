@@ -17,7 +17,9 @@ from neuroclamp_ui.plotting.tau_v import build_tau_v_figure
 from neuroclamp_ui.plotting.traces import (
     TraceVisibility,
     build_figure,
+    build_stored_traces,
     compute_trace_visibility_map,
+    response_legend_state,
 )
 
 __all__ = [
@@ -31,6 +33,8 @@ __all__ = [
     "build_iv_figure",
     "build_phase_plane_figure",
     "build_sfa_figure",
+    "build_stored_traces",
     "build_tau_v_figure",
     "compute_trace_visibility_map",
+    "response_legend_state",
 ]

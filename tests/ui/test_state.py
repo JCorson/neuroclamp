@@ -616,13 +616,12 @@ async def test_load_neuron_preset_clears_sweeps_without_stored() -> None:
     assert len(sim_st._current_sweeps) == 0
 
 
-async def test_store_trace_label_includes_neuron_type() -> None:
+def test_store_trace_label_includes_neuron_type() -> None:
     """store_trace includes the active neuron type in the stored trace label."""
     s = _make_state()
     s._label_neuron_type = CORTICAL_PYRAMIDAL
     s._current_sweeps = [_make_sweep()]
-    with patch.object(SimulationState, "get_state", new=_make_get_state_fn({})):
-        await s.store_trace()
+    s.store_trace()
     assert CORTICAL_PYRAMIDAL in s.stored_traces[0].label
 
 
@@ -688,52 +687,47 @@ async def test_protocol_preset_dopaminergic_repetitive_firing_long_duration() ->
 # ---------------------------------------------------------------------------
 
 
-async def test_store_trace_appends_to_stored_traces() -> None:
+def test_store_trace_appends_to_stored_traces() -> None:
     """store_trace promotes the current sweep to stored_traces."""
     s = _make_state()
     s._current_sweeps = [_make_sweep()]
     assert len(s.stored_traces) == 0
-    with patch.object(SimulationState, "get_state", new=_make_get_state_fn({})):
-        await s.store_trace()
+    s.store_trace()
     assert len(s.stored_traces) == 1
 
 
-async def test_store_trace_sets_stored_label() -> None:
+def test_store_trace_sets_stored_label() -> None:
     """store_trace labels the stored entry with index and neuron type."""
     s = _make_state()
     s._current_sweeps = [_make_sweep()]
-    with patch.object(SimulationState, "get_state", new=_make_get_state_fn({})):
-        await s.store_trace()
+    s.store_trace()
     assert s.stored_traces[0].label == f"Stored 1 ({s._label_neuron_type})"
 
 
-async def test_store_trace_twice_increments_label() -> None:
+def test_store_trace_twice_increments_label() -> None:
     """Calling store_trace twice creates sequentially numbered labels."""
     s = _make_state()
     s._current_sweeps = [_make_sweep()]
-    with patch.object(SimulationState, "get_state", new=_make_get_state_fn({})):
-        await s.store_trace()
-        await s.store_trace()
+    s.store_trace()
+    s.store_trace()
     assert len(s.stored_traces) == 2
     assert s.stored_traces[1].label == f"Stored 2 ({s._label_neuron_type})"
 
 
-async def test_store_trace_does_nothing_when_no_result() -> None:
+def test_store_trace_does_nothing_when_no_result() -> None:
     """store_trace is a no-op when current_sweeps is empty."""
     s = _make_state()
     assert len(s._current_sweeps) == 0
-    with patch.object(SimulationState, "get_state", new=_make_get_state_fn({})):
-        await s.store_trace()
+    s.store_trace()
     assert len(s.stored_traces) == 0
 
 
-async def test_clear_stored_traces_empties_list() -> None:
+def test_clear_stored_traces_empties_list() -> None:
     """clear_stored_traces removes all entries from stored_traces."""
     s = _make_state()
     s.stored_traces = [_make_sweep(), _make_sweep()]
     assert len(s.stored_traces) == 2
-    with patch.object(SimulationState, "get_state", new=_make_get_state_fn({})):
-        await s.clear_stored_traces()
+    s.clear_stored_traces()
     assert len(s.stored_traces) == 0
 
 
@@ -743,12 +737,11 @@ def test_has_stored_traces_false_when_empty() -> None:
     assert s.has_stored_traces is False
 
 
-async def test_has_stored_traces_true_after_store() -> None:
+def test_has_stored_traces_true_after_store() -> None:
     """has_stored_traces is True after store_trace is called."""
     s = _make_state()
     s._current_sweeps = [_make_sweep()]
-    with patch.object(SimulationState, "get_state", new=_make_get_state_fn({})):
-        await s.store_trace()
+    s.store_trace()
     assert s.has_stored_traces is True
 
 
@@ -1927,7 +1920,7 @@ async def test_load_neuron_preset_preserves_analysis_with_stored_traces() -> Non
     assert an_st.fi_data == {"current_steps": [0.1]}
 
 
-async def test_clear_stored_traces_preserves_analysis_results() -> None:
+def test_clear_stored_traces_preserves_analysis_results() -> None:
     """clear_stored_traces does not affect analysis results on AnalysisState.
 
     Analysis results correspond to the current simulation sweeps, not the
@@ -1937,8 +1930,7 @@ async def test_clear_stored_traces_preserves_analysis_results() -> None:
     s.stored_traces = [_make_sweep()]
     an_st = _make_analysis_state()
     _prime_analysis(an_st)
-    with patch.object(SimulationState, "get_state", new=_make_get_state_fn({})):
-        await s.clear_stored_traces()
+    s.clear_stored_traces()
     assert an_st.ap_metrics == [{"peak_v": 40.0}]
     assert an_st.fi_data == {"current_steps": [0.1]}
 

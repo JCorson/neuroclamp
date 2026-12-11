@@ -14,8 +14,17 @@ from starlette.testclient import TestClient  # noqa: E402
 
 from neuroclamp.constants import CURRENT_CLAMP  # noqa: E402
 from neuroclamp_ui.api import traces  # noqa: E402
-from neuroclamp_ui.api.traces import get_bytes, put, starlette_app  # noqa: E402
-from neuroclamp_ui.plotting import TraceVisibility, build_figure  # noqa: E402
+from neuroclamp_ui.api.traces import (  # noqa: E402
+    get_bytes,
+    put,
+    put_traces,
+    starlette_app,
+)
+from neuroclamp_ui.plotting import (  # noqa: E402
+    TraceVisibility,
+    build_figure,
+    build_stored_traces,
+)
 from neuroclamp_ui.sweep import Sweep  # noqa: E402
 
 
@@ -219,3 +228,61 @@ def test_trace_uids_are_dropped() -> None:
     decoded = _strict_loads(get_bytes("tok-uid"))
     assert "uid" not in decoded["data"][0]
     assert decoded == json.loads(fig.to_json())
+
+
+# ---------------------------------------------------------------------------
+# put_traces — trace-only payloads
+# ---------------------------------------------------------------------------
+
+
+def _stored_sweep(n: int = 1001) -> Sweep:
+    """Return a Current Clamp sweep to store as a reference trace.
+
+    Args:
+        n: Number of time samples.
+
+    Returns:
+        The sweep, with a NaN-free voltage ramp and a step stimulus.
+    """
+    time = np.linspace(0.0, 100.0, n)
+    return Sweep(
+        time=time.tolist(),
+        voltage=np.linspace(-70.0, 30.0, n).tolist(),
+        dvdt=np.zeros(n).tolist(),
+        total_current=np.zeros(n).tolist(),
+        stimulus=np.where(time > 10.0, 5.0, 0.0).tolist(),
+        clamp_mode=CURRENT_CLAMP,
+        label="Stored 1",
+        color="#ff0000",
+    )
+
+
+def test_put_traces_serves_only_the_traces() -> None:
+    """A trace-only payload is served as {"data": [...]} with no layout."""
+    sweep = _stored_sweep()
+    put_traces("tok-traces", build_stored_traces([sweep]))
+    resp = TestClient(starlette_app).get("/api/figure/tok-traces")
+    assert resp.status_code == 200
+    body = _strict_loads(resp.content)
+    assert list(body) == ["data"]
+    response, stimulus = body["data"]
+    assert "uid" not in response
+    assert (response["xaxis"], response["yaxis"]) == ("x", "y")
+    assert (stimulus["xaxis"], stimulus["yaxis"]) == ("x3", "y3")
+    assert response["x0"] == pytest.approx(0.0)
+    assert response["dx"] == pytest.approx(0.1)
+    np.testing.assert_allclose(
+        _decode_array(response["y"]), np.float32(sweep.voltage), rtol=1e-6
+    )
+    np.testing.assert_allclose(
+        _decode_array(stimulus["y"]), np.float32(sweep.stimulus), rtol=1e-6
+    )
+
+
+def test_put_traces_shares_fifo_eviction_with_figures() -> None:
+    """Trace-only payloads and figures count against the same bound."""
+    put_traces("first", build_stored_traces([_stored_sweep(n=10)]))
+    for i in range(traces._MAX_TOKENS):
+        put(f"fig{i}", _make_fig())
+    assert "first" not in traces._STORE
+    assert len(traces._STORE) == traces._MAX_TOKENS
