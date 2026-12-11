@@ -209,8 +209,8 @@ def test_from_result_multiple_extra_columns_classified() -> None:
     assert {"a", "b"}.issubset(s.channel_gating.keys())
 
 
-def test_from_result_missing_classic_field_returns_empty_list() -> None:
-    """When a classic field is absent the corresponding Sweep field is an empty list."""
+def test_from_result_missing_classic_field_returns_empty_array() -> None:
+    """When a classic field is absent the corresponding Sweep field is empty."""
     base = _make_result()
     # Build a structured array without the "voltage" field
     assert base.dtype.names is not None
@@ -219,7 +219,7 @@ def test_from_result_missing_classic_field_returns_empty_list() -> None:
     for n in names:
         result[n] = base[n]
     s = Sweep.from_result(result, _make_stimulus(), "", "", "Current Clamp")
-    assert s.voltage == []
+    assert s.voltage.size == 0
 
 
 def test_from_result_current_clamp_mode_stored() -> None:
@@ -983,7 +983,7 @@ def test_sweep_traces_have_correct_yaxis_assignments() -> None:
 
 
 def test_sweep_dvdt_populated_by_from_result() -> None:
-    """Sweep.from_result populates the dvdt field with a non-empty list."""
+    """Sweep.from_result populates the dvdt field with a non-empty trace."""
     result = _make_result()
     stim = _make_stimulus()
     s = Sweep.from_result(result, stim, "A", "#fff", "Current Clamp")
@@ -999,7 +999,7 @@ def test_sweep_dvdt_empty_when_voltage_absent() -> None:
     for n in names:
         result[n] = base[n]
     s = Sweep.from_result(result, _make_stimulus(), "", "", "Current Clamp")
-    assert s.dvdt == []
+    assert s.dvdt.size == 0
 
 
 # ---------------------------------------------------------------------------
@@ -1206,7 +1206,7 @@ def test_build_figure_uneven_time_keeps_explicit_x() -> None:
     sweep = _make_sweep()
     uneven = np.array(sweep.time)
     uneven[1] += 0.3
-    sweep = sweep.model_copy(update={"time": uneven.tolist()})
+    sweep = sweep.model_copy(update={"time": uneven})
     fig = build_figure([sweep], _all_flags_true(), "Current Clamp")
     for trace in fig.data:
         np.testing.assert_array_equal(np.asarray(trace.x), uneven)
@@ -1217,7 +1217,7 @@ def test_build_figure_values_are_float32_close_to_sweep_data() -> None:
     sweep = _make_sweep()
     voltage = -65.123456789 + np.sin(np.arange(_N))
     voltage[3] = np.nan
-    sweep = sweep.model_copy(update={"voltage": voltage.tolist()})
+    sweep = sweep.model_copy(update={"voltage": voltage})
     fig = build_figure([sweep], _all_flags_true(), "Current Clamp")
     for trace in fig.data:
         assert np.asarray(trace.y).dtype == np.float32

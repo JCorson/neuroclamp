@@ -136,7 +136,9 @@ def test_export_is_unaffected_by_plotting() -> None:
     write different digits.
     """
     sweeps = [_sweep(offset=0.0), _sweep(offset=5.0)]
-    sweeps[0].voltage[1:3] = [-65.00004999, 2.0000049]
+    voltage = sweeps[0].voltage.copy()
+    voltage[1:3] = [-65.00004999, 2.0000049]
+    sweeps[0] = sweeps[0].model_copy(update={"voltage": voltage})
     for v in sweeps[0].voltage[1:3]:
         assert f"{v:.6g}" != f"{float(np.float32(v)):.6g}"
     before = sweeps_to_csv(sweeps)
@@ -246,7 +248,9 @@ def test_build_export_metadata_records_the_installed_version() -> None:
 def test_nan_in_data_is_written_as_empty_cell() -> None:
     """A NaN produced by the simulation becomes an empty cell, not 'nan'."""
     sweep = _sweep()
-    sweep.voltage[1] = float("nan")
+    voltage = sweep.voltage.copy()
+    voltage[1] = float("nan")
+    sweep = sweep.model_copy(update={"voltage": voltage})
     csv = sweeps_to_csv([sweep])
     assert "nan" not in csv.lower()
     rows = [ln for ln in csv.splitlines() if not ln.startswith("#")]
