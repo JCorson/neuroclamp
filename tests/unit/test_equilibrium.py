@@ -256,3 +256,10 @@ def test_is_stable_equilibrium_follows_leak_conductance() -> None:
     neuron = replace(base, channels=channels)
     v_eq, ca_eq = find_coupled_equilibrium(neuron)
     assert is_stable_equilibrium(neuron, v_eq, ca_eq)
+
+
+def test_is_stable_equilibrium_accepts_zero_calcium() -> None:
+    """A Ca²⁺ concentration of zero still gives a finite Jacobian and a verdict."""
+    neuron = NEURON_PRESETS[CA1_PYRAMIDAL]()
+    assert neuron.calcium_dynamics is not None
+    assert isinstance(is_stable_equilibrium(neuron, -65.0, 0.0), bool)
