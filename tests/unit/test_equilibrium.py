@@ -1,6 +1,7 @@
 """Tests for the equilibrium module."""
 
 import warnings
+from dataclasses import replace
 
 import pytest
 
@@ -246,8 +247,6 @@ def test_is_stable_equilibrium_follows_leak_conductance() -> None:
     The extra outward leak pulls the zero-current point down to where the
     Na⁺ and pacemaker currents can no longer drive the cell away from it.
     """
-    from dataclasses import replace
-
     base = NEURON_PRESETS[STN]()
     channels = tuple(
         replace(ch, g_max=ch.g_max * 10.0) if ch.name == "KL" else ch
