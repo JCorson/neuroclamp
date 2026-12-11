@@ -221,6 +221,68 @@ def test_multi_sweep_trace_figure_round_trips() -> None:
         np.testing.assert_allclose(_decode_array(trace["y"]), sweep.voltage, rtol=1e-6)
 
 
+def _raw_array_figure() -> dict:
+    """Return a figure dict whose trace values are raw numpy arrays.
+
+    Covers float32 and float64 values, NaN inside an array, a single-sample
+    array, and an empty array.
+
+    Returns:
+        A new figure dict with a ``uid`` on its first trace.
+    """
+    y32 = np.linspace(-70.0, 30.0, 50, dtype=np.float32)
+    y32[7] = np.nan
+    return {
+        "data": [
+            {
+                "type": "scattergl",
+                "x": np.linspace(0.0, 5.0, 50),
+                "y": y32,
+                "name": "float32 with NaN",
+                "uid": "abc",
+            },
+            {"type": "scattergl", "x": np.array([2.5]), "y": np.array([1.0])},
+            {
+                "type": "scattergl",
+                "x": np.array([], dtype=np.float64),
+                "y": np.array([], dtype=np.float32),
+            },
+        ],
+        "layout": {"title": {"text": "I/V <b>sweep</b>"}},
+    }
+
+
+def test_raw_numpy_figure_dict_encodes_as_plotly_does() -> None:
+    """A figure dict holding numpy arrays encodes to Plotly's own payload.
+
+    Plotly's ``to_dict`` converts arrays to typed-array specs; the encoder
+    accepts the arrays directly and must produce the same document.
+    """
+    plotly_dict = go.Figure(_raw_array_figure()).to_dict()
+    expected = _strict_loads(traces._encode_dict(plotly_dict))
+    decoded = _strict_loads(traces._encode_dict(_raw_array_figure()))
+    # go.Figure adds its default template to the layout; the traces are what
+    # the encoder converts.
+    assert decoded["data"] == expected["data"]
+    assert decoded["layout"] == _raw_array_figure()["layout"]
+    first, single, empty = decoded["data"]
+    assert first["y"]["dtype"] == "f4"
+    assert first["x"]["dtype"] == "f8"
+    assert np.isnan(_decode_array(first["y"])[7])
+    assert _decode_array(single["x"]).tolist() == [2.5]
+    assert (empty["x"], empty["y"]) == ([], [])
+
+
+def test_encode_dict_leaves_its_input_unchanged() -> None:
+    """Encoding a figure dict neither drops its uids nor converts its arrays."""
+    fig_dict = _raw_array_figure()
+    traces._encode_dict(fig_dict)
+    first = fig_dict["data"][0]
+    assert first["uid"] == "abc"
+    assert isinstance(first["y"], np.ndarray)
+    assert first["y"].dtype == np.float32
+
+
 def test_trace_uids_are_dropped() -> None:
     """Trace ``uid`` values are left out of the stored figure, as in to_json."""
     fig = go.Figure(go.Scatter(x=[0.0, 1.0], y=[1.0, 2.0], uid="abc"))
