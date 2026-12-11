@@ -87,6 +87,18 @@ def _trace_dicts_equal(
     return a.keys() == b.keys() and all(_traces_equal(a[k], b[k]) for k in a)
 
 
+class StoredTraceChip(BaseModel):
+    """The label and color of a stored reference trace, for its UI chip.
+
+    Attributes:
+        label: Display name of the stored trace.
+        color: Hex color string of the stored trace.
+    """
+
+    label: str
+    color: str
+
+
 class Sweep(BaseModel):
     """A simulation result snapshot used for overlay display.
 
@@ -150,6 +162,30 @@ class Sweep(BaseModel):
             )
             and _trace_dicts_equal(self.channel_currents, other.channel_currents)
             and _trace_dicts_equal(self.channel_gating, other.channel_gating)
+        )
+
+    def as_reference(self, label: str, color: str) -> "Sweep":
+        """Return a stored-reference copy of this sweep under a new label.
+
+        A stored trace is only ever plotted as voltage or total current
+        against its stimulus, so the copy drops dV/dt and the per-channel
+        traces.  The remaining arrays are read-only and shared, not copied.
+
+        Args:
+            label: Display name of the stored trace.
+            color: Hex color string of the stored trace.
+
+        Returns:
+            A new Sweep with the given label and color.
+        """
+        return self.model_copy(
+            update={
+                "label": label,
+                "color": color,
+                "dvdt": _as_trace(()),
+                "channel_currents": {},
+                "channel_gating": {},
+            }
         )
 
     @classmethod

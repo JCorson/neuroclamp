@@ -328,12 +328,12 @@ async def test_set_clamp_mode_clears_stored_traces() -> None:
     """set_clamp_mode resets stored_traces on the SimulationState."""
     ps = _make_protocol_state()
     sim_st = _make_state()
-    sim_st.stored_traces = [_make_sweep()]
+    sim_st._stored_traces = [_make_sweep()]
     with patch.object(
         ProtocolState, "get_state", new=_make_get_state_fn({SimulationState: sim_st})
     ):
         [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
-    assert len(sim_st.stored_traces) == 0
+    assert len(sim_st._stored_traces) == 0
 
 
 async def test_set_clamp_mode_resets_cont_has_state() -> None:
@@ -567,7 +567,7 @@ async def test_load_neuron_preset_unknown_name_is_ignored() -> None:
 async def test_load_neuron_preset_preserves_stored_traces() -> None:
     """load_neuron_preset retains stored traces so neuron types can be compared."""
     sim_st = _make_state()
-    sim_st.stored_traces = [_make_sweep()]
+    sim_st._stored_traces = [_make_sweep()]
     ns = _make_neuron_state()
     with patch.object(
         NeuronState,
@@ -575,7 +575,7 @@ async def test_load_neuron_preset_preserves_stored_traces() -> None:
         new=_make_get_state_fn({SimulationState: sim_st}),
     ):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
-    assert len(sim_st.stored_traces) == 1
+    assert len(sim_st._stored_traces) == 1
 
 
 async def test_load_neuron_preset_keeps_sweeps_when_stored() -> None:
@@ -585,7 +585,7 @@ async def test_load_neuron_preset_keeps_sweeps_when_stored() -> None:
     simulation should remain visible in the figure alongside the stored trace.
     """
     sim_st = _make_state()
-    sim_st.stored_traces = [_make_sweep()]
+    sim_st._stored_traces = [_make_sweep()]
     sim_st._current_sweeps = [_make_sweep()]
     ns = _make_neuron_state()
     with patch.object(
@@ -604,7 +604,7 @@ async def test_load_neuron_preset_clears_sweeps_without_stored() -> None:
     removed so the figure does not show results from the wrong neuron type.
     """
     sim_st = _make_state()
-    sim_st.stored_traces = []
+    sim_st._stored_traces = []
     sim_st._current_sweeps = [_make_sweep()]
     ns = _make_neuron_state()
     with patch.object(
@@ -622,7 +622,7 @@ def test_store_trace_label_includes_neuron_type() -> None:
     s._label_neuron_type = CORTICAL_PYRAMIDAL
     s._current_sweeps = [_make_sweep()]
     s.store_trace()
-    assert CORTICAL_PYRAMIDAL in s.stored_traces[0].label
+    assert CORTICAL_PYRAMIDAL in s._stored_traces[0].label
 
 
 # ---------------------------------------------------------------------------
@@ -691,9 +691,9 @@ def test_store_trace_appends_to_stored_traces() -> None:
     """store_trace promotes the current sweep to stored_traces."""
     s = _make_state()
     s._current_sweeps = [_make_sweep()]
-    assert len(s.stored_traces) == 0
+    assert len(s._stored_traces) == 0
     s.store_trace()
-    assert len(s.stored_traces) == 1
+    assert len(s._stored_traces) == 1
 
 
 def test_store_trace_sets_stored_label() -> None:
@@ -701,7 +701,7 @@ def test_store_trace_sets_stored_label() -> None:
     s = _make_state()
     s._current_sweeps = [_make_sweep()]
     s.store_trace()
-    assert s.stored_traces[0].label == f"Stored 1 ({s._label_neuron_type})"
+    assert s._stored_traces[0].label == f"Stored 1 ({s._label_neuron_type})"
 
 
 def test_store_trace_twice_increments_label() -> None:
@@ -710,8 +710,8 @@ def test_store_trace_twice_increments_label() -> None:
     s._current_sweeps = [_make_sweep()]
     s.store_trace()
     s.store_trace()
-    assert len(s.stored_traces) == 2
-    assert s.stored_traces[1].label == f"Stored 2 ({s._label_neuron_type})"
+    assert len(s._stored_traces) == 2
+    assert s._stored_traces[1].label == f"Stored 2 ({s._label_neuron_type})"
 
 
 def test_store_trace_does_nothing_when_no_result() -> None:
@@ -719,16 +719,16 @@ def test_store_trace_does_nothing_when_no_result() -> None:
     s = _make_state()
     assert len(s._current_sweeps) == 0
     s.store_trace()
-    assert len(s.stored_traces) == 0
+    assert len(s._stored_traces) == 0
 
 
 def test_clear_stored_traces_empties_list() -> None:
     """clear_stored_traces removes all entries from stored_traces."""
     s = _make_state()
-    s.stored_traces = [_make_sweep(), _make_sweep()]
-    assert len(s.stored_traces) == 2
+    s._stored_traces = [_make_sweep(), _make_sweep()]
+    assert len(s._stored_traces) == 2
     s.clear_stored_traces()
-    assert len(s.stored_traces) == 0
+    assert len(s._stored_traces) == 0
 
 
 def test_has_stored_traces_false_when_empty() -> None:
@@ -743,6 +743,39 @@ def test_has_stored_traces_true_after_store() -> None:
     s._current_sweeps = [_make_sweep()]
     s.store_trace()
     assert s.has_stored_traces is True
+
+
+def test_stored_trace_chips_follow_store_and_clear() -> None:
+    """Each stored trace has a chip with its label and color; clearing empties them."""
+    s = _make_state()
+    s._current_sweeps = [_make_sweep()]
+    assert s.stored_trace_chips == []
+    s.store_trace()
+    s.store_trace()
+    assert [(c.label, c.color) for c in s.stored_trace_chips] == [
+        (t.label, t.color) for t in s._stored_traces
+    ]
+    assert len({c.color for c in s.stored_trace_chips}) == 2
+    s.clear_stored_traces()
+    assert s.stored_trace_chips == []
+
+
+def test_stored_trace_keeps_only_the_plotted_traces() -> None:
+    """A stored trace keeps time, response and stimulus, and drops the rest."""
+    s = _make_state()
+    current = _make_sweep()
+    s._current_sweeps = [current]
+    s.store_trace()
+    stored = s._stored_traces[0]
+    np.testing.assert_array_equal(stored.time, current.time)
+    np.testing.assert_array_equal(stored.voltage, current.voltage)
+    np.testing.assert_array_equal(stored.total_current, current.total_current)
+    np.testing.assert_array_equal(stored.stimulus, current.stimulus)
+    assert stored.clamp_mode == current.clamp_mode
+    assert stored.dvdt.size == 0
+    assert stored.channel_currents == {}
+    assert stored.channel_gating == {}
+    assert current.channel_currents, "the current sweep keeps its channels"
 
 
 async def test_set_clamp_mode_to_current_resets_protocol_type() -> None:
@@ -1888,7 +1921,7 @@ async def test_load_neuron_preset_clears_analysis_when_no_stored_traces() -> Non
     ns = _make_neuron_state()
     sim_st = _make_state()
     an_st = _make_analysis_state()
-    sim_st.stored_traces = []
+    sim_st._stored_traces = []
     _prime_analysis(an_st)
     with patch.object(
         NeuronState,
@@ -1908,7 +1941,7 @@ async def test_load_neuron_preset_preserves_analysis_with_stored_traces() -> Non
     ns = _make_neuron_state()
     sim_st = _make_state()
     an_st = _make_analysis_state()
-    sim_st.stored_traces = [_make_sweep()]
+    sim_st._stored_traces = [_make_sweep()]
     _prime_analysis(an_st)
     with patch.object(
         NeuronState,
@@ -1927,7 +1960,7 @@ def test_clear_stored_traces_preserves_analysis_results() -> None:
     stored reference traces, so removing stored traces must not clear analysis.
     """
     s = _make_state()
-    s.stored_traces = [_make_sweep()]
+    s._stored_traces = [_make_sweep()]
     an_st = _make_analysis_state()
     _prime_analysis(an_st)
     s.clear_stored_traces()

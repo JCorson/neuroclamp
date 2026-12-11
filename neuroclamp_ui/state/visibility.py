@@ -52,7 +52,7 @@ def _make_visibility_setter_async(field_name: str):
             clamp_mode=sim_st._figure_clamp_mode,
             additional_current_field_map=CURRENT_FIELD_MAP,
             additional_gating_field_map=GATING_FIELD_MAP,
-            stored_traces=sim_st.stored_traces,
+            stored_traces=sim_st._stored_traces,
         )
         indices = trace_map.get(field_name, [])
         if indices:

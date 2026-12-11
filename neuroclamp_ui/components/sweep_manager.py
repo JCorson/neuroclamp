@@ -266,7 +266,8 @@ def _chip(sweep, color_scheme: str | None = None) -> rx.Component:
     """Render a color-coded badge for a sweep or stored trace.
 
     Args:
-        sweep: A ``Sweep`` instance.
+        sweep: Anything with ``label`` and ``color``, such as a
+            ``StoredTraceChip``.
         color_scheme: Optional Radix color scheme (e.g. ``"orange"`` for stored
             traces).
 
@@ -290,7 +291,14 @@ def _chip(sweep, color_scheme: str | None = None) -> rx.Component:
 
 
 def _stored_chip(sweep) -> rx.Component:
-    """Render a badge for a stored trace (for use with rx.foreach)."""
+    """Render a badge for a stored trace (for use with rx.foreach).
+
+    Args:
+        sweep: The stored trace's ``StoredTraceChip``.
+
+    Returns:
+        The stored trace's badge.
+    """
     return _chip(sweep)
 
 
@@ -348,7 +356,7 @@ def sweep_manager() -> rx.Component:
             _export_button(),
             rx.separator(orientation="vertical"),
             rx.text("Stored:", size="2", weight="bold"),
-            rx.foreach(SimulationState.stored_traces, _stored_chip),
+            rx.foreach(SimulationState.stored_trace_chips, _stored_chip),
             rx.tooltip(
                 rx.button(
                     "Store",

@@ -61,7 +61,7 @@ from neuroclamp_ui.state.log import LogState
 from neuroclamp_ui.state.neuron import NeuronState
 from neuroclamp_ui.state.protocol import ProtocolState
 from neuroclamp_ui.state.visibility import VisibilityState
-from neuroclamp_ui.sweep import Sweep
+from neuroclamp_ui.sweep import StoredTraceChip, Sweep
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +182,10 @@ class SimulationState(rx.State):
     _export_metadata: list[tuple[str, str]] = []
     _export_neuron_name: str = ""  # Neuron preset that produced the sweeps
     _export_protocol_name: str = ""  # Protocol preset (or type) that ran
-    stored_traces: list[Sweep] = []  # Oscilloscope-style stored reference traces
+    # Oscilloscope-style stored reference traces.  Backend-only: the figure
+    # side-channel carries their plotted traces, and the browser otherwise
+    # needs only each one's label and color (``stored_trace_chips``).
+    _stored_traces: list[Sweep] = []
     # Short token identifying the latest figure in the side-channel store.
     # Pushed to the client so JS can fetch /api/figure/{sim_token}.
     sim_token: str = ""
@@ -235,7 +238,14 @@ class SimulationState(rx.State):
     @rx.var
     def has_stored_traces(self) -> bool:
         """Whether any oscilloscope-stored reference traces exist."""
-        return len(self.stored_traces) > 0
+        return len(self._stored_traces) > 0
+
+    @rx.var
+    def stored_trace_chips(self) -> list[StoredTraceChip]:
+        """The label and color of each stored trace, for the stored-trace chips."""
+        return [
+            StoredTraceChip(label=s.label, color=s.color) for s in self._stored_traces
+        ]
 
     @rx.var
     def is_multi_sweep(self) -> bool:
@@ -260,7 +270,7 @@ class SimulationState(rx.State):
         self._export_metadata = []
         self._export_neuron_name = ""
         self._export_protocol_name = ""
-        self.stored_traces = []
+        self._stored_traces = []
         self.sim_token = ""
         self._cont_has_state = False
         self.selected_sweep = -1
@@ -399,7 +409,7 @@ class SimulationState(rx.State):
             clamp_mode=self._figure_clamp_mode,
             additional_current_field_map=CURRENT_FIELD_MAP,
             additional_gating_field_map=GATING_FIELD_MAP,
-            stored_traces=self.stored_traces,
+            stored_traces=self._stored_traces,
         )
         hidden: list[int] = []
         for field_name, indices in trace_map.items():
@@ -455,7 +465,7 @@ class SimulationState(rx.State):
             clamp_mode=self._figure_clamp_mode,
             additional_current_field_map=CURRENT_FIELD_MAP,
             additional_gating_field_map=GATING_FIELD_MAP,
-            stored_traces=self.stored_traces,
+            stored_traces=self._stored_traces,
         )
         hidden: list[int] = []
         for field_name, indices in trace_map.items():
@@ -509,7 +519,7 @@ class SimulationState(rx.State):
             A self-contained JS string suitable for ``rx.call_script``.
         """
         indices, show = response_legend_state(
-            self._current_sweeps, len(self.stored_traces)
+            self._current_sweeps, len(self._stored_traces)
         )
         post_parts: list[str] = []
         if indices:
@@ -537,12 +547,14 @@ class SimulationState(rx.State):
         """
         if not self.has_result:
             return
-        idx = len(self.stored_traces)
+        idx = len(self._stored_traces)
         color = constants.STORED_TRACE_COLORS[idx % len(constants.STORED_TRACE_COLORS)]
         label = f"Stored {idx + 1} ({self._label_neuron_type})"
-        self.stored_traces.append(
-            self._current_sweeps[0].model_copy(update={"color": color, "label": label})
-        )
+        # Assign a new list so the computed vars that read it see the change.
+        self._stored_traces = [
+            *self._stored_traces,
+            self._current_sweeps[0].as_reference(label, color),
+        ]
 
     def store_trace(self):
         """Snapshot the current sweep into the oscilloscope stored traces.
@@ -554,14 +566,14 @@ class SimulationState(rx.State):
             A ``rx.call_script`` event that adds the trace in the browser, or
             ``None`` when there is no result to store.
         """
-        n_before = len(self.stored_traces)
+        n_before = len(self._stored_traces)
         self._do_store_trace()
-        if len(self.stored_traces) == n_before:
+        if len(self._stored_traces) == n_before:
             return None
         token = uuid.uuid4().hex
         traces.put_traces(
             token,
-            build_stored_traces(self.stored_traces[n_before:], start=n_before),
+            build_stored_traces(self._stored_traces[n_before:], start=n_before),
         )
         return rx.call_script(self._stored_traces_js(token))
 
@@ -570,7 +582,7 @@ class SimulationState(rx.State):
 
         Core logic extracted so tests can call it synchronously.
         """
-        self.stored_traces = []
+        self._stored_traces = []
 
     def clear_stored_traces(self):
         """Remove all oscilloscope stored traces.
@@ -582,7 +594,7 @@ class SimulationState(rx.State):
             A ``rx.call_script`` event that removes the traces in the browser,
             or ``None`` when no figure shows stored traces.
         """
-        had_stored = bool(self.stored_traces)
+        had_stored = bool(self._stored_traces)
         self._do_clear_stored_traces()
         if not self._current_sweeps or not had_stored:
             return None
@@ -756,7 +768,7 @@ class SimulationState(rx.State):
                     export_params = _protocol_export_params(proto_st)
                     prior_V = self._cont_V
                     prior_ca_i = self._cont_ca_i
-                    stored_traces_snap = list(self.stored_traces)
+                    stored_traces_snap = list(self._stored_traces)
                     show_hover_snap = self.show_hover
                     # Validate that the stored gating state is compatible with the
                     # current neuron before choosing the from-state path.  A neuron
@@ -944,7 +956,7 @@ class SimulationState(rx.State):
                 self.is_running = False
                 return
             # Snapshot scalar protocol params so the executor call is thread-safe.
-            stored_traces_snap = list(self.stored_traces)
+            stored_traces_snap = list(self._stored_traces)
             show_hover_snap = self.show_hover
             neuron_preset = neuron_st.active_neuron_type
             protocol_preset = proto_st.active_protocol_preset
