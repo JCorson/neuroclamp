@@ -262,11 +262,11 @@ def _trace_visibility_popover() -> rx.Component:
     )
 
 
-def _chip(sweep, color_scheme: str | None = None) -> rx.Component:
+def _chip(chip, color_scheme: str | None = None) -> rx.Component:
     """Render a color-coded badge for a sweep or stored trace.
 
     Args:
-        sweep: Anything with ``label`` and ``color``, such as a
+        chip: Anything with ``label`` and ``color``, such as a
             ``StoredTraceChip``.
         color_scheme: Optional Radix color scheme (e.g. ``"orange"`` for stored
             traces).
@@ -280,26 +280,26 @@ def _chip(sweep, color_scheme: str | None = None) -> rx.Component:
             width="10px",
             height="10px",
             border_radius="50%",
-            background_color=sweep.color,
+            background_color=chip.color,
             display="inline-block",
             margin_right="4px",
         ),
-        sweep.label,
+        chip.label,
         variant="outline",
         **extra,
     )
 
 
-def _stored_chip(sweep) -> rx.Component:
+def _stored_chip(chip) -> rx.Component:
     """Render a badge for a stored trace (for use with rx.foreach).
 
     Args:
-        sweep: The stored trace's ``StoredTraceChip``.
+        chip: The stored trace's ``StoredTraceChip``.
 
     Returns:
         The stored trace's badge.
     """
-    return _chip(sweep)
+    return _chip(chip)
 
 
 def _export_button() -> rx.Component:
