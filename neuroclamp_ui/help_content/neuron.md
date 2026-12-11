@@ -38,6 +38,14 @@ cancel, set by the reversal potentials and the conductances. To move it, change
 the ion concentrations or the leak conductances, as you would in an
 experiment.
 
+Each current-clamp run starts at the cell's resting potential, computed from
+its current settings, so a run with no stimulus is flat from the first sample.
+Cells that fire spontaneously (Purkinje, SNc dopaminergic, subthalamic and
+thalamic reticular neurons) have no stable resting potential, so they start
+from their preset voltage instead. In continuous mode, this starting point is
+used for the first run and after you load a different neuron; later runs carry
+on from where the previous one ended.
+
 ## Ion Concentrations (mM)
 
 Expand **Ion Concentrations** to set the intra- and extracellular concentrations

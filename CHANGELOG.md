@@ -54,6 +54,14 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- Current-clamp runs in the app start at the cell's resting potential,
+  computed from its ion concentrations and conductances, so a run with no
+  stimulus is flat from the first sample, also after you change a
+  concentration or a conductance. Spontaneously firing cells (Purkinje, SNc
+  dopaminergic, subthalamic, thalamic reticular) have no stable resting
+  potential and start from their preset voltage as before. In continuous
+  mode, this applies to the first run and to restarts after loading a
+  different neuron.
 - The trace plot appears sooner after a run, because the data sent to the
   browser is about a quarter of the size: for example 15 MB instead of 59 MB
   for CA1 Steady-State Inactivation. Plotted values keep about seven

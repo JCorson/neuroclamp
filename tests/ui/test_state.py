@@ -23,7 +23,7 @@ os.environ.setdefault("PYTEST_CURRENT_TEST", "test_state.py::setup")
 
 pytest.importorskip("reflex")
 
-from neuroclamp import NEURON_PRESETS  # noqa: E402
+from neuroclamp import NEURON_PRESETS, find_coupled_equilibrium  # noqa: E402
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CA1_PYRAMIDAL,
@@ -2704,3 +2704,16 @@ def test_effective_leak_reversal_without_leak_is_preset_start_voltage() -> None:
     ns.nal_g_max = 0.0
     ns.kl_g_max = 0.0
     assert ns.E_L == pytest.approx(NEURON_PRESETS[THALAMIC_RELAY]().v_rest)
+
+
+def test_build_neuron_starts_at_the_rest_set_by_the_sliders() -> None:
+    """The built neuron starts at the zero-current potential of the sliders.
+
+    Raising K_out depolarizes rest; the run's starting voltage follows it.
+    """
+    ns = _make_neuron_state()
+    ns.K_out = 10.0
+    neuron = ns._build_neuron()
+    v_eq, _ = find_coupled_equilibrium(neuron)
+    assert neuron.v_rest == pytest.approx(v_eq, abs=1e-6)
+    assert neuron.v_rest > -63.0  # depolarized from the preset's −65 mV

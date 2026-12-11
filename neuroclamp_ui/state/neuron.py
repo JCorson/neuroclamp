@@ -12,6 +12,7 @@ import neuroclamp.channels
 from neuroclamp.presets import NEURON_PRESETS
 from neuroclamp_ui import presets
 from neuroclamp_ui.channels import CHANNELS
+from neuroclamp_ui.resting_state import start_at_rest
 from neuroclamp_ui.state._common import _set_float
 
 _NEURON_FLOAT_FIELDS: list[str] = list(presets.NEURON_CONFIG_SCALAR_FIELDS)
@@ -386,9 +387,13 @@ class NeuronState(rx.State):
         individual conductances; channel composition and kinetics remain
         preset-baked.
 
+        The starting voltage (and starting Ca²⁺) is the neuron's stable
+        resting state, from :func:`neuroclamp_ui.resting_state.start_at_rest`,
+        or the preset's ``v_rest`` for a cell with no stable rest.
+
         Returns:
             A :class:`neuroclamp.Neuron` whose scalar fields and per-channel
-            ``g_max`` reflect the current sliders.
+            ``g_max`` reflect the current sliders, set to start at rest.
         """
         factory = NEURON_PRESETS.get(self.active_neuron_type)
         baseline = factory() if factory is not None else neuroclamp.Neuron()
@@ -401,10 +406,12 @@ class NeuronState(rx.State):
             else ch
             for ch in baseline.channels
         )
-        return dataclasses.replace(
-            baseline,
-            channels=rebuilt_channels,
-            **scalar_overrides,
+        return start_at_rest(
+            dataclasses.replace(
+                baseline,
+                channels=rebuilt_channels,
+                **scalar_overrides,
+            )
         )
 
 
