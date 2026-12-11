@@ -10,9 +10,11 @@ from __future__ import annotations
 import warnings
 from typing import TYPE_CHECKING
 
+import numpy as np
 from scipy.optimize import brentq
 
 from .channels import _CA_NERNST_FLOOR
+from .clamp_simulations import _hh_derivatives, _initialize_gating_variables
 
 if TYPE_CHECKING:
     from .neuron import Neuron
@@ -213,3 +215,71 @@ def find_coupled_equilibrium(
         stacklevel=2,
     )
     return V_ss, ca_i
+
+
+def is_stable_equilibrium(neuron: "Neuron", v: float, ca_i: float) -> bool:
+    """Return whether an equilibrium of the current-clamp system is stable.
+
+    Linearizes the full current-clamp ODE (membrane voltage, every gating
+    variable and, with Ca²⁺ dynamics, intracellular Ca²⁺) with no injected
+    current around the point where every gate sits at its steady state for
+    *v* and *ca_i*, and reports whether every eigenvalue of the Jacobian has
+    a negative real part.  A stable equilibrium is a true resting potential:
+    a cell started there stays there.  An unstable one is the zero-current
+    point of a spontaneously active cell (a pacemaker), which fires away
+    from it.
+
+    The Jacobian is built by central differences, with a step of ``1e-6``
+    times the size of each state variable (at least ``1e-6`` for voltage and
+    gates).  The point is assumed to be an equilibrium, such as the pair
+    returned by :func:`find_coupled_equilibrium`; at any other point the
+    answer describes the local linearization only.
+
+    Args:
+        neuron: The conductance-based neuron model.
+        v: Equilibrium membrane voltage in mV.
+        ca_i: Equilibrium intracellular Ca²⁺ concentration in mM.  Without
+            Ca²⁺ dynamics it is held fixed and is not a state variable.
+
+    Returns:
+        ``True`` if every eigenvalue of the Jacobian has a negative real part.
+
+    Example:
+        ```python
+        v_ss, ca_ss = find_coupled_equilibrium(neuron)
+        if is_stable_equilibrium(neuron, v_ss, ca_ss):
+            ...  # the cell rests at v_ss
+        ```
+    """
+    gates_ss = _initialize_gating_variables(neuron, v, ca_i)
+    gate_names = list(gates_ss)
+    has_ca = neuron.calcium_dynamics is not None
+    x0 = np.array(
+        [v] + [gates_ss[name] for name in gate_names] + ([ca_i] if has_ca else [])
+    )
+
+    def rhs(x: np.ndarray) -> np.ndarray:
+        """Return the time derivative of the packed state vector.
+
+        Args:
+            x: State vector: voltage, then each gate, then Ca²⁺ if dynamic.
+
+        Returns:
+            The derivative of each component, in the same order.
+        """
+        gates = {name: float(x[1 + i]) for i, name in enumerate(gate_names)}
+        ca = float(x[-1]) if has_ca else ca_i
+        dV, dgates, dca = _hh_derivatives(neuron, float(x[0]), gates, 0.0, ca)
+        return np.array(
+            [dV] + [dgates[name] for name in gate_names] + ([dca] if has_ca else [])
+        )
+
+    n = x0.size
+    jac = np.empty((n, n))
+    for j in range(n):
+        floor = abs(ca_i) if has_ca and j == n - 1 else 1.0
+        h = 1e-6 * max(abs(x0[j]), floor)
+        step = np.zeros(n)
+        step[j] = h
+        jac[:, j] = (rhs(x0 + step) - rhs(x0 - step)) / (2.0 * h)
+    return bool(np.max(np.linalg.eigvals(jac).real) < 0.0)

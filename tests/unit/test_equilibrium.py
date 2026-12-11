@@ -4,12 +4,19 @@ import warnings
 
 import pytest
 
-from neuroclamp import find_coupled_equilibrium, find_zero_current_voltage
+from neuroclamp import (
+    find_coupled_equilibrium,
+    find_zero_current_voltage,
+    is_stable_equilibrium,
+)
 from neuroclamp.channels import GatingVariable, IonChannel, IonSpecies, NernstSpec
 from neuroclamp.constants import (
+    CA1_PYRAMIDAL,
     CORTICAL_PYRAMIDAL,
     DOPAMINERGIC,
+    FAST_SPIKING_INTERNEURON,
     PURKINJE,
+    SQUID_GIANT_AXON,
     STN,
     THALAMIC_RELAY,
     TRN,
@@ -197,3 +204,56 @@ def test_find_coupled_equilibrium_holds_ca_in_without_dynamics() -> None:
     assert v_eq == pytest.approx(
         find_zero_current_voltage(neuron, ca_i=neuron.Ca_in), abs=1e-9
     )
+
+
+_RESTING_PRESET_NAMES = [
+    SQUID_GIANT_AXON,
+    FAST_SPIKING_INTERNEURON,
+    CA1_PYRAMIDAL,
+    CORTICAL_PYRAMIDAL,
+    THALAMIC_RELAY,
+    CA1_PYRAMIDAL,
+]
+_PACEMAKER_PRESET_NAMES = [PURKINJE, STN, TRN]
+
+
+@pytest.mark.parametrize("preset_name", _RESTING_PRESET_NAMES)
+def test_is_stable_equilibrium_true_for_quiescent_presets(preset_name: str) -> None:
+    """A preset that rests quietly has a stable coupled equilibrium.
+
+    Args:
+        preset_name: Name of a quiescent neuron preset.
+    """
+    neuron = NEURON_PRESETS[preset_name]()
+    v_eq, ca_eq = find_coupled_equilibrium(neuron)
+    assert is_stable_equilibrium(neuron, v_eq, ca_eq)
+
+
+@pytest.mark.parametrize("preset_name", _PACEMAKER_PRESET_NAMES)
+def test_is_stable_equilibrium_false_for_pacemakers(preset_name: str) -> None:
+    """A spontaneously firing preset's zero-current point is unstable.
+
+    Args:
+        preset_name: Name of a pacemaking neuron preset.
+    """
+    neuron = NEURON_PRESETS[preset_name]()
+    v_eq, ca_eq = find_coupled_equilibrium(neuron)
+    assert not is_stable_equilibrium(neuron, v_eq, ca_eq)
+
+
+def test_is_stable_equilibrium_follows_leak_conductance() -> None:
+    """Enough K⁺ leak turns a pacemaker's zero-current point into a stable rest.
+
+    The extra outward leak pulls the zero-current point down to where the
+    Na⁺ and pacemaker currents can no longer drive the cell away from it.
+    """
+    from dataclasses import replace
+
+    base = NEURON_PRESETS[STN]()
+    channels = tuple(
+        replace(ch, g_max=ch.g_max * 10.0) if ch.name == "KL" else ch
+        for ch in base.channels
+    )
+    neuron = replace(base, channels=channels)
+    v_eq, ca_eq = find_coupled_equilibrium(neuron)
+    assert is_stable_equilibrium(neuron, v_eq, ca_eq)

@@ -34,3 +34,5 @@ plus the electrochemistry and equilibrium helpers.
 ::: neuroclamp.find_zero_current_voltage
 
 ::: neuroclamp.find_coupled_equilibrium
+
+::: neuroclamp.is_stable_equilibrium

@@ -47,6 +47,10 @@ listed under **Changed** or **Removed**.
 - `Rate.uses_calcium` reports whether a rate depends on intracellular Ca²⁺.
   Expressions derive it automatically; a custom `Rate` subclass that does not
   declare it is treated as Ca²⁺-dependent.
+- `is_stable_equilibrium(neuron, v, ca_i)` reports whether an equilibrium,
+  such as the one `find_coupled_equilibrium()` returns, is stable: a true
+  resting potential that the cell stays at, rather than the zero-current
+  point of a spontaneously firing cell.
 
 ### Changed
 
