@@ -341,7 +341,7 @@ def _sweep(
     )
 
 
-def _parity_cases() -> dict[str, tuple[list[Sweep], dict]]:
+def _figure_cases() -> dict[str, tuple[list[Sweep], dict]]:
     """Return build_figure argument sets covering every trace variant.
 
     Returns:
@@ -372,7 +372,7 @@ def _parity_cases() -> dict[str, tuple[list[Sweep], dict]]:
     }
 
 
-@pytest.mark.parametrize("case", list(_parity_cases()))
+@pytest.mark.parametrize("case", list(_figure_cases()))
 def test_figure_dict_payload_matches_plotly_serialization(case: str) -> None:
     """build_figure's dict encodes to the payload of the same figure in Plotly.
 
@@ -382,7 +382,7 @@ def test_figure_dict_payload_matches_plotly_serialization(case: str) -> None:
     Args:
         case: Id of the build_figure argument set.
     """
-    sweeps, kwargs = _parity_cases()[case]
+    sweeps, kwargs = _figure_cases()[case]
     kwargs = {"visibility": TraceVisibility(), "clamp_mode": CURRENT_CLAMP, **kwargs}
     payload = traces._encode_dict(build_figure(sweeps, **kwargs))
     reference = traces._encode_dict(go.Figure(build_figure(sweeps, **kwargs)).to_dict())

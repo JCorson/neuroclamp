@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 import plotly.graph_objects as go
 import pytest
+from plotly.subplots import make_subplots
 
 from neuroclamp_ui.constants import (
     CC_VOLTAGE_COLOR,
@@ -25,7 +26,7 @@ from neuroclamp_ui.plotting import (
     compute_trace_visibility_map,
     response_legend_state,
 )
-from neuroclamp_ui.plotting.traces import _time_axis
+from neuroclamp_ui.plotting.traces import _ROW_AXES, _time_axis
 from neuroclamp_ui.sweep import Sweep
 
 # ---------------------------------------------------------------------------
@@ -289,6 +290,15 @@ def test_build_figure_returns_plain_figure_dict() -> None:
         assert trace["y"].dtype == np.float32
 
 
+def test_row_axes_match_make_subplots() -> None:
+    """Each row's axis pair is the one make_subplots assigns to that row."""
+    fig = make_subplots(rows=3, cols=1, shared_xaxes=True)
+    for row in (1, 2, 3):
+        fig.add_trace(go.Scattergl(y=[0.0]), row=row, col=1)
+    for row, trace in zip((1, 2, 3), fig.data, strict=True):
+        assert (trace.xaxis, trace.yaxis) == _ROW_AXES[row]
+
+
 def test_build_figure_layout_is_not_shared_between_calls() -> None:
     """Changing one figure's layout leaves the next figure's layout unchanged."""
     first = build_figure([_make_sweep()], _all_flags_true(), "Current Clamp")
@@ -316,10 +326,11 @@ def test_build_figure_vc_has_three_subplots() -> None:
     assert len(yaxes) == 3
 
 
-def test_build_figure_empty_sweeps_no_error() -> None:
-    """build_figure with no sweeps returns a valid empty figure."""
+def test_build_figure_empty_sweeps_has_no_traces() -> None:
+    """build_figure with no sweeps gives a figure with no traces that Plotly accepts."""
     fig = _figure([], visibility=_all_flags_true(), clamp_mode="Current Clamp")
-    assert isinstance(fig, go.Figure)
+    assert len(fig.data) == 0
+    assert fig.layout.yaxis3.title.text == "Current (µA/cm²)"
 
 
 def test_build_figure_vc_skips_classic_columns_absent_from_simulation() -> None:
@@ -365,7 +376,10 @@ def test_build_figure_vc_skips_classic_columns_absent_from_simulation() -> None:
     fig = _figure(
         [sweep1, sweep2], visibility=_all_flags_true(), clamp_mode="Voltage Clamp"
     )
-    assert isinstance(fig, go.Figure)
+    # Per sweep: total current, I_Na, m, h and the command.
+    names = [trace.name for trace in fig.data]
+    assert names[:5] == ["I_total", "I_Na", "m", "h", "Command (mV)"]
+    assert len(names) == 10
 
 
 # ---------------------------------------------------------------------------
@@ -739,13 +753,16 @@ def test_compute_trace_visibility_map_unknown_additional_key_advances_counter() 
 # ---------------------------------------------------------------------------
 
 
-def test_build_figure_with_stored_traces_does_not_raise() -> None:
-    """build_figure with non-empty stored_traces returns a Figure without error."""
+def test_build_figure_stored_traces_come_last_and_dashed() -> None:
+    """A figure with stored traces ends with their dashed response and stimulus."""
     sweep = _make_sweep(mode="Current Clamp")
     stored = _make_sweep(mode="Current Clamp")
     stored = stored.model_copy(update={"label": "Stored 1"})
     fig = _figure([sweep], TraceVisibility(), "Current Clamp", stored_traces=[stored])
-    assert isinstance(fig, go.Figure)
+    response, stimulus = fig.data[-2:]
+    assert (response.name, stimulus.name) == ("Stored 1", "Stored 1")
+    assert (response.line.dash, stimulus.line.dash) == ("dash", "dash")
+    assert (response.yaxis, stimulus.yaxis) == ("y", "y3")
 
 
 def test_build_figure_stored_traces_adds_extra_traces() -> None:
