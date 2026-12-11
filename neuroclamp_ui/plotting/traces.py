@@ -204,6 +204,121 @@ def compute_trace_visibility_map(
     return result
 
 
+def _stored_sweep_traces(sweep: Sweep, index: int) -> list[tuple[int, go.Scattergl]]:
+    """Return the dashed reference traces for one stored sweep.
+
+    A stored sweep plots its voltage (Current Clamp) or total current
+    (Voltage Clamp) in the response row and its stimulus in the stimulus row,
+    both dashed in the stored color and excluded from hover.  ``meta.sweep``
+    is ``-1``, which marks the traces as stored references rather than part
+    of a current sweep.
+
+    Args:
+        sweep: The stored sweep.
+        index: Position of the sweep among the stored traces; picks the
+            fallback color and label when the sweep has none.
+
+    Returns:
+        ``(row, trace)`` pairs, response row first, where ``row`` is the
+        1-based subplot row the trace belongs to.
+    """
+    color = sweep.color or STORED_TRACE_COLORS[index % len(STORED_TRACE_COLORS)]
+    label = sweep.label or f"Stored {index + 1}"
+    time_axis = _time_axis(sweep.time)
+    response = (
+        sweep.voltage if sweep.clamp_mode == CURRENT_CLAMP else sweep.total_current
+    )
+
+    def _trace(y: np.ndarray | list[float], showlegend: bool) -> go.Scattergl:
+        """Build one dashed reference trace of the stored sweep.
+
+        Args:
+            y: The trace's values; plotted as ``_DISPLAY_DTYPE``.
+            showlegend: Whether the trace appears in the legend.
+
+        Returns:
+            The trace, not yet assigned to a subplot.
+        """
+        return go.Scattergl(
+            **time_axis,
+            y=np.asarray(y, dtype=_DISPLAY_DTYPE),
+            name=label,
+            mode="lines",
+            line={"color": color, "dash": "dash"},
+            visible=True,
+            showlegend=showlegend,
+            legend="legend",
+            meta={"sweep": -1},
+            hoverinfo="skip",
+        )
+
+    return [(1, _trace(response, True)), (3, _trace(sweep.stimulus, False))]
+
+
+# Axis pair of each subplot row that stored traces occupy, as ``make_subplots``
+# names them for the fixed 3-row layout.
+_ROW_AXES: dict[int, tuple[str, str]] = {1: ("x", "y"), 3: ("x3", "y3")}
+
+
+def build_stored_traces(
+    stored_traces: list[Sweep], start: int = 0
+) -> list[go.Scattergl]:
+    """Build stored reference traces to add to a figure already in the browser.
+
+    The traces are the ones :func:`build_figure` appends for the same stored
+    sweeps, with their subplot axes set explicitly, so ``Plotly.addTraces``
+    places them in the right rows.  Adding them after a figure's last trace,
+    together with the legend change from :func:`response_legend_state`, gives
+    the figure :func:`build_figure` would build with them included.
+
+    Args:
+        stored_traces: The stored sweeps to plot.
+        start: Position of the first of them among all stored traces; picks
+            the fallback color and label of a sweep that has none.
+
+    Returns:
+        Two traces per stored sweep: its response, then its stimulus.
+    """
+    result: list[go.Scattergl] = []
+    for i, sweep in enumerate(stored_traces, start=start):
+        for row, trace in _stored_sweep_traces(sweep, i):
+            xaxis, yaxis = _ROW_AXES[row]
+            trace.update(xaxis=xaxis, yaxis=yaxis)
+            result.append(trace)
+    return result
+
+
+def response_legend_state(
+    current_sweeps: list[Sweep], n_stored: int
+) -> tuple[list[int], bool]:
+    """Return the response-row legend entries of the current sweeps and their state.
+
+    :func:`build_figure` hides the response-row legend when the row has a
+    single entry, since the y-axis label names it.  Stored traces add entries
+    to that row, so storing the first one shows the legend for a lone Voltage
+    trace, and clearing them hides it again.  The entries belong to the first
+    sweep, which comes first in the figure: its voltage (Current Clamp), or
+    its total current followed by each channel current (Voltage Clamp).
+
+    Args:
+        current_sweeps: The sweeps plotted in the figure.
+        n_stored: Number of stored traces the figure holds.
+
+    Returns:
+        The trace indices of the current sweeps' response-row legend
+        entries, and whether they show in the legend.  The list is empty
+        when there are no current sweeps.
+    """
+    if not current_sweeps:
+        return [], False
+    first = current_sweeps[0]
+    if first.clamp_mode == CURRENT_CLAMP:
+        indices = [0]
+    else:
+        indices = list(range(1 + len(first.channel_currents)))
+    return indices, len(indices) + n_stored > 1
+
+
 def build_figure(
     current_sweeps: list[Sweep],
     visibility: TraceVisibility,
@@ -504,39 +619,10 @@ def build_figure(
         )
 
     for i, sweep in enumerate(stored_traces or []):
-        c = sweep.color or STORED_TRACE_COLORS[i % len(STORED_TRACE_COLORS)]
-        label = sweep.label or f"Stored {i + 1}"
-        stored_t = _time_axis(sweep.time)
-        if sweep.clamp_mode == CURRENT_CLAMP:
-            _scatter(
-                stored_t,
-                sweep.voltage,
-                label,
-                1,
-                c,
-                dash="dash",
-                hoverinfo="skip",
-            )
-        else:
-            _scatter(
-                stored_t,
-                sweep.total_current,
-                label,
-                1,
-                c,
-                dash="dash",
-                hoverinfo="skip",
-            )
-        _scatter(
-            stored_t,
-            sweep.stimulus,
-            label,
-            stimulus_row,
-            c,
-            dash="dash",
-            hoverinfo="skip",
-            showlegend=False,
-        )
+        for row, trace in _stored_sweep_traces(sweep, i):
+            if trace.showlegend and row in legend_entries:
+                legend_entries[row].append(len(fig.data))
+            fig.add_trace(trace, row=row, col=1)
 
     # Suppress legend for any subplot row that has only one entry — the
     # y-axis label is sufficient in that case.

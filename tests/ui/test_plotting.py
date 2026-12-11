@@ -10,13 +10,19 @@ import numpy as np
 import plotly.graph_objects as go
 import pytest
 
-from neuroclamp_ui.constants import CC_VOLTAGE_COLOR, STIMULUS_COLOR
+from neuroclamp_ui.constants import (
+    CC_VOLTAGE_COLOR,
+    STIMULUS_COLOR,
+    STORED_TRACE_COLORS,
+)
 from neuroclamp_ui.plotting import (
     TraceVisibility,
     build_figure,
     build_inactivation_figure,
+    build_stored_traces,
     build_tau_v_figure,
     compute_trace_visibility_map,
+    response_legend_state,
 )
 from neuroclamp_ui.plotting.traces import _time_axis
 from neuroclamp_ui.sweep import Sweep
@@ -1218,3 +1224,123 @@ def test_build_figure_values_are_float32_close_to_sweep_data() -> None:
     plotted = np.asarray(fig.data[0].y)
     np.testing.assert_allclose(plotted, voltage, rtol=1e-6, equal_nan=True)
     assert np.isnan(plotted[3])
+
+
+# ---------------------------------------------------------------------------
+# build_stored_traces / response_legend_state — in-browser stored-trace updates
+# ---------------------------------------------------------------------------
+
+
+def _figure_data(fig: go.Figure) -> list[dict]:
+    """Return a figure's traces as plain dicts, without uids.
+
+    Args:
+        fig: The figure.
+
+    Returns:
+        One dict per trace, as ``fig.to_dict()`` gives them.
+    """
+    data = fig.to_dict()["data"]
+    for trace in data:
+        trace.pop("uid", None)
+    return data
+
+
+def _apply_legend_state(
+    data: list[dict], current: list[Sweep], n_stored: int
+) -> list[dict]:
+    """Apply response_legend_state to trace dicts, as the browser restyle does.
+
+    Args:
+        data: Trace dicts to update in place.
+        current: The figure's current sweeps.
+        n_stored: Number of stored traces the figure holds.
+
+    Returns:
+        The updated trace dicts.
+    """
+    indices, show = response_legend_state(current, n_stored)
+    for i in indices:
+        data[i]["showlegend"] = show
+    return data
+
+
+@pytest.mark.parametrize("mode", ["Current Clamp", "Voltage Clamp"])
+@pytest.mark.parametrize("n_stored", [1, 2])
+def test_adding_stored_traces_matches_a_rebuilt_figure(
+    mode: str, n_stored: int
+) -> None:
+    """Appending stored traces and applying the legend state matches build_figure.
+
+    Args:
+        mode: Clamp mode of the current sweep and figure.
+        n_stored: Number of stored traces added one at a time.
+    """
+    current = [_make_sweep(label="cur", mode=mode)]
+    stored = [
+        _make_sweep(label=f"Ref {i}", color=STORED_TRACE_COLORS[i], mode=mode)
+        for i in range(n_stored)
+    ]
+    data = _figure_data(build_figure(current, _all_flags_true(), mode))
+    for i, sweep in enumerate(stored):
+        added = build_stored_traces([sweep], start=i)
+        data += _figure_data(go.Figure(data=added))
+        _apply_legend_state(data, current, i + 1)
+
+    expected = build_figure(current, _all_flags_true(), mode, stored_traces=stored)
+    assert data == _figure_data(expected)
+
+
+@pytest.mark.parametrize("mode", ["Current Clamp", "Voltage Clamp"])
+def test_removing_stored_traces_matches_a_rebuilt_figure(mode: str) -> None:
+    """Dropping the meta.sweep < 0 traces and applying the legend state matches.
+
+    Args:
+        mode: Clamp mode of the current sweep and figure.
+    """
+    current = [_make_sweep(label="cur", mode=mode)]
+    stored = [_make_sweep(label="Ref", mode=mode), _make_sweep(label="Ref 2")]
+    data = _figure_data(
+        build_figure(current, _all_flags_true(), mode, stored_traces=stored)
+    )
+    data = [t for t in data if t["meta"]["sweep"] >= 0]
+    _apply_legend_state(data, current, 0)
+
+    assert data == _figure_data(build_figure(current, _all_flags_true(), mode))
+
+
+def test_response_legend_state_shows_lone_voltage_only_with_stored_traces() -> None:
+    """A lone Current Clamp Voltage legend entry shows once a trace is stored."""
+    current = [_make_sweep()]
+    assert response_legend_state(current, 0) == ([0], False)
+    assert response_legend_state(current, 1) == ([0], True)
+
+
+def test_response_legend_state_without_current_sweeps_is_empty() -> None:
+    """No current sweeps means no legend entries to restyle."""
+    assert response_legend_state([], 3) == ([], False)
+
+
+def test_build_stored_traces_current_clamp_on_voltage_clamp_figure() -> None:
+    """A stored Current Clamp sweep plots voltage on row 1 and stimulus on row 3."""
+    sweep = _make_sweep(label="Ref", color="#123456", mode="Current Clamp")
+    response, stimulus = build_stored_traces([sweep])
+    assert (response.xaxis, response.yaxis) == ("x", "y")
+    assert (stimulus.xaxis, stimulus.yaxis) == ("x3", "y3")
+    np.testing.assert_allclose(response.y, sweep.voltage)
+    np.testing.assert_allclose(stimulus.y, sweep.stimulus)
+    for trace in (response, stimulus):
+        assert trace.line.dash == "dash"
+        assert trace.line.color == "#123456"
+        assert trace.name == "Ref"
+        assert trace.hoverinfo == "skip"
+    assert response.showlegend is True
+    assert stimulus.showlegend is False
+
+
+def test_build_stored_traces_falls_back_to_color_at_start_offset() -> None:
+    """A stored sweep without a color takes the palette color at its position."""
+    sweep = _make_sweep(label="", color="")
+    response, _ = build_stored_traces([sweep], start=2)
+    assert response.line.color == STORED_TRACE_COLORS[2]
+    assert response.name == "Stored 3"
