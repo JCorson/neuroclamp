@@ -1154,15 +1154,24 @@ def test_time_axis_uneven_time_falls_back_to_explicit_x() -> None:
     assert axis["x"].dtype == np.float64
 
 
-def test_time_axis_short_or_decreasing_time_falls_back_to_explicit_x() -> None:
-    """Empty, single-sample, constant and decreasing time keep an x array."""
-    for t in (
+@pytest.mark.parametrize(
+    "t",
+    [
         np.array([]),
         np.array([5.0]),
         np.array([1.0, 1.0, 1.0]),
         np.array([3.0, 2.0, 1.0]),
-    ):
-        assert set(_time_axis(t)) == {"x"}
+        np.array([0.0, 10.0, np.nan, 30.0, 40.0]),
+    ],
+    ids=["empty", "single", "constant", "decreasing", "nan-inside"],
+)
+def test_time_axis_irregular_time_falls_back_to_explicit_x(t: np.ndarray) -> None:
+    """Empty, single-sample, constant, decreasing or NaN time keeps an x array.
+
+    Args:
+        t: Time samples that are not an increasing, evenly spaced grid.
+    """
+    assert set(_time_axis(t)) == {"x"}
 
 
 def test_build_figure_traces_send_no_time_array() -> None:

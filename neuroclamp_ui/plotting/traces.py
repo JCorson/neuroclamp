@@ -59,15 +59,15 @@ _DISPLAY_DTYPE = np.float32
 _UNIFORM_TIME_TOLERANCE = 1e-6
 
 
-def _time_axis(time: np.ndarray) -> dict[str, Any]:
+def _time_axis(time: np.ndarray | list[float]) -> dict[str, Any]:
     """Return the Plotly x properties that describe a sweep's time samples.
 
     Evenly spaced samples are described by their start and interval
     (``x0``/``dx``), which plotly.js expands to ``x0 + i * dx``: the same
-    arithmetic ``np.linspace`` uses, so no precision is lost, and no time array
-    is sent with each trace.  Samples that are not evenly spaced and
-    increasing, or that number fewer than two, are sent as an explicit float64
-    ``x`` array.
+    arithmetic ``np.linspace`` uses, so the times agree to within rounding,
+    and no time array is sent with each trace.  Samples that are not evenly
+    spaced and increasing, or that number fewer than two, are sent as an
+    explicit float64 ``x`` array.
 
     Args:
         time: A sweep's time samples (ms).
@@ -84,7 +84,8 @@ def _time_axis(time: np.ndarray) -> dict[str, Any]:
     if not dt > 0:
         return {"x": t}
     grid = t[0] + np.arange(n) * dt
-    if np.max(np.abs(t - grid)) > _UNIFORM_TIME_TOLERANCE * dt:
+    # Written so that a NaN sample fails the check.
+    if not np.all(np.abs(t - grid) <= _UNIFORM_TIME_TOLERANCE * dt):
         return {"x": t}
     return {"x0": float(t[0]), "dx": float(dt)}
 
@@ -429,7 +430,7 @@ def build_figure(
 
     for sweep_idx, sweep in enumerate(current_sweeps):
         # Computed once per sweep; every trace of the sweep shares it.
-        t = _time_axis(np.asarray(sweep.time))
+        t = _time_axis(sweep.time)
         sweep_mode = sweep.clamp_mode
         pfx = f"{sweep.label} " if sweep.label else ""
         stim_label = (
@@ -505,7 +506,7 @@ def build_figure(
     for i, sweep in enumerate(stored_traces or []):
         c = sweep.color or STORED_TRACE_COLORS[i % len(STORED_TRACE_COLORS)]
         label = sweep.label or f"Stored {i + 1}"
-        stored_t = _time_axis(np.asarray(sweep.time))
+        stored_t = _time_axis(sweep.time)
         if sweep.clamp_mode == CURRENT_CLAMP:
             _scatter(
                 stored_t,
