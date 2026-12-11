@@ -84,7 +84,8 @@ def _encode_dict(fig_dict: dict) -> bytes:
 
     Args:
         fig_dict: A figure dict, as ``go.Figure.to_dict`` returns it, or the
-            part of one to send.
+            part of one to send.  Its traces' ``uid`` keys are removed in
+            place.
 
     Returns:
         The UTF-8 encoded JSON document.

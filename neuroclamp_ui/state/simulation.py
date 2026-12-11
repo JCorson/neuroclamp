@@ -164,8 +164,9 @@ class SimulationState(rx.State):
     # Synced copy of NeuronState.active_neuron_type used by store_trace for
     # labeling (avoids making those handlers async).
     _label_neuron_type: str = "Squid Giant Axon (Classic HH)"
-    # Synced copy of ProtocolState.clamp_mode used by _apply_visibility_js and
-    # _build_fetch_figure_js (both are synchronous, cannot call get_state).
+    # Synced copy of ProtocolState.clamp_mode used to map show_* fields to trace
+    # indices (by _apply_visibility_js, _build_fetch_figure_js and the
+    # VisibilityState setters), none of which can call get_state.
     _figure_clamp_mode: str = CURRENT_CLAMP
 
     # ------------------------------------------------------------------ #
@@ -555,7 +556,7 @@ class SimulationState(rx.State):
         """
         n_before = len(self.stored_traces)
         self._do_store_trace()
-        if not self._current_sweeps or len(self.stored_traces) == n_before:
+        if len(self.stored_traces) == n_before:
             return None
         token = uuid.uuid4().hex
         traces.put_traces(
