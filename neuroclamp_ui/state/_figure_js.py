@@ -36,6 +36,12 @@ _HOVER_READOUT_JS: str = (_JS_DIR / "hover_readout.js").read_text()
 #: :func:`_render_fetch_figure_js`.
 _FETCH_FIGURE_JS: str = (_JS_DIR / "fetch_figure.js").read_text()
 
+#: Client-side add or removal of stored reference traces on the plotted
+#: figure.  Placeholder tokens (``/*API_URL*/``, ``/*TOKEN*/``,
+#: ``/*RESTORE_HIGHLIGHT*/``, ``/*POST_JS*/``) are substituted per call in
+#: :func:`_render_stored_traces_js`.
+_STORED_TRACES_JS: str = (_JS_DIR / "stored_traces.js").read_text()
+
 
 def _render_sweep_highlight_js(selected_sweep: int) -> str:
     """Return the sweep-highlight JS with styling constants substituted.
@@ -76,5 +82,35 @@ def _render_fetch_figure_js(token: str, post_js: str, api_url: str) -> str:
         _FETCH_FIGURE_JS.replace("/*API_URL*/", api_url)
         .replace("/*TOKEN*/", token)
         .replace("/*DARK_AXIS_STYLE*/", json.dumps(constants.DARK_AXIS_STYLE))
+        .replace("/*POST_JS*/", post_js)
+    )
+
+
+def _render_stored_traces_js(
+    token: str, post_js: str, api_url: str, restore_highlight: bool
+) -> str:
+    """Return the stored-traces JS with all placeholder tokens substituted.
+
+    The script adds the traces stored under *token* to the plotted figure,
+    or, when *token* is empty, removes every stored trace from it.
+
+    Args:
+        token: UUID hex token identifying a trace-only payload in the
+            side-channel store, or ``""`` to remove the stored traces.
+        post_js: Inline JS to run after the traces change (typically a legend
+            restyle, optionally followed by the sweep-highlight wiring).
+        api_url: Base URL for the figure-fetch endpoint, with any trailing
+            slash already stripped.
+        restore_highlight: Whether to restore the sweep highlight's recorded
+            trace styles before the change; ``True`` for a multi-sweep
+            figure.
+
+    Returns:
+        A self-contained JS string ready for ``rx.call_script``.
+    """
+    return (
+        _STORED_TRACES_JS.replace("/*API_URL*/", api_url)
+        .replace("/*TOKEN*/", token)
+        .replace("/*RESTORE_HIGHLIGHT*/", "true" if restore_highlight else "false")
         .replace("/*POST_JS*/", post_js)
     )

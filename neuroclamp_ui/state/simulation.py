@@ -41,7 +41,9 @@ from neuroclamp_ui.export import (
 from neuroclamp_ui.plotting import (
     TraceVisibility,
     build_figure,
+    build_stored_traces,
     compute_trace_visibility_map,
+    response_legend_state,
 )
 from neuroclamp_ui.state._common import (
     _LOG_SCROLL_JS,
@@ -50,6 +52,7 @@ from neuroclamp_ui.state._common import (
 from neuroclamp_ui.state._figure_js import (
     _HOVER_READOUT_JS,
     _render_fetch_figure_js,
+    _render_stored_traces_js,
     _render_sweep_highlight_js,
 )
 from neuroclamp_ui.state._sweep_executor import _compute_simulation, _SimResult
@@ -161,8 +164,8 @@ class SimulationState(rx.State):
     # Synced copy of NeuronState.active_neuron_type used by store_trace for
     # labeling (avoids making those handlers async).
     _label_neuron_type: str = "Squid Giant Axon (Classic HH)"
-    # Synced copy of ProtocolState.clamp_mode used by _rebuild_figure_and_fetch_js
-    # and _apply_visibility_js (both are synchronous, cannot call get_state).
+    # Synced copy of ProtocolState.clamp_mode used by _apply_visibility_js and
+    # _build_fetch_figure_js (both are synchronous, cannot call get_state).
     _figure_clamp_mode: str = CURRENT_CLAMP
 
     # ------------------------------------------------------------------ #
@@ -375,9 +378,9 @@ class SimulationState(rx.State):
     def _apply_visibility_js(self, vis_st: "VisibilityState") -> str | None:
         """Build a JS snippet to re-apply trace visibility, hover, and sweep highlight.
 
-        Called after any operation that triggers a full figure rebuild (run
-        simulation, store trace, clear stored traces) so that traces the user
-        has toggled off are correctly hidden again, the hover mode matches the
+        Called when a run ends without a new figure fetch (continuous mode
+        stopping, a failed simulation) so that traces the user has toggled
+        off are correctly hidden again, the hover mode matches the
         current ``show_hover`` flag, and the sweep-highlight and hover-readout
         listeners are (re-)attached in multi-sweep mode.
 
@@ -481,34 +484,46 @@ class SimulationState(rx.State):
         """
         return _render_sweep_highlight_js(self.selected_sweep)
 
-    def _rebuild_figure_and_fetch_js(
-        self, stored_traces: list[Sweep], vis_st: "VisibilityState"
-    ) -> str:
-        """Build and store a fresh figure, return JS to fetch-and-swap it.
+    def _stored_traces_js(self, token: str) -> str:
+        """Build a JS snippet that adds or removes stored traces in the browser.
 
-        Builds a figure from ``_current_sweeps`` and *stored_traces*, serialises
-        it into the side-channel store under a fresh token, updates
-        ``sim_token``, and returns the fetch-and-swap JS snippet ready for
-        ``rx.call_script``.
+        The plotted figure changes in place: the traces stored under *token*
+        are added after its last trace, or, with an empty *token*, every
+        stored trace is removed.  The response-row legend of the current
+        sweeps then follows :func:`response_legend_state` for the stored
+        traces now held, so the figure matches the one ``build_figure`` would
+        build.  In multi-sweep mode the sweep-highlight and hover-readout
+        listeners are set up again, since the sweep highlight records the
+        figure's traces when it sets up.
+
+        Current-sweep traces keep their indices and styles, so their
+        visibility and the hover mode need no re-applying.
 
         Args:
-            stored_traces: Reference traces to include alongside current sweeps.
-            vis_st: Current VisibilityState for post-swap visibility application.
+            token: UUID hex token of a trace-only payload in the side-channel
+                store, or ``""`` to remove the stored traces.
 
         Returns:
-            JS string for ``rx.call_script``.
+            A self-contained JS string suitable for ``rx.call_script``.
         """
-        fig = build_figure(
-            current_sweeps=self._current_sweeps,
-            visibility=TraceVisibility(),
-            clamp_mode=self._figure_clamp_mode,
-            stored_traces=stored_traces,
-            show_hover=self.show_hover,
+        indices, show = response_legend_state(
+            self._current_sweeps, len(self.stored_traces)
         )
-        new_token = uuid.uuid4().hex
-        traces.put(new_token, fig)
-        self.sim_token = new_token
-        return self._build_fetch_figure_js(new_token, vis_st)
+        post_parts: list[str] = []
+        if indices:
+            show_js = "true" if show else "false"
+            post_parts.append(
+                f"await Plotly.restyle(gd,{{showlegend:{show_js}}},"
+                f"{json.dumps(indices)});"
+            )
+        is_multi = len(self._current_sweeps) > 1
+        if is_multi:
+            post_parts.append(self._sweep_highlight_js())
+            post_parts.append(_HOVER_READOUT_JS)
+        api_url = _get_config().api_url.rstrip("/")
+        return _render_stored_traces_js(
+            token, "".join(post_parts), api_url, restore_highlight=is_multi
+        )
 
     # ------------------------------------------------------------------ #
     # Stored trace management                                            #
@@ -527,17 +542,26 @@ class SimulationState(rx.State):
             self._current_sweeps[0].model_copy(update={"color": color, "label": label})
         )
 
-    async def store_trace(self) -> None:
-        """Snapshot the current sweep into the oscilloscope stored traces."""
+    def store_trace(self):
+        """Snapshot the current sweep into the oscilloscope stored traces.
+
+        Only the new stored trace is encoded and sent; the browser adds it to
+        the plotted figure, which keeps its other traces and zoom.
+
+        Returns:
+            A ``rx.call_script`` event that adds the trace in the browser, or
+            ``None`` when there is no result to store.
+        """
+        n_before = len(self.stored_traces)
         self._do_store_trace()
-        vis_st = await self.get_state(VisibilityState)
-        if self._current_sweeps:
-            return rx.call_script(
-                self._rebuild_figure_and_fetch_js(self.stored_traces, vis_st)
-            )
-        js = self._apply_visibility_js(vis_st)
-        if js:
-            return rx.call_script(js)
+        if not self._current_sweeps or len(self.stored_traces) == n_before:
+            return None
+        token = uuid.uuid4().hex
+        traces.put_traces(
+            token,
+            build_stored_traces(self.stored_traces[n_before:], start=n_before),
+        )
+        return rx.call_script(self._stored_traces_js(token))
 
     def _do_clear_stored_traces(self) -> None:
         """Remove all stored traces without applying visibility JS.
@@ -546,15 +570,21 @@ class SimulationState(rx.State):
         """
         self.stored_traces = []
 
-    async def clear_stored_traces(self) -> None:
-        """Remove all oscilloscope stored traces."""
+    def clear_stored_traces(self):
+        """Remove all oscilloscope stored traces.
+
+        The browser removes them from the plotted figure, which keeps its
+        other traces and zoom; nothing is rebuilt or sent.
+
+        Returns:
+            A ``rx.call_script`` event that removes the traces in the browser,
+            or ``None`` when no figure shows stored traces.
+        """
+        had_stored = bool(self.stored_traces)
         self._do_clear_stored_traces()
-        vis_st = await self.get_state(VisibilityState)
-        if self._current_sweeps:
-            return rx.call_script(self._rebuild_figure_and_fetch_js([], vis_st))
-        js = self._apply_visibility_js(vis_st)
-        if js:
-            return rx.call_script(js)
+        if not self._current_sweeps or not had_stored:
+            return None
+        return rx.call_script(self._stored_traces_js(""))
 
     def _record_export_context(
         self,

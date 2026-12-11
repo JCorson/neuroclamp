@@ -14,6 +14,7 @@ from neuroclamp_ui.constants import HOVER_READOUT_ID  # noqa: E402
 from neuroclamp_ui.state._figure_js import (  # noqa: E402
     _HOVER_READOUT_JS,
     _render_fetch_figure_js,
+    _render_stored_traces_js,
     _render_sweep_highlight_js,
 )
 
@@ -53,6 +54,30 @@ def test_no_stale_placeholder_tokens_remain_after_render() -> None:
     assert "abcdef" in fetch_js
     assert "POST_JS_BODY" in fetch_js
     assert "http://example.test" in fetch_js
+
+
+@pytest.mark.parametrize("token", ["abcdef", ""])
+@pytest.mark.parametrize("restore_highlight", [True, False])
+def test_stored_traces_js_substitutes_every_placeholder(
+    token: str, restore_highlight: bool
+) -> None:
+    """The stored-traces renderer leaves no placeholder and passes its values through.
+
+    Args:
+        token: Payload token, or empty for the removal script.
+        restore_highlight: Whether the figure has several sweeps.
+    """
+    js = _render_stored_traces_js(
+        token=token,
+        post_js="POST_JS_BODY",
+        api_url="http://example.test",
+        restore_highlight=restore_highlight,
+    )
+    assert re.search(r"/\*[A-Z_]+\*/", js) is None
+    assert f'var token = "{token}";' in js
+    assert "POST_JS_BODY" in js
+    assert "http://example.test" in js
+    assert ("true &&" if restore_highlight else "false &&") in js
 
 
 def test_hover_readout_js_targets_readout_box_and_has_no_placeholders() -> None:

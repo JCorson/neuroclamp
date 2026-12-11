@@ -3,7 +3,10 @@
 Exercises the wiring between run → store_trace → run again → clear_stored_traces.
 """
 
+import json
+
 from neuroclamp.constants import ACTION_POTENTIAL, SQUID_GIANT_AXON
+from neuroclamp_ui.api import traces
 from tests.e2e.conftest import StateTree, run_flow, simulate_and_apply
 
 
@@ -92,3 +95,52 @@ async def test_multiple_stores_accumulate(state_tree: StateTree) -> None:
     state_tree.sim._do_store_trace()
 
     assert len(state_tree.sim.stored_traces) == 2
+
+
+async def test_store_trace_sends_only_the_new_stored_trace(
+    state_tree: StateTree,
+) -> None:
+    """store_trace stores a payload of just the new stored trace, not a figure.
+
+    The plotted figure stays the one fetched for the run, so ``sim_token``
+    is unchanged, and the new payload holds the stored sweep's response and
+    stimulus traces and no layout.
+    """
+    await run_flow(
+        state_tree,
+        neuron_preset=SQUID_GIANT_AXON,
+        protocol_preset=ACTION_POTENTIAL,
+    )
+    sim_token = state_tree.sim.sim_token
+    before = set(traces._STORE)
+
+    event = state_tree.sim.store_trace()
+
+    assert event is not None
+    assert state_tree.sim.sim_token == sim_token
+    new_tokens = set(traces._STORE) - before
+    assert len(new_tokens) == 1
+    payload = json.loads(traces.get_bytes(new_tokens.pop()))
+    assert list(payload) == ["data"]
+    stored = state_tree.sim.stored_traces[0]
+    assert [t["name"] for t in payload["data"]] == [stored.label, stored.label]
+    assert all(t["meta"] == {"sweep": -1} for t in payload["data"])
+
+
+async def test_clear_stored_traces_sends_nothing(state_tree: StateTree) -> None:
+    """clear_stored_traces removes traces in the browser without storing data."""
+    await run_flow(
+        state_tree,
+        neuron_preset=SQUID_GIANT_AXON,
+        protocol_preset=ACTION_POTENTIAL,
+    )
+    state_tree.sim.store_trace()
+    sim_token = state_tree.sim.sim_token
+    before = set(traces._STORE)
+
+    event = state_tree.sim.clear_stored_traces()
+
+    assert event is not None
+    assert set(traces._STORE) == before
+    assert state_tree.sim.sim_token == sim_token
+    assert state_tree.sim.stored_traces == []
