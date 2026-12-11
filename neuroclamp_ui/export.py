@@ -26,6 +26,7 @@ from datetime import datetime
 from importlib import metadata as importlib_metadata
 
 import numpy as np
+import numpy.typing as npt
 
 import neuroclamp
 from neuroclamp.constants import SIM_SAMPLING_FREQ, VOLTAGE_CLAMP
@@ -127,7 +128,7 @@ def _sweep_suffix(index: int, n_sweeps: int) -> str:
 
 def _column_specs(
     sweeps: Sequence[Sweep],
-) -> list[tuple[str, Callable[[Sweep], Sequence[float] | None]]]:
+) -> list[tuple[str, Callable[[Sweep], npt.NDArray[np.float64] | None]]]:
     """Return the per-quantity column layout shared by all sweeps.
 
     Channel keys form the union across sweeps in first-seen order.  Each
@@ -141,7 +142,7 @@ def _column_specs(
         List of ``(header_base, getter)`` pairs in export order.
     """
     voltage_clamp = sweeps[0].clamp_mode == VOLTAGE_CLAMP
-    specs: list[tuple[str, Callable[[Sweep], Sequence[float] | None]]] = []
+    specs: list[tuple[str, Callable[[Sweep], npt.NDArray[np.float64] | None]]] = []
     if voltage_clamp:
         specs.append(("Vcmd_mV", lambda s: s.stimulus))
     else:

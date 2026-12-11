@@ -173,10 +173,10 @@ def _compute_multi_sweep_ca_transient_data(
     baselines: list[float] = []
     for sweep_idx, sweep in enumerate(sweeps):
         ca_trace = sweep.channel_gating.get("ca_i")
-        if not ca_trace:
+        if ca_trace is None or ca_trace.size == 0:
             continue
-        time_arr = np.array(sweep.time)
-        ca_arr = np.array(ca_trace)
+        time_arr = sweep.time
+        ca_arr = ca_trace
         analysis = neuroclamp.analyze_calcium_transients(time_arr, ca_arr)
         if analysis.baseline_concentration is not None:
             baselines.append(analysis.baseline_concentration)
@@ -342,7 +342,7 @@ def _compute_multi_sweep_burst_data(
     for sweep_idx, sweep in enumerate(sweeps):
         if sweep.clamp_mode != CURRENT_CLAMP:
             continue
-        time_arr = np.array(sweep.time)
+        time_arr = sweep.time
         sweep_duration_ms = (
             float(time_arr[-1] - time_arr[0]) if len(time_arr) > 1 else 0.0
         )
@@ -352,7 +352,7 @@ def _compute_multi_sweep_burst_data(
         # of those 2 sweeps' duration, overstating the active-burst time.
         total_window_ms += sweep_duration_ms
 
-        voltage_arr = np.array(sweep.voltage)
+        voltage_arr = sweep.voltage
         ap_result = neuroclamp.analyze_aps(time_arr, voltage_arr)
         if ap_result.spike_count < 2:
             continue
@@ -460,13 +460,13 @@ def _build_phase_plane_data(sweeps: "list[Sweep]") -> dict[str, Any]:
     """
     eligible = [
         {
-            "voltage": s.voltage,
-            "dvdt": s.dvdt,
+            "voltage": s.voltage.tolist(),
+            "dvdt": s.dvdt.tolist(),
             "label": s.label,
             "color": s.color,
         }
         for s in sweeps
-        if s.clamp_mode == CURRENT_CLAMP and s.dvdt
+        if s.clamp_mode == CURRENT_CLAMP and s.dvdt.size > 0
     ]
     return {"sweeps": eligible} if eligible else {}
 
@@ -614,14 +614,12 @@ def _compute_cc_multi_sweep_analysis(
     n_steps = round((max_stimulus - min_stimulus) / stimulus_step) + 1
     current_steps = list(np.linspace(min_stimulus, max_stimulus, n_steps))
 
-    time_arr = np.array(sweeps[0].time)
+    time_arr = sweeps[0].time
     stim_start = pre_stimulus_duration
     stim_end = pre_stimulus_duration + stimulus_duration
 
     # Run analyze_aps once per sweep; reuse results for both AP metrics and F-I.
-    per_sweep_ap = [
-        neuroclamp.analyze_aps(time_arr, np.array(s.voltage)) for s in sweeps
-    ]
+    per_sweep_ap = [neuroclamp.analyze_aps(time_arr, s.voltage) for s in sweeps]
 
     # --- AP metrics (pooled across all sweeps) ---
     all_spikes = [spike for ap in per_sweep_ap for spike in ap.spikes]
@@ -679,11 +677,11 @@ def _compute_cc_multi_sweep_analysis(
         return ap_metrics, ap_summary, {}, sfa_data, {}
 
     if is_hyperpolarizing:
-        time_arr = np.array(sweeps[0].time)
+        time_arr = sweeps[0].time
         sag_points: list[neuroclamp.SagPoint] = [
             _sag_point_from_ap_result(
                 time_arr,
-                np.array(s.voltage),
+                s.voltage,
                 ap_result,
                 i_step,
                 stim_start,
@@ -761,8 +759,8 @@ def _compute_iv_data(
     if len(sweeps) != len(voltage_steps):
         return {}, None
 
-    time_arr = np.array(sweeps[0].time)
-    currents = [np.array(s.total_current) for s in sweeps]
+    time_arr = sweeps[0].time
+    currents = [s.total_current for s in sweeps]
 
     stim_start = pre_stimulus_duration
     stim_end = pre_stimulus_duration + stimulus_duration
@@ -817,8 +815,8 @@ def _compute_tau_v_data(
     if len(sweeps) != len(voltage_steps):
         return {}
 
-    time_arr = np.array(sweeps[0].time)
-    currents = [np.array(s.total_current) for s in sweeps]
+    time_arr = sweeps[0].time
+    currents = [s.total_current for s in sweeps]
 
     stim_start = pre_stimulus_duration
     stim_end = pre_stimulus_duration + stimulus_duration

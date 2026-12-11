@@ -340,7 +340,7 @@ class NeuronState(rx.State):
             proto_st._apply_protocol_preset(proto_st.active_protocol_preset, name)
             self._apply_protocol_overrides(proto_st.active_protocol_preset)
         sim_st = await self.get_state(SimulationState)
-        _cleared = not sim_st.stored_traces
+        _cleared = not sim_st._stored_traces
         if _cleared:
             sim_st._current_sweeps = []
             analysis_st = await self.get_state(AnalysisState)

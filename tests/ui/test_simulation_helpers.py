@@ -32,6 +32,7 @@ from neuroclamp_ui.state._analysis_format import (  # noqa: E402
     _compute_cc_multi_sweep_analysis,
     _compute_iv_data,
     _compute_multi_sweep_burst_data,
+    _compute_multi_sweep_ca_transient_data,
     _fmt_optional,
     _format_ca_transient_dict,
     _serialise_burst_summary,
@@ -325,10 +326,35 @@ def test_compute_multi_sweep_burst_data_duty_cycle_includes_silent_sweeps() -> N
 def test_build_phase_plane_data_filters_vc_and_empty_dvdt() -> None:
     """VC sweeps and CC sweeps with empty dV/dt are dropped from the output."""
     cc_with_dvdt = _make_cc_sweep(spikes_at=[40.0, 50.0])
-    cc_empty_dvdt = _make_cc_sweep().model_copy(update={"dvdt": []})
+    cc_empty_dvdt = _make_cc_sweep().model_copy(update={"dvdt": np.empty(0)})
     out = _build_phase_plane_data([_make_vc_sweep(), cc_with_dvdt, cc_empty_dvdt])
     assert len(out["sweeps"]) == 1
     assert out["sweeps"][0]["label"] == cc_with_dvdt.label
+
+
+def test_build_phase_plane_data_emits_lists() -> None:
+    """Phase-plane traces are plain lists, as the frontend state var requires."""
+    sweep = _make_cc_sweep(spikes_at=[40.0])
+    out = _build_phase_plane_data([sweep])
+    entry = out["sweeps"][0]
+    assert isinstance(entry["voltage"], list)
+    assert isinstance(entry["dvdt"], list)
+    assert entry["voltage"] == pytest.approx(sweep.voltage.tolist())
+    assert entry["dvdt"] == pytest.approx(sweep.dvdt.tolist())
+
+
+# ---------------------------------------------------------------------------
+# _compute_multi_sweep_ca_transient_data — sweeps without calcium
+# ---------------------------------------------------------------------------
+
+
+def test_compute_multi_sweep_ca_transient_data_skips_sweeps_without_ca() -> None:
+    """Sweeps with no ``ca_i`` trace, or an empty one, yield no metrics."""
+    no_ca = _make_cc_sweep()
+    empty_ca = _make_cc_sweep().model_copy(
+        update={"channel_gating": {"ca_i": np.empty(0)}}
+    )
+    assert _compute_multi_sweep_ca_transient_data([no_ca, empty_ca]) == ([], {})
 
 
 def test_build_phase_plane_data_returns_empty_when_no_eligible() -> None:

@@ -58,6 +58,12 @@ listed under **Changed** or **Removed**.
 - Storing a reference trace and clearing stored traces update the trace plot
   almost at once: only the stored trace is sent to the browser, instead of
   the whole plot again. The plot keeps its zoom.
+- The app finishes processing a run's results sooner, most of all for long,
+  multi-sweep protocols: collecting the sweeps of Hippocampal CA1
+  Steady-State Inactivation takes about 23 ms instead of 290 ms. Storing a
+  reference trace no longer sends a copy of the whole trace to the browser
+  (about 10 MB for that protocol), only its label and color. Results, plots
+  and Export CSV are unchanged.
 - Hovering a multi-sweep plot in the app shows a small box beside the cursor
   with the nearest trace's quantity for every sweep, in place of a tooltip
   table of every quantity for every sweep that covered most of the plot.
