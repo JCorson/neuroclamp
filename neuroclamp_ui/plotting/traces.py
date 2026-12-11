@@ -5,6 +5,7 @@ Holds :class:`TraceVisibility`, :func:`compute_trace_visibility_map`, and
 """
 
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 import plotly.graph_objects as go
@@ -44,6 +45,48 @@ _TOTAL_CURRENT_LINE_WIDTH = 4
 
 # Plot margin in pixels: left, right, top, bottom.
 _PLOT_MARGIN = {"l": 60, "r": 20, "t": 30, "b": 40}
+
+# Data type of the plotted values.  float32 keeps about seven significant
+# digits, far finer than the plot or the hover readout can show, and halves
+# the bytes the browser fetches and decodes.  Export reads the sweeps, not
+# the figure, so it keeps full float64 precision.
+_DISPLAY_DTYPE = np.float32
+
+# Largest deviation, as a fraction of the sample interval, that a time sample
+# may have from an evenly spaced grid for the trace to be sent as ``x0``/``dx``.
+# Simulated time comes from ``np.linspace``, whose samples differ from
+# ``x0 + i * dx`` by rounding alone.
+_UNIFORM_TIME_TOLERANCE = 1e-6
+
+
+def _time_axis(time: np.ndarray) -> dict[str, Any]:
+    """Return the Plotly x properties that describe a sweep's time samples.
+
+    Evenly spaced samples are described by their start and interval
+    (``x0``/``dx``), which plotly.js expands to ``x0 + i * dx``: the same
+    arithmetic ``np.linspace`` uses, so no precision is lost, and no time array
+    is sent with each trace.  Samples that are not evenly spaced and
+    increasing, or that number fewer than two, are sent as an explicit float64
+    ``x`` array.
+
+    Args:
+        time: A sweep's time samples (ms).
+
+    Returns:
+        ``{"x0": t0, "dx": dt}`` for evenly spaced samples, otherwise
+        ``{"x": time}``.
+    """
+    t = np.asarray(time, dtype=np.float64)
+    n = t.size
+    if n < 2:
+        return {"x": t}
+    dt = (t[-1] - t[0]) / (n - 1)
+    if not dt > 0:
+        return {"x": t}
+    grid = t[0] + np.arange(n) * dt
+    if np.max(np.abs(t - grid)) > _UNIFORM_TIME_TOLERANCE * dt:
+        return {"x": t}
+    return {"x0": float(t[0]), "dx": float(dt)}
 
 
 @dataclass
@@ -194,6 +237,11 @@ def build_figure(
     toggle.  Single-sweep modes keep the standard ``hovermode="x unified"``
     tooltip.
 
+    To keep the payload the browser fetches small, trace values are float32,
+    which is far finer than the plot or readout shows, and evenly spaced
+    time samples are sent as ``x0``/``dx`` rather than as an ``x`` array per
+    trace (see :func:`_time_axis`).
+
     Args:
         current_sweeps: Latest simulation result (1 sweep for standard runs,
             N sweeps for multi-sweep Step).
@@ -233,7 +281,7 @@ def build_figure(
     legend_entries: dict[int, list[int]] = {1: [], gating_row: []}
 
     def _scatter(
-        x,
+        time_axis: dict[str, Any],
         y,
         name,
         row,
@@ -250,8 +298,8 @@ def build_figure(
         """Add a Scattergl trace to the figure.
 
         Args:
-            x: X-axis data values.
-            y: Y-axis data values.
+            time_axis: The trace's x properties, from :func:`_time_axis`.
+            y: Y-axis data values; plotted as ``_DISPLAY_DTYPE``.
             name: Trace name shown in the legend / hover.
             row: Subplot row number (1-based).
             color: Line color string; ``None`` lets Plotly choose.
@@ -290,8 +338,8 @@ def build_figure(
             legend_entries[row].append(trace_idx)
         fig.add_trace(
             go.Scattergl(
-                x=np.asarray(x),
-                y=np.asarray(y),
+                **time_axis,
+                y=np.asarray(y, dtype=_DISPLAY_DTYPE),
                 name=name,
                 mode="lines",
                 line=line,
@@ -307,7 +355,7 @@ def build_figure(
 
     def _add_vc_currents(
         sweep: Sweep,
-        time: np.ndarray,
+        time_axis: dict[str, Any],
         pfx: str,
         dash: str | None = None,
         hoverinfo: str | None = None,
@@ -324,8 +372,9 @@ def build_figure(
 
         Args:
             sweep: The sweep whose current data to plot.
-            time: The sweep's time samples as an array, converted once by the
-                caller and shared by every trace of the sweep.
+            time_axis: The sweep's x properties, from :func:`_time_axis`,
+                computed once by the caller and shared by every trace of the
+                sweep.
             pfx: Label prefix prepended to each trace name.
             dash: Line dash style (e.g. ``"dash"``); ``None`` for solid.
             hoverinfo: Plotly hoverinfo value; ``None`` uses the default.
@@ -338,7 +387,7 @@ def build_figure(
         """
         total_vis = visibility.total_current if visibility is not None else True
         _scatter(
-            time,
+            time_axis,
             sweep.total_current,
             f"{pfx}I_total",
             1,
@@ -360,7 +409,7 @@ def build_figure(
             )
             label = _CURRENT_LABELS.get(ch_name, f"I_{ch_name}")
             _scatter(
-                time,
+                time_axis,
                 vals,
                 f"{pfx}{label}",
                 1,
@@ -379,8 +428,8 @@ def build_figure(
     hi = "skip" if is_multi_sweep else None
 
     for sweep_idx, sweep in enumerate(current_sweeps):
-        # Convert once per sweep; every trace of the sweep shares this array.
-        t = np.asarray(sweep.time)
+        # Computed once per sweep; every trace of the sweep shares it.
+        t = _time_axis(np.asarray(sweep.time))
         sweep_mode = sweep.clamp_mode
         pfx = f"{sweep.label} " if sweep.label else ""
         stim_label = (
@@ -456,7 +505,7 @@ def build_figure(
     for i, sweep in enumerate(stored_traces or []):
         c = sweep.color or STORED_TRACE_COLORS[i % len(STORED_TRACE_COLORS)]
         label = sweep.label or f"Stored {i + 1}"
-        stored_t = np.asarray(sweep.time)
+        stored_t = _time_axis(np.asarray(sweep.time))
         if sweep.clamp_mode == CURRENT_CLAMP:
             _scatter(
                 stored_t,
