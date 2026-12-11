@@ -80,6 +80,20 @@ def test_stored_traces_js_substitutes_every_placeholder(
     assert ("true &&" if restore_highlight else "false &&") in js
 
 
+def test_sweep_highlight_js_without_seed_keeps_client_selection() -> None:
+    """With no seed, the highlight keeps the sweep the browser has selected.
+
+    Set up again after stored traces change, the highlight must not reset a
+    selection the server never sees.
+    """
+    js = _render_sweep_highlight_js(selected_sweep=None)
+    assert "/*SELECTED_SWEEP*/" not in js
+    assert (
+        "S.selectedSweep = (typeof S.selectedSweep === 'number' "
+        "? S.selectedSweep : -1);" in js
+    )
+
+
 def test_hover_readout_js_targets_readout_box_and_has_no_placeholders() -> None:
     """The readout module is injected verbatim, so it must be runnable as is.
 

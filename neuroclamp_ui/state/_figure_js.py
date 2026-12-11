@@ -43,12 +43,22 @@ _FETCH_FIGURE_JS: str = (_JS_DIR / "fetch_figure.js").read_text()
 _STORED_TRACES_JS: str = (_JS_DIR / "stored_traces.js").read_text()
 
 
-def _render_sweep_highlight_js(selected_sweep: int) -> str:
+#: JS expression for the sweep the browser has selected, or ``-1``.  It is
+#: evaluated inside the sweep-highlight module, where ``S`` is the persistent
+#: ``window._psSweep`` state.
+_CLIENT_SELECTED_SWEEP_JS = (
+    "(typeof S.selectedSweep === 'number' ? S.selectedSweep : -1)"
+)
+
+
+def _render_sweep_highlight_js(selected_sweep: int | None) -> str:
     """Return the sweep-highlight JS with styling constants substituted.
 
     Args:
         selected_sweep: Index of the sweep to seed as initially selected
-            (``-1`` = none).  Substituted into ``/*SELECTED_SWEEP*/``.
+            (``-1`` = none), substituted into ``/*SELECTED_SWEEP*/``; or
+            ``None`` to keep the sweep the browser has selected, for a set-up
+            that follows a change to a figure already shown.
 
     Returns:
         A self-executing JS function string ready for ``rx.call_script``.
@@ -59,7 +69,12 @@ def _render_sweep_highlight_js(selected_sweep: int) -> str:
         )
         .replace("/*HOVER_WIDTH*/", str(constants.HIGHLIGHT_HOVER_WIDTH))
         .replace("/*DIM_WIDTH*/", str(constants.HIGHLIGHT_DIM_WIDTH))
-        .replace("/*SELECTED_SWEEP*/", str(selected_sweep))
+        .replace(
+            "/*SELECTED_SWEEP*/",
+            _CLIENT_SELECTED_SWEEP_JS
+            if selected_sweep is None
+            else str(selected_sweep),
+        )
     )
 
 

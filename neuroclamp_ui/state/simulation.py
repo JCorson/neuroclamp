@@ -494,7 +494,8 @@ class SimulationState(rx.State):
         traces now held, so the figure matches the one ``build_figure`` would
         build.  In multi-sweep mode the sweep-highlight and hover-readout
         listeners are set up again, since the sweep highlight records the
-        figure's traces when it sets up.
+        figure's traces when it sets up; the sweep the user has selected in
+        the browser stays selected.
 
         Current-sweep traces keep their indices and styles, so their
         visibility and the hover mode need no re-applying.
@@ -518,7 +519,7 @@ class SimulationState(rx.State):
             )
         is_multi = len(self._current_sweeps) > 1
         if is_multi:
-            post_parts.append(self._sweep_highlight_js())
+            post_parts.append(_render_sweep_highlight_js(None))
             post_parts.append(_HOVER_READOUT_JS)
         api_url = _get_config().api_url.rstrip("/")
         return _render_stored_traces_js(

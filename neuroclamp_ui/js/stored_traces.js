@@ -17,8 +17,16 @@
 // traces, which the visibility toggles restyle, unchanged.
 //
 // Wrapped in setTimeout(..., 0) like the figure fetch, so it runs after
-// Reflex's state flush.
-setTimeout(async function () {
+// Reflex's state flush.  Each script then joins a promise chain on window, so
+// successive stores and clears change the figure in the order they were
+// clicked even though only a store waits on a fetch.
+setTimeout(function () {
+  window._psStoredTraces = (window._psStoredTraces || Promise.resolve()).then(
+    changeStoredTraces,
+  );
+}, 0);
+
+async function changeStoredTraces() {
   try {
     var gd = document.getElementById("ps-trace-plot");
     if (!gd || !gd.data || typeof window.Plotly === "undefined") return;
@@ -36,10 +44,15 @@ setTimeout(async function () {
 
     // The sweep highlight records every trace's own opacity, width, and
     // legend flag when it sets up, and restyles traces while a sweep is
-    // hovered or selected.  Restoring the recorded styles first means the
-    // highlight, set up again in POST_JS, records the figure's own styles
-    // rather than highlighted ones, and then reapplies the selection.
+    // hovered or selected.  Its listeners are removed and the recorded
+    // styles restored first, so the highlight, set up again in POST_JS,
+    // records the figure's own styles rather than highlighted ones, and then
+    // reapplies the selection the browser holds.
     var S = window._psSweep;
+    if (/*RESTORE_HIGHLIGHT*/ && S && S._cleanup) {
+      S._cleanup();
+      S._cleanup = null;
+    }
     if (
       /*RESTORE_HIGHLIGHT*/ &&
       S &&
@@ -73,4 +86,4 @@ setTimeout(async function () {
   } catch (err) {
     console.error("[neuroclamp] stored traces error:", err);
   }
-}, 0);
+}
