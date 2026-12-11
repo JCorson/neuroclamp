@@ -107,7 +107,10 @@ def _encode_dict(fig_dict: dict[str, Any]) -> bytes:
     """Serialize a figure dict to compact, strict JSON bytes.
 
     Numpy arrays held directly as trace properties (``x``, ``y``) are sent as
-    base64 typed arrays (see :func:`_typed_array`).  Trace ``uid`` values are
+    base64 typed arrays (see :func:`_typed_array`).  Other numpy arrays, such
+    as nested ones (``marker.color``) or integer arrays, are sent as JSON
+    lists, which plotly.js reads the same way but which are larger than the
+    typed arrays ``go.Figure.to_dict`` would give for them.  Trace ``uid`` values are
     dropped, as ``fig.to_json()`` does.  The output is plain JSON for an
     ``application/json`` response, so the HTML-safety escaping that
     ``fig.to_json()`` applies (``/``, ``<``, ``>``) is not needed; skipping it

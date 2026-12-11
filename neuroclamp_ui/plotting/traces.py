@@ -7,8 +7,7 @@ The figure is built as a plain Plotly figure dict rather than from graph
 objects.  Plotly validates every property of a graph object as it is set and
 again when the figure is converted to a dict; the traces here are built from
 values this module controls, so that validation only costs time.  The layout,
-which does not depend on the traces, is still built with ``make_subplots`` and
-cached.
+which does not depend on the traces, is built with ``make_subplots`` and cached.
 """
 
 import copy
