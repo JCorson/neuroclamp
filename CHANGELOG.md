@@ -55,6 +55,9 @@ listed under **Changed** or **Removed**.
   for CA1 Steady-State Inactivation. Plotted values keep about seven
   significant digits, far more than the plot and hover readout show. Export
   CSV is unchanged.
+- Storing a reference trace and clearing stored traces update the trace plot
+  almost at once: only the stored trace is sent to the browser, instead of
+  the whole plot again. The plot keeps its zoom.
 - Hovering a multi-sweep plot in the app shows a small box beside the cursor
   with the nearest trace's quantity for every sweep, in place of a tooltip
   table of every quantity for every sweep that covered most of the plot.
