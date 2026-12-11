@@ -5,8 +5,9 @@ HTTP GET rather than through the Reflex WebSocket state delta.  This avoids
 Reflex JSON-encoding millions of floats inside ``async with self`` and
 reduces the state-flush time from ~6 s to sub-100 ms.
 
-The store is bounded to ``_MAX_TOKENS`` entries (FIFO eviction).  At ~31 MB
-per figure the RSS ceiling is ~125 MB for the default of 4.
+The store is bounded to ``_MAX_TOKENS`` entries (FIFO eviction).  The
+largest preset figures are ~15 MB (trace values are float32 and time is sent
+as ``x0``/``dx``), so the RSS ceiling is ~60 MB for the default of 4.
 
 Deployment constraints:
 
