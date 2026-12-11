@@ -28,10 +28,15 @@ Loading a preset replaces all parameters below; you can then adjust any of them.
 Expand the **Membrane Properties** accordion to set:
 
 - **Capacitance (µF/cm²)** — membrane capacitance.
-- **Resting potential (mV)** — the leak reversal that sets the resting voltage.
 - **Temperature (K)** — sets channel kinetics via Q10 scaling.
 
 Each field has both a numeric input and a slider.
+
+There is no resting-potential control, because the resting potential is not a
+free parameter of the cell. It is the voltage at which the membrane currents
+cancel, set by the reversal potentials and the conductances. To move it, change
+the ion concentrations or the leak conductances, as you would in an
+experiment.
 
 ## Ion Concentrations (mM)
 

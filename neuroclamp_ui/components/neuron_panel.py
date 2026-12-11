@@ -204,12 +204,6 @@ def neuron_panel() -> rx.Component:
                         *PARAM_RANGES["C_m"],
                     ),
                     _param_row(
-                        "Resting potential (mV)",
-                        NeuronState.v_rest,
-                        NeuronState.set_v_rest,
-                        *PARAM_RANGES["v_rest"],
-                    ),
-                    _param_row(
                         "Temperature (K)",
                         NeuronState.T,
                         NeuronState.set_T,

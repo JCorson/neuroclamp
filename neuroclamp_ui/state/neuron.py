@@ -160,7 +160,9 @@ class NeuronState(rx.State):
         g_kl = self.kl_g_max
         g_total = g_nal + g_kl
         if g_total <= 0:
-            return self.v_rest
+            return presets.PRESET_V_REST.get(
+                self.active_neuron_type, neuroclamp.Neuron.v_rest
+            )
         return (g_nal * e_na + g_kl * e_k) / g_total
 
     @rx.var
@@ -185,12 +187,12 @@ class NeuronState(rx.State):
         between calls.  The channel walk mirrors
         :func:`neuroclamp.analysis.membrane_test.run_membrane_test`'s
         ``not ch.gating_variables`` filter.  Active (gated) conductances are
-        excluded because the membrane test blocks them.  ``v_rest`` is also
-        excluded because the membrane test overrides it with the
-        leak-conductance-weighted E_L; the only case where ``v_rest`` would
-        change the output is the pathological one where every ungated
-        channel's ``g_max`` is zero, and the leak-channel sliders already
-        invalidate the digest before that boundary is crossed.
+        excluded because the membrane test blocks them.  The starting
+        voltage ``v_rest`` is not a state var, and the membrane test starts
+        from the leak-conductance-weighted E_L instead; it reads ``v_rest``
+        only when every ungated channel's ``g_max`` is zero, and the
+        leak-channel sliders already invalidate the digest before that
+        boundary is crossed.
 
         Returns:
             A hex digest string that changes only when passive parameters change.

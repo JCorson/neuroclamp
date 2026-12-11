@@ -39,13 +39,26 @@ from neuroclamp_ui.channels import CHANNELS
 # Enumerate Neuron scalar fields once; derived constants reuse this tuple.
 # Neuron does not use ``from __future__ import annotations``, so f.type is
 # the actual float class rather than the string "float".
-_NEURON_CONFIG_SCALAR_META: tuple[Field[Any], ...] = tuple(
+_NEURON_SCALAR_META: tuple[Field[Any], ...] = tuple(
     f for f in dc_fields(Neuron) if f.type is float
 )
 
-#: Ordered tuple of Neuron scalar field names — the single source of
-#: truth that drives NeuronState field declarations, neuron_to_ui_state,
-#: and _build_neuron kwargs.
+#: Ordered tuple of every float field of :class:`~neuroclamp.Neuron`, as
+#: recorded in exported metadata.
+NEURON_SCALAR_FIELDS: tuple[str, ...] = tuple(f.name for f in _NEURON_SCALAR_META)
+
+# ``v_rest`` is the voltage a run starts from, not a parameter of the cell:
+# the app derives it from the neuron (see ``neuroclamp_ui.resting_state``),
+# so it has no state var or slider.
+_DERIVED_SCALAR_FIELDS: frozenset[str] = frozenset({"v_rest"})
+
+_NEURON_CONFIG_SCALAR_META: tuple[Field[Any], ...] = tuple(
+    f for f in _NEURON_SCALAR_META if f.name not in _DERIVED_SCALAR_FIELDS
+)
+
+#: Ordered tuple of the Neuron scalar fields the user controls — the single
+#: source of truth that drives NeuronState field declarations,
+#: neuron_to_ui_state, and _build_neuron kwargs.
 NEURON_CONFIG_SCALAR_FIELDS: tuple[str, ...] = tuple(
     f.name for f in _NEURON_CONFIG_SCALAR_META
 )
@@ -161,6 +174,11 @@ PRESET_CHANNEL_IDS: dict[str, frozenset[str]] = {
         if (ui_id := CHANNEL_NAME_TO_ID.get(ch.name)) is not None
     )
     for name, factory in NEURON_PRESETS.items()
+}
+
+#: Maps preset name -> the preset's own starting voltage ``v_rest`` in mV.
+PRESET_V_REST: dict[str, float] = {
+    name: factory().v_rest for name, factory in NEURON_PRESETS.items()
 }
 
 #: Default neuron preset applied on app startup and reset.

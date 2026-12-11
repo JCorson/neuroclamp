@@ -121,6 +121,12 @@ listed under **Changed** or **Removed**.
 
 - **Breaking:** `neuroclamp.electrochemistry.BoltzmannCoshRate`. Use the rates
   returned by `boltzmann_cosh_rates()`, which are ordinary rate expressions.
+- The **Resting potential** slider under Neuron Parameters → Membrane
+  Properties in the app. It only set the voltage a run started from: the cell
+  then relaxed to its true resting potential, which follows from the ion
+  concentrations and conductances, and in continuous mode the slider had no
+  effect at all. Change the concentrations or the leak conductances to move
+  the resting potential.
 
 ### Fixed
 
