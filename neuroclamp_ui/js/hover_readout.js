@@ -19,7 +19,8 @@
 //
 // ⚠ Plotly private API (as in sweep_highlight.js):
 //   gd._fullLayout  — computed layout with pixel geometry (_offset, _length)
-//   gd._fullData[i] — resolved traces with decoded typed x/y arrays
+//   gd._fullData[i] — resolved traces: decoded typed y array, sample count
+//                     (_length), and either x0/dx or a decoded x array
 // If Plotly restructures these internals the box stays hidden; nothing else
 // breaks.
 (function () {
@@ -45,8 +46,15 @@
     box.style.display = "none";
   }
 
-  // Index of the sample in the ascending array xs nearest to x.
-  function nearestIndex(xs, x) {
+  // Index of the sample of resolved trace t nearest to time x.  A trace sent
+  // with x0/dx has evenly spaced samples and no x array, so the index follows
+  // from the spacing; an explicit ascending x array is binary-searched.
+  function nearestIndex(t, x) {
+    var xs = t.x;
+    if (!xs || !xs.length) {
+      var i = Math.round((x - t.x0) / t.dx);
+      return Math.min(Math.max(i, 0), t._length - 1);
+    }
     var lo = 0;
     var hi = xs.length - 1;
     while (lo < hi) {
@@ -56,6 +64,11 @@
     }
     if (lo > 0 && Math.abs(xs[lo - 1] - x) <= Math.abs(xs[lo] - x)) lo -= 1;
     return lo;
+  }
+
+  // Time of sample i of resolved trace t.
+  function timeAt(t, i) {
+    return t.x && t.x.length ? t.x[i] : t.x0 + i * t.dx;
   }
 
   // Data coordinate of pixel p (measured from the figure div) on axis ax.
@@ -108,11 +121,10 @@
       var t = fd[i];
       if (!m || !m.column || !t || t.visible !== true) continue;
       if ((gd.data[i].yaxis || "y") !== yRef) continue;
-      var xs = t.x;
       var ys = t.y;
-      if (!xs || !ys || !xs.length) continue;
-      var idx = nearestIndex(xs, dataX);
-      var s = { meta: m, value: ys[idx], time: xs[idx] };
+      if (!ys || !t._length) continue;
+      var idx = nearestIndex(t, dataX);
+      var s = { meta: m, value: ys[idx], time: timeAt(t, idx) };
       samples.push(s);
       if (typeof s.value === "number" && isFinite(s.value)) {
         var dist = Math.abs(s.value - dataY);

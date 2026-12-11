@@ -18,6 +18,7 @@ from neuroclamp_ui.plotting import (
     build_tau_v_figure,
     compute_trace_visibility_map,
 )
+from neuroclamp_ui.plotting.traces import _time_axis
 from neuroclamp_ui.sweep import Sweep
 
 # ---------------------------------------------------------------------------
@@ -1104,3 +1105,116 @@ def test_build_inactivation_figure_axis_titles():
     fig = build_inactivation_figure(data)
     assert "Prepulse voltage" in str(fig.layout.xaxis.title.text)
     assert "h" in str(fig.layout.yaxis.title.text)
+
+
+# ---------------------------------------------------------------------------
+# build_figure — payload: uniform time axis and float32 values
+# ---------------------------------------------------------------------------
+
+
+def _expanded_time(trace: go.Scattergl) -> np.ndarray:
+    """Return the time samples a trace describes, as plotly.js expands them.
+
+    Args:
+        trace: A trace from ``build_figure``.
+
+    Returns:
+        ``x0 + i * dx`` for a trace with a uniform time axis, else its ``x``.
+    """
+    if trace.x is not None:
+        return np.asarray(trace.x)
+    return trace.x0 + np.arange(len(trace.y)) * trace.dx
+
+
+def test_time_axis_linspace_becomes_x0_dx() -> None:
+    """Evenly spaced time is described by its start and interval."""
+    t = np.linspace(2.0, 52.0, 2001)
+    axis = _time_axis(t)
+    assert set(axis) == {"x0", "dx"}
+    assert axis["x0"] == 2.0
+    assert axis["dx"] == pytest.approx(0.025)
+    expanded = axis["x0"] + np.arange(t.size) * axis["dx"]
+    np.testing.assert_allclose(expanded, t, rtol=0, atol=1e-12)
+
+
+def test_time_axis_long_sweep_stays_uniform() -> None:
+    """A long, finely sampled sweep is still recognized as evenly spaced."""
+    t = np.linspace(0.0, 3020.0, 120_801)
+    axis = _time_axis(t)
+    assert set(axis) == {"x0", "dx"}
+    assert axis["dx"] == pytest.approx(0.025)
+
+
+def test_time_axis_uneven_time_falls_back_to_explicit_x() -> None:
+    """Time samples that are not evenly spaced are sent as an x array."""
+    t = np.array([0.0, 0.1, 0.2, 0.35, 0.4])
+    axis = _time_axis(t)
+    assert set(axis) == {"x"}
+    np.testing.assert_array_equal(axis["x"], t)
+    assert axis["x"].dtype == np.float64
+
+
+@pytest.mark.parametrize(
+    "t",
+    [
+        np.array([]),
+        np.array([5.0]),
+        np.array([1.0, 1.0, 1.0]),
+        np.array([3.0, 2.0, 1.0]),
+        np.array([0.0, 10.0, np.nan, 30.0, 40.0]),
+    ],
+    ids=["empty", "single", "constant", "decreasing", "nan-inside"],
+)
+def test_time_axis_irregular_time_falls_back_to_explicit_x(t: np.ndarray) -> None:
+    """Empty, single-sample, constant, decreasing or NaN time keeps an x array.
+
+    Args:
+        t: Time samples that are not an increasing, evenly spaced grid.
+    """
+    assert set(_time_axis(t)) == {"x"}
+
+
+def test_build_figure_traces_send_no_time_array() -> None:
+    """Every trace of simulated sweeps describes time with x0/dx, not x.
+
+    Covers current and voltage clamp, single- and multi-sweep figures, and
+    stored reference traces.
+    """
+    cc = [_make_sweep(label=f"s{i}") for i in range(2)]
+    vc = [_make_sweep(label=f"v{i}", mode="Voltage Clamp") for i in range(2)]
+    figures = [
+        build_figure(cc[:1], _all_flags_true(), "Current Clamp"),
+        build_figure(cc, _all_flags_true(), "Current Clamp", stored_traces=vc[:1]),
+        build_figure(vc, _all_flags_true(), "Voltage Clamp", stored_traces=cc[:1]),
+    ]
+    for fig in figures:
+        for trace in fig.data:
+            assert trace.x is None
+            np.testing.assert_allclose(
+                _expanded_time(trace), cc[0].time, rtol=0, atol=1e-12
+            )
+
+
+def test_build_figure_uneven_time_keeps_explicit_x() -> None:
+    """A sweep with uneven time samples is plotted at its exact sample times."""
+    sweep = _make_sweep()
+    uneven = np.array(sweep.time)
+    uneven[1] += 0.3
+    sweep = sweep.model_copy(update={"time": uneven.tolist()})
+    fig = build_figure([sweep], _all_flags_true(), "Current Clamp")
+    for trace in fig.data:
+        np.testing.assert_array_equal(np.asarray(trace.x), uneven)
+
+
+def test_build_figure_values_are_float32_close_to_sweep_data() -> None:
+    """Plotted values are float32 and match the sweep data to float32 precision."""
+    sweep = _make_sweep()
+    voltage = -65.123456789 + np.sin(np.arange(_N))
+    voltage[3] = np.nan
+    sweep = sweep.model_copy(update={"voltage": voltage.tolist()})
+    fig = build_figure([sweep], _all_flags_true(), "Current Clamp")
+    for trace in fig.data:
+        assert np.asarray(trace.y).dtype == np.float32
+    plotted = np.asarray(fig.data[0].y)
+    np.testing.assert_allclose(plotted, voltage, rtol=1e-6, equal_nan=True)
+    assert np.isnan(plotted[3])

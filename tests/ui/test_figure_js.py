@@ -63,3 +63,25 @@ def test_hover_readout_js_targets_readout_box_and_has_no_placeholders() -> None:
     """
     assert re.search(r"/\*[A-Z_]+\*/", _HOVER_READOUT_JS) is None
     assert f'"{HOVER_READOUT_ID}"' in _HOVER_READOUT_JS
+
+
+def test_hover_readout_js_reads_uniform_time_axis() -> None:
+    """The readout finds samples on traces sent with ``x0``/``dx``.
+
+    ``build_figure`` sends evenly spaced time as ``x0``/``dx`` with no ``x``
+    array, so the readout must index those traces from the spacing and the
+    resolved sample count rather than skip them for lacking ``x``.
+    """
+    for token in ("t.x0", "t.dx", "t._length"):
+        assert token in _HOVER_READOUT_JS
+
+
+def test_sweep_highlight_js_reads_uniform_time_axis() -> None:
+    """Sweep resolution indexes traces sent with ``x0``/``dx``.
+
+    Without this, hover-highlight and click-select would find no sweep on a
+    figure whose traces carry no ``x`` array.
+    """
+    sweep_js = _render_sweep_highlight_js(selected_sweep=-1)
+    for token in ("_fd.x0", "_fd.dx", "_fd._length"):
+        assert token in sweep_js

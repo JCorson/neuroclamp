@@ -16,6 +16,7 @@ from neuroclamp_ui.export import (
     export_filename,
     sweeps_to_csv,
 )
+from neuroclamp_ui.plotting import TraceVisibility, build_figure
 from neuroclamp_ui.sweep import Sweep
 
 
@@ -125,6 +126,26 @@ def test_round_trip_values() -> None:
     assert arr["V_mV_s01"] == pytest.approx(sweeps[0].voltage)
     assert arr["V_mV_s02"] == pytest.approx(sweeps[1].voltage)
     assert arr["ca_i_mM_s01"] == pytest.approx(1e-4)
+
+
+def test_export_is_unaffected_by_plotting() -> None:
+    """Export reads the sweeps, not the float32 values of the trace figure.
+
+    The voltage values are ones whose six-significant-digit text differs
+    between float64 and float32, so an export that read plotted values would
+    write different digits.
+    """
+    sweeps = [_sweep(offset=0.0), _sweep(offset=5.0)]
+    sweeps[0].voltage[1:3] = [-65.00004999, 2.0000049]
+    for v in sweeps[0].voltage[1:3]:
+        assert f"{v:.6g}" != f"{float(np.float32(v)):.6g}"
+    before = sweeps_to_csv(sweeps)
+    build_figure(sweeps, TraceVisibility(), CURRENT_CLAMP)
+    after = sweeps_to_csv(sweeps)
+    rows_before = [ln for ln in before.splitlines() if not ln.startswith("#")]
+    rows_after = [ln for ln in after.splitlines() if not ln.startswith("#")]
+    assert rows_after == rows_before
+    assert rows_after[2].split(",")[1] == "-65"
 
 
 def test_uneven_lengths_leave_empty_cells() -> None:

@@ -203,6 +203,13 @@ def test_multi_sweep_trace_figure_round_trips() -> None:
     put("tok-sweeps", fig)
     decoded = _strict_loads(get_bytes("tok-sweeps"))
     assert decoded == json.loads(fig.to_json())
+    # Compact payload: no per-trace time array, and float32 values.
+    for trace, sweep in zip(decoded["data"][::3], sweeps, strict=True):
+        assert "x" not in trace
+        assert trace["x0"] == 0.0
+        assert trace["dx"] == pytest.approx(20.0 / (n - 1))
+        assert trace["y"]["dtype"] == "f4"
+        np.testing.assert_allclose(_decode_array(trace["y"]), sweep.voltage, rtol=1e-6)
 
 
 def test_trace_uids_are_dropped() -> None:
