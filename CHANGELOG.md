@@ -50,6 +50,11 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- The trace plot appears sooner after a run, because the data sent to the
+  browser is about a quarter of the size: for example 15 MB instead of 59 MB
+  for CA1 Steady-State Inactivation. Plotted values keep about seven
+  significant digits, far more than the plot and hover readout show. Export
+  CSV is unchanged.
 - Hovering a multi-sweep plot in the app shows a small box beside the cursor
   with the nearest trace's quantity for every sweep, in place of a tooltip
   table of every quantity for every sweep that covered most of the plot.
