@@ -138,6 +138,20 @@ def test_pickle_round_trip_gives_equal_sweep() -> None:
     assert pickle.loads(pickle.dumps(s)) == s
 
 
+@pytest.mark.parametrize("protocol", [4, 5])
+def test_traces_stay_read_only_after_unpickling(protocol: int) -> None:
+    """Unpickled traces are read-only whatever the pickle protocol.
+
+    Args:
+        protocol: Pickle protocol; 4 is what Reflex uses for state.
+    """
+    s = pickle.loads(pickle.dumps(_make_sweep(), protocol=protocol))
+    with pytest.raises(ValueError):
+        s.voltage[0] = 0.0
+    with pytest.raises(ValueError):
+        s.channel_currents["INa"][0] = 0.0
+
+
 def test_equality_compares_trace_values() -> None:
     """Equal sweeps compare equal; one differing sample makes them unequal."""
     a = _make_sweep()

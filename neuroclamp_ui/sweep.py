@@ -1,6 +1,6 @@
 """Sweep data model for simulation result transfer and overlay display."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
 import numpy as np
 import numpy.typing as npt
@@ -105,10 +105,12 @@ class Sweep(BaseModel):
     Every trace is a 1-D float64 NumPy array marked read-only, so traces can
     be shared between sweeps without copying.  The constructor accepts any
     1-D array-like (lists included) and copies it; ``model_dump`` and JSON
-    dumps give lists of floats.  The read-only flag guards against accidental
-    writes but does not survive pickling with protocols below 5, so it is a
-    safeguard rather than a guarantee.  Voltage-clamp sweeps carry empty
-    ``voltage`` and ``dvdt`` arrays: test ``.size``, never truthiness.
+    dumps give lists of floats.  Unpickling marks the traces read-only again,
+    since pickle protocols below 5 (Reflex's state pickling among them) drop
+    the flag.  ``model_copy(update=...)`` skips validation, so traces passed
+    to it must already be read-only float64 arrays (see ``as_reference``).
+    Voltage-clamp sweeps carry empty ``voltage`` and ``dvdt`` arrays: test
+    ``.size``, never truthiness.
 
     Attributes:
         label: Display name shown in the plot legend.
@@ -137,6 +139,29 @@ class Sweep(BaseModel):
     clamp_mode: str
     channel_currents: dict[str, TraceArray] = {}
     channel_gating: dict[str, TraceArray] = {}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Restore a pickled sweep and mark its traces read-only again.
+
+        Args:
+            state: The pickled state, as produced by ``__getstate__``.
+        """
+        super().__setstate__(state)
+        for arr in self._all_traces():
+            arr.setflags(write=False)
+
+    def _all_traces(self) -> list[npt.NDArray[np.float64]]:
+        """Return every trace of the sweep, channel traces included.
+
+        Returns:
+            The top-level traces followed by the channel current and gating
+            traces.
+        """
+        return [
+            *(getattr(self, f) for f in _TRACE_FIELDS),
+            *self.channel_currents.values(),
+            *self.channel_gating.values(),
+        ]
 
     def __eq__(self, other: object) -> bool:
         """Compare sweeps field by field, comparing traces by value.
@@ -216,8 +241,8 @@ class Sweep(BaseModel):
         columns = list(result.dtype.names)
         empty = np.empty(0)
 
-        channel_currents = {}
-        channel_gating = {}
+        channel_currents: dict[str, npt.NDArray[np.float64]] = {}
+        channel_gating: dict[str, npt.NDArray[np.float64]] = {}
         for col in columns:
             if col in _RESERVED_COLUMNS:
                 continue
