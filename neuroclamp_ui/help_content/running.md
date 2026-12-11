@@ -24,6 +24,12 @@ trace per sweep:
 
 ![A multi-sweep F-I protocol](/screenshots/fi-curve.png)
 
+Hovering a multi-sweep plot shows a small box beside the cursor. It lists the
+quantity of the trace nearest the cursor (for example `h` or `I_Na`) for every
+sweep at the cursor's time, with the nearest sweep in bold. Move the cursor to
+another trace to read a different quantity. Only traces currently shown take
+part, so hiding a trace removes it from the readout.
+
 ## Sweep and trace controls
 
 The controls beneath the plot manage what is shown:
@@ -33,7 +39,8 @@ The controls beneath the plot manage what is shown:
 - **Traces** (the eye icon) opens a popover of checkboxes to show or hide
   individual traces — the voltage/current, per-channel currents, and gating
   variables available for the current model and mode.
-- The **crosshair** icon toggles hover tooltips on the plot.
+- The **crosshair** icon toggles hover tooltips on the plot, including the
+  multi-sweep readout.
 - **Store** saves the current trace as a translucent reference overlay (labeled
   *Stored 1*, *Stored 2*, …) so you can compare it against later runs.
   **Clear Stored** removes the overlays. Storing is unavailable for multi-sweep

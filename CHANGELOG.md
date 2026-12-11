@@ -50,6 +50,11 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- Hovering a multi-sweep plot in the app shows a small box beside the cursor
+  with the nearest trace's quantity for every sweep, in place of a tooltip
+  table of every quantity for every sweep that covered most of the plot.
+  The readout lists only the traces currently shown. Multi-sweep plots also
+  load faster, since hover tables are no longer sent with the figure.
 - Simulations run on the compiled Rust integrator by default
   (`backend="auto"`), for every neuron whose rates can be compiled, including
   every preset. Results differ from earlier releases only by floating-point
@@ -101,6 +106,9 @@ listed under **Changed** or **Removed**.
 
 ### Fixed
 
+- On multi-sweep plots in the app, hovering or clicking highlights the sweep
+  nearest the cursor, rather than the sweep nearest a point about 60 pixels
+  to its left.
 - `simulate_batch()` accepts the 2-D array from `build_protocol_from_preset()`
   directly, one sweep per row, instead of raising a `ValueError` about an
   ambiguous truth value. A `max_workers` below 1 now raises when

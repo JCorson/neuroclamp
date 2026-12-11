@@ -48,6 +48,7 @@ from neuroclamp_ui.state._common import (
     _PLOTLY_GD_JS,
 )
 from neuroclamp_ui.state._figure_js import (
+    _HOVER_READOUT_JS,
     _render_fetch_figure_js,
     _render_sweep_highlight_js,
 )
@@ -344,7 +345,9 @@ class SimulationState(rx.State):
         to update the figure's ``hovermode`` without triggering a full rebuild.
         When hover is disabled, ``hovermode`` is set to ``false``.  When
         re-enabled it is restored to ``"x unified"`` for single-sweep traces or
-        ``"x"`` for multi-sweep (I-V Curve) results.
+        ``"x"`` for multi-sweep (I-V Curve) results.  The multi-sweep hover
+        readout shows only while ``hovermode`` is not ``false``, so it follows
+        the toggle; disabling hover also hides a readout that is showing.
 
         Returns:
             A ``rx.call_script`` event that applies the relayout in-browser.
@@ -357,8 +360,13 @@ class SimulationState(rx.State):
             hovermode_js = "false"
         js = (
             f"{_PLOTLY_GD_JS}"
-            f"if(gd&&gd.layout)Plotly.relayout(gd,{{hovermode:{hovermode_js}}})"
+            f"if(gd&&gd.layout)Plotly.relayout(gd,{{hovermode:{hovermode_js}}});"
         )
+        if not self.show_hover:
+            js += (
+                f"var ro=document.getElementById('{constants.HOVER_READOUT_ID}');"
+                "if(ro)ro.style.display='none';"
+            )
         return rx.call_script(js)
 
     # ------------------------------------------------------------------ #
@@ -370,8 +378,8 @@ class SimulationState(rx.State):
         Called after any operation that triggers a full figure rebuild (run
         simulation, store trace, clear stored traces) so that traces the user
         has toggled off are correctly hidden again, the hover mode matches the
-        current ``show_hover`` flag, and sweep highlight listeners are
-        (re-)attached in multi-sweep mode.
+        current ``show_hover`` flag, and the sweep-highlight and hover-readout
+        listeners are (re-)attached in multi-sweep mode.
 
         Args:
             vis_st: Current VisibilityState instance providing show_* values.
@@ -407,6 +415,7 @@ class SimulationState(rx.State):
         is_multi = len(self._current_sweeps) > 1
         if is_multi:
             parts.append(self._sweep_highlight_js())
+            parts.append(_HOVER_READOUT_JS)
 
         if not parts:
             return None
@@ -424,7 +433,7 @@ class SimulationState(rx.State):
         Fetches ``/api/figure/{token}`` (JSON Plotly figure), calls
         ``Plotly.react`` to replace the current traces, then immediately
         re-applies the current visibility state (hidden traces, hover mode,
-        sweep-highlight listeners).
+        sweep-highlight and hover-readout listeners).
 
         The entire snippet is wrapped in ``setTimeout(async fn, 0)`` so it
         runs after the Reflex state flush has finished updating the DOM.
@@ -458,6 +467,7 @@ class SimulationState(rx.State):
             post_parts.append("Plotly.relayout(gd,{hovermode:false});")
         if len(self._current_sweeps) > 1:
             post_parts.append(self._sweep_highlight_js())
+            post_parts.append(_HOVER_READOUT_JS)
         post_js = "".join(post_parts)
 
         api_url = _get_config().api_url.rstrip("/")

@@ -2,9 +2,11 @@
 
 Checks that the app works end to end, not just that it serves pages: the
 browser connects to the Reflex backend, a simulation runs and its trace plot
-renders (which exercises the figure-fetch API), and Export CSV returns a CSV
-(which exercises the export API). Both APIs are reached through the app's
-configured backend URL, so a wrong ``REFLEX_API_URL`` fails here.
+renders (which exercises the figure-fetch API), Export CSV returns a CSV
+(which exercises the export API), and on a multi-sweep protocol hovering the
+plot shows the compact hover readout beside the cursor. Both APIs are reached
+through the app's configured backend URL, so a wrong ``REFLEX_API_URL`` fails
+here.
 
 CI runs this against the Docker image and against ``neuroclamp ui`` started
 from the built wheel; it works against any running app.
@@ -50,6 +52,31 @@ _DESCRIBE_PLOT = (
     " return JSON.stringify((g.data || []).map(d => ({type: d.type,"
     " x: d.x ? Object.keys(d.x).slice(0, 3) : null}))); }"
 )
+
+
+#: JS predicate: the trace plot shows a multi-sweep result (traces from more
+#: than one sweep, identified by ``meta.sweep``) and the hover readout has
+#: attached its listeners, which happens only after ``Plotly.react`` resolves.
+_MULTI_SWEEP_RENDERED = (
+    f"() => {{ const g = {_GRAPH_DIV};"
+    " return !!(g && g.data && g.data.some(d => d.meta && d.meta.sweep > 0)"
+    " && window._psReadout && window._psReadout._cleanup); }"
+)
+
+#: JS returning the page coordinates of the center of the response subplot and
+#: the number of sweeps, from Plotly's computed layout.
+_RESPONSE_CENTER = (
+    f"() => {{ const g = {_GRAPH_DIV}; const r = g.getBoundingClientRect();"
+    " const fl = g._fullLayout; const xa = fl.xaxis, ya = fl.yaxis;"
+    " const sweeps = new Set(g.data.filter(d => d.meta && d.meta.sweep >= 0)"
+    ".map(d => d.meta.sweep));"
+    " return {x: r.left + xa._offset + xa._length / 2,"
+    " y: r.top + ya._offset + ya._length / 2,"
+    " plotWidth: xa._length, sweeps: sweeps.size}; }"
+)
+
+#: Id of the multi-sweep hover readout box (``constants.HOVER_READOUT_ID``).
+_READOUT = "#ps-hover-readout"
 
 
 class SmokeTestError(Exception):
@@ -138,6 +165,62 @@ def _export_csv(page: Page) -> None:
     print(f"ok: Export CSV returned {len(rows) - 1} data rows")
 
 
+def _check_hover_readout(page: Page) -> None:
+    """Hover a multi-sweep plot and check the compact readout beside the cursor.
+
+    Runs the I-V Curve preset, moves the mouse to the center of the response
+    subplot, and checks that the readout lists one row per sweep, stays small,
+    leaves the cursor uncovered, and hides again when the mouse leaves.
+
+    Args:
+        page: The Playwright page driving the app.
+
+    Raises:
+        SmokeTestError: If the readout does not appear, has the wrong rows,
+            covers the cursor, or does not hide.
+    """
+    page.locator("#ps-protocol-panel").get_by_role("combobox").first.click()
+    page.get_by_role("option", name="I-V Curve", exact=True).click()
+    page.get_by_role("button", name="Run", exact=True).first.click()
+    try:
+        page.wait_for_function(_MULTI_SWEEP_RENDERED, timeout=60_000)
+    except PlaywrightTimeout as exc:
+        raise SmokeTestError("the I-V Curve preset did not render sweeps") from exc
+    target = page.evaluate(_RESPONSE_CENTER)
+    # Several steps, so a mousemove still arrives if the first one is missed.
+    page.mouse.move(target["x"] - 10, target["y"])
+    page.mouse.move(target["x"], target["y"], steps=5)
+    readout = page.locator(_READOUT)
+    try:
+        readout.wait_for(state="visible", timeout=5_000)
+    except PlaywrightTimeout as exc:
+        raise SmokeTestError("hovering the multi-sweep plot showed no readout") from exc
+    rows = readout.locator("tr").count()
+    if rows != target["sweeps"] + 1:
+        raise SmokeTestError(
+            f"readout has {rows} rows, expected a header and {target['sweeps']} sweeps"
+        )
+    box = readout.bounding_box()
+    if box is None:
+        raise SmokeTestError("the readout has no layout box")
+    covers_cursor = (
+        box["x"] <= target["x"] <= box["x"] + box["width"]
+        and box["y"] <= target["y"] <= box["y"] + box["height"]
+    )
+    if covers_cursor:
+        raise SmokeTestError("the readout covers the point under the cursor")
+    if box["width"] > target["plotWidth"] / 2:
+        raise SmokeTestError(
+            f"the readout is {box['width']:.0f} px wide, over half the plot"
+        )
+    page.mouse.move(1, 1)
+    try:
+        readout.wait_for(state="hidden", timeout=5_000)
+    except PlaywrightTimeout as exc:
+        raise SmokeTestError("the readout stayed visible off the plot") from exc
+    print(f"ok: hover readout listed {target['sweeps']} sweeps beside the cursor")
+
+
 def main() -> int:
     """Run every smoke-test check against ``BASE_URL``.
 
@@ -152,6 +235,7 @@ def main() -> int:
             _connect(page)
             _run_simulation(page)
             _export_csv(page)
+            _check_hover_readout(page)
         except SmokeTestError as exc:
             print(f"FAILED: {exc}", file=sys.stderr)
             return 1

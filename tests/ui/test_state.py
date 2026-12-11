@@ -9,7 +9,9 @@ The environment variable is set at import time so the substate metaclass
 registration does not see a non-testing environment.
 """
 
+import json
 import os
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -52,6 +54,7 @@ from neuroclamp_ui.presets import (  # noqa: E402
     neuron_to_ui_state,
 )
 from neuroclamp_ui.state import SimulationState  # noqa: E402
+from neuroclamp_ui.state._figure_js import _HOVER_READOUT_JS  # noqa: E402
 from neuroclamp_ui.state.analysis import AnalysisState  # noqa: E402
 from neuroclamp_ui.state.log import LogState  # noqa: E402
 from neuroclamp_ui.state.neuron import NeuronState  # noqa: E402
@@ -1168,6 +1171,55 @@ def test_toggle_hover_twice_restores_original_state() -> None:
     s.toggle_hover()
     s.toggle_hover()
     assert s.show_hover is original
+
+
+def _script_text(event: Any) -> str:
+    """Return the JavaScript source carried by an ``rx.call_script`` event.
+
+    Args:
+        event: The event spec returned by an event handler.
+
+    Returns:
+        The script source, decoded from the JS string literal Reflex renders.
+    """
+    return json.loads(str(event.args[0][1]))
+
+
+def test_toggle_hover_off_hides_hover_readout() -> None:
+    """Turning hover off also hides a multi-sweep readout that is showing."""
+    s = _make_state()
+    s._current_sweeps = [_make_sweep(), _make_sweep()]
+    script = _script_text(s.toggle_hover())
+    assert "hovermode:false" in script
+    assert constants.HOVER_READOUT_ID in script
+
+
+def test_toggle_hover_on_restores_multi_sweep_hovermode() -> None:
+    """Turning hover back on restores the multi-sweep hovermode the readout needs."""
+    s = _make_state()
+    s._current_sweeps = [_make_sweep(), _make_sweep()]
+    s.show_hover = False
+    script = _script_text(s.toggle_hover())
+    assert 'hovermode:"x"' in script
+    assert constants.HOVER_READOUT_ID not in script
+
+
+def test_figure_js_attaches_hover_readout_for_multi_sweep() -> None:
+    """Multi-sweep figure renders (re-)attach the hover readout module."""
+    s = _make_state()
+    s._current_sweeps = [_make_sweep(), _make_sweep()]
+    vis = _make_visibility_state()
+    assert _HOVER_READOUT_JS in (s._apply_visibility_js(vis) or "")
+    assert _HOVER_READOUT_JS in s._build_fetch_figure_js("token", vis)
+
+
+def test_figure_js_omits_hover_readout_for_single_sweep() -> None:
+    """Single-sweep figure renders keep the Plotly tooltip and skip the readout."""
+    s = _make_state()
+    s._current_sweeps = [_make_sweep()]
+    vis = _make_visibility_state()
+    assert _HOVER_READOUT_JS not in (s._apply_visibility_js(vis) or "")
+    assert _HOVER_READOUT_JS not in s._build_fetch_figure_js("token", vis)
 
 
 # ---------------------------------------------------------------------------

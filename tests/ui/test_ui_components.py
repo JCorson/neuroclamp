@@ -292,6 +292,14 @@ def test_trace_display_renders_without_error():
     trace_display()
 
 
+def test_trace_display_contains_hover_readout_box():
+    """The plot container renders the box the multi-sweep hover readout fills."""
+    from neuroclamp_ui.components.trace_display import trace_display
+    from neuroclamp_ui.constants import HOVER_READOUT_ID
+
+    assert HOVER_READOUT_ID in str(trace_display())
+
+
 def test_tau_v_plot_helper_renders_without_error():
     """The private _tau_v_plot helper instantiates without raising.
 
