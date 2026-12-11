@@ -142,9 +142,10 @@ def test_export_is_unaffected_by_plotting() -> None:
     before = sweeps_to_csv(sweeps)
     build_figure(sweeps, TraceVisibility(), CURRENT_CLAMP)
     after = sweeps_to_csv(sweeps)
-    strip = lambda csv: [ln for ln in csv.splitlines() if not ln.startswith("#")]  # noqa: E731
-    assert strip(after) == strip(before)
-    assert strip(after)[2].split(",")[1] == "-65"
+    rows_before = [ln for ln in before.splitlines() if not ln.startswith("#")]
+    rows_after = [ln for ln in after.splitlines() if not ln.startswith("#")]
+    assert rows_after == rows_before
+    assert rows_after[2].split(",")[1] == "-65"
 
 
 def test_uneven_lengths_leave_empty_cells() -> None:
