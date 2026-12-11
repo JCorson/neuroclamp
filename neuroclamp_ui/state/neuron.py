@@ -154,7 +154,11 @@ class NeuronState(rx.State):
 
     @rx.var
     def E_L(self) -> float:
-        """Effective leak reversal in mV (g_max-weighted average of E_NaL and E_KL)."""
+        """Effective leak reversal in mV (g_max-weighted average of E_NaL and E_KL).
+
+        With both leak conductances at zero the average is undefined, and the
+        preset's starting voltage is shown instead.
+        """
         e_na = float(neuroclamp.nernst_potential(1, self.T, self.Na_out, self.Na_in))
         e_k = float(neuroclamp.nernst_potential(1, self.T, self.K_out, self.K_in))
         g_nal = self.nal_g_max

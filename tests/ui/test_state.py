@@ -2747,3 +2747,23 @@ def test_zero_current_potential_display_without_a_root() -> None:
         setattr(ns, name, value)
     ns.K_out = 50.0
     assert ns.zero_current_potential == "—"
+
+
+@pytest.mark.parametrize(
+    ("preset_name", "expected"),
+    [(STN, "-37.06 mV (unstable)"), (DOPAMINERGIC, "—")],
+)
+def test_zero_current_potential_display_for_spontaneous_presets(
+    preset_name: str, expected: str
+) -> None:
+    """A pacemaker reads as unstable; a search that does not converge as a dash.
+
+    Args:
+        preset_name: Name of a spontaneously firing preset.
+        expected: The displayed zero-current potential.
+    """
+    ns = _make_neuron_state()
+    ns.active_neuron_type = preset_name
+    for name, value in neuron_to_ui_state(NEURON_PRESETS[preset_name]()).items():
+        setattr(ns, name, value)
+    assert ns.zero_current_potential == expected

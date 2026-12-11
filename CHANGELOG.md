@@ -49,8 +49,8 @@ listed under **Changed** or **Removed**.
   declare it is treated as Ca²⁺-dependent.
 - A read-only **Zero-current potential** under Reversal Potentials in the
   app's Neuron Parameters panel: the cell's resting potential, computed from
-  its current settings, or marked "(unstable)" for a cell that fires
-  spontaneously.
+  its current settings, marked "(unstable)" for a cell that fires
+  spontaneously, or "—" when none is found.
 - `is_stable_equilibrium(neuron, v, ca_i)` reports whether an equilibrium,
   such as the one `find_coupled_equilibrium()` returns, is stable: a true
   resting potential that the cell stays at, rather than the zero-current
