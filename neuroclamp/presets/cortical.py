@@ -101,7 +101,7 @@ def make_cortical_pyramidal() -> Neuron:
 
         1. Fast-Na slow inactivation (sNa12, via ``make_nav12_channel``) —
            closes the residual fast-Na h-tail during prolonged depolarization.
-           Fleidervish & Gutnick (1996) characterised this gate directly in
+           Fleidervish & Gutnick (1996) characterized this gate directly in
            cortical pyramidal cells; g_Na=70 mS/cm² compensates for the ~8 %
            rest-state availability reduction (sNa12_inf ≈ 0.92 at −70 mV).
         2. INaP slow inactivation (sNaP, via ``make_inap_channel``) — removes

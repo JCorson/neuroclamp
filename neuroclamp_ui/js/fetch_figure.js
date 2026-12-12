@@ -5,7 +5,7 @@
 // substituted server-side by SimulationState._build_fetch_figure_js:
 //   API_URL          -> base URL from Reflex config (no trailing slash)
 //   TOKEN            -> uuid4 hex identifying the figure in the store
-//   DARK_AXIS_STYLE  -> JSON object of axis colour overrides
+//   DARK_AXIS_STYLE  -> JSON object of axis color overrides
 //   POST_JS          -> additional JS to run after Plotly.react (visibility
 //                       reapply, hover, sweep highlight)
 //
@@ -71,7 +71,7 @@ setTimeout(async function () {
 
     // Dark-mode layout overrides.  The server builds the figure with
     // plotly_white; on a dark surface we override transparent backgrounds,
-    // text/axis colours, and gridlines (plotly_white's near-white grid is
+    // text/axis colors, and gridlines (plotly_white's near-white grid is
     // very prominent against a dark paper).
     var _dark = document.documentElement.classList.contains("dark");
     var _layout = Object.assign({}, fig.layout);

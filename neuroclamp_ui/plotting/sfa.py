@@ -7,7 +7,7 @@ from neuroclamp_ui.plotting._layout import ANALYSIS_FIGURE_LAYOUT
 
 
 def build_sfa_figure(sfa_data: dict) -> go.Figure:
-    """Build a Plotly SFA figure from serialised spike-frequency adaptation data.
+    """Build a Plotly SFA figure from serialized spike-frequency adaptation data.
 
     Each curve represents one current clamp sweep and is plotted as
     instantaneous firing frequency (Hz) vs. spike interval index (1-indexed).
@@ -23,7 +23,7 @@ def build_sfa_figure(sfa_data: dict) -> go.Figure:
             ``"adaptation_index"`` (float), and ``"label"`` (str).
 
     Returns:
-        A Plotly :class:`go.Figure` ready to be serialised and sent to the UI.
+        A Plotly :class:`go.Figure` ready to be serialized and sent to the UI.
     """
     curves = sfa_data.get("curves", [])
     fig = go.Figure()

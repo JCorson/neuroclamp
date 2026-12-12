@@ -19,7 +19,7 @@ def build_inactivation_figure(inactivation_data: dict) -> go.Figure:
             ``fit_voltages``, and ``fit_h_normalized``.
 
     Returns:
-        A Plotly :class:`go.Figure` ready to be serialised and sent to the UI.
+        A Plotly :class:`go.Figure` ready to be serialized and sent to the UI.
     """
     prepulse_voltages = inactivation_data["prepulse_voltages"]
     h_norm = inactivation_data["h_normalized"]

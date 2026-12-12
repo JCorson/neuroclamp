@@ -8,7 +8,7 @@ from neuroclamp_ui.plotting._layout import ANALYSIS_FIGURE_LAYOUT
 
 
 def build_phase_plane_figure(phase_plane_data: dict) -> go.Figure:
-    """Build a V vs dV/dt phase-plane figure from serialised sweep data.
+    """Build a V vs dV/dt phase-plane figure from serialized sweep data.
 
     Renders one trace per sweep.  In single-sweep runs the trace uses the
     standard current-clamp color; in multi-sweep runs each sweep is drawn

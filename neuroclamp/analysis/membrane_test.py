@@ -1,4 +1,4 @@
-"""Dedicated membrane test for passive membrane property characterisation.
+"""Dedicated membrane test for passive membrane property characterization.
 
 Provides :func:`run_membrane_test` which applies a fixed small hyperpolarizing
 current step to a **passive-only** copy of the neuron and extracts its input

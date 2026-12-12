@@ -6,7 +6,7 @@ from neuroclamp_ui.plotting._layout import ANALYSIS_FIGURE_LAYOUT
 
 
 def build_iv_figure(iv_data: dict) -> go.Figure:
-    """Build a Plotly I-V curve figure from serialised I-V analysis results.
+    """Build a Plotly I-V curve figure from serialized I-V analysis results.
 
     Renders three traces: peak inward current (red, solid), peak outward
     current (orange, solid), and steady-state current (blue, dashed) plotted
@@ -20,7 +20,7 @@ def build_iv_figure(iv_data: dict) -> go.Figure:
             list of floats sorted by ascending voltage.
 
     Returns:
-        A Plotly :class:`go.Figure` ready to be serialised and sent to the UI.
+        A Plotly :class:`go.Figure` ready to be serialized and sent to the UI.
     """
     voltages = iv_data["voltages"]
     fig = go.Figure()

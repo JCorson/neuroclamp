@@ -61,7 +61,7 @@ def _ms_to_samples(ms: float) -> int:
 def test_stn_spontaneous_pacemaking(stn_ap_shape_result) -> None:
     """STN fires autonomously at 5–50 Hz without injected current.
 
-    Bevan & Wilson (1999) characterise the STN as a tonic pacemaker
+    Bevan & Wilson (1999) characterize the STN as a tonic pacemaker
     sustained intrinsically by INaP and Ih.  The driven 2 µA/cm²
     operating point is exercised by ``test_repetitive_firing_preset``
     in ``test_preset_protocols.py``.

@@ -362,7 +362,7 @@ def test_pk_fast_na_slow_inactivation_engages_during_drive(
     suprathreshold step, abolishing the residual fast-Na h-tail that would
     otherwise pin the cell on a depolarization plateau.  Carter & Bean 2009
     directly studied cerebellar Purkinje cells, so this is the cell type
-    the paper actually characterised.
+    the paper actually characterized.
     """
     n_pre = _ms_to_samples(100.0)
     n_step = _ms_to_samples(_PK_DEPOL_DRIVE_MS)

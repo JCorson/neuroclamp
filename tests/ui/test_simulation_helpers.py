@@ -8,7 +8,7 @@ disagree, and the duty-cycle invariant that silent CC sweeps still count
 toward the denominator.
 
 Tests that would only re-state implementation details (exact dict key sets,
-pure pass-through serialisers) live in the e2e suite by virtue of the UI
+pure pass-through serializers) live in the e2e suite by virtue of the UI
 consuming the same dicts.
 """
 
@@ -35,7 +35,7 @@ from neuroclamp_ui.state._analysis_format import (  # noqa: E402
     _compute_multi_sweep_ca_transient_data,
     _fmt_optional,
     _format_ca_transient_dict,
-    _serialise_burst_summary,
+    _serialize_burst_summary,
 )
 from neuroclamp_ui.sweep import Sweep  # noqa: E402
 
@@ -230,7 +230,7 @@ def test_format_ca_transient_dict_none_tau_is_em_dash() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_serialise_burst_summary_always_emits_threshold_and_method() -> None:
+def test_serialize_burst_summary_always_emits_threshold_and_method() -> None:
     """The summary surfaces the threshold + method even when no bursts exist.
 
     The UI relies on this so it can show *which* threshold the analyzer
@@ -248,7 +248,7 @@ def test_serialise_burst_summary_always_emits_threshold_and_method() -> None:
         isi_threshold_ms=12.0,
         threshold_method="default-fixed",
     )
-    out = _serialise_burst_summary(result)
+    out = _serialize_burst_summary(result)
     assert out["isi_threshold_ms"] == "12.0"
     assert out["threshold_method"] == "default-fixed"
 

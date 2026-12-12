@@ -26,7 +26,7 @@ def build_tau_v_figure(tau_v_data: dict) -> go.Figure:
             ``has_double_exp``.  Each list runs parallel to ``voltages``.
 
     Returns:
-        A Plotly :class:`go.Figure` ready to be serialised and sent to the UI.
+        A Plotly :class:`go.Figure` ready to be serialized and sent to the UI.
     """
     voltages = tau_v_data["voltages"]
     fig = go.Figure()

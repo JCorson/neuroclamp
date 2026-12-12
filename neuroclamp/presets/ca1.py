@@ -136,7 +136,7 @@ def make_ca1_pyramidal() -> Neuron:
 
         1. Fast-Na slow inactivation (sNa12, via ``make_nav12_channel``) —
            closes the residual fast-Na h-tail during prolonged depolarization.
-           Mickus, Jung & Spruston (1999) characterised this gate directly
+           Mickus, Jung & Spruston (1999) characterized this gate directly
            in CA1 pyramidal cells.  g_Na=60 mS/cm² compensates for the
            train-long sNa12 accumulation.
         2. INaP slow inactivation (sNaP, via ``make_inap_channel``) — removes
