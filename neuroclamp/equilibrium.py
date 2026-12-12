@@ -8,7 +8,8 @@ steady-state gating variables.
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING, NamedTuple
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.optimize import brentq
@@ -187,7 +188,8 @@ def find_coupled_equilibrium(
     return solution.v, solution.ca_i
 
 
-class _CoupledSolution(NamedTuple):
+@dataclass(frozen=True)
+class _CoupledSolution:
     """Result of the coupled (V, Ca²⁺) fixed-point search.
 
     Attributes:
