@@ -66,10 +66,23 @@ The read-only **Reversal Potentials** grid shows the computed equilibrium
 potentials for **Na⁺**, **K⁺**, **Leak**, and **Ca²⁺** (in mV), updating live as
 you change concentrations or temperature.
 
-Below it, **Zero-current potential** shows the voltage at which the membrane
-currents cancel, computed from all the current settings. For a quiescent cell
-this is its resting potential. For a cell that fires spontaneously it is marked
-*(unstable)*: the cell fires away from it rather than resting there. A dash
-means none was found: either there is no such voltage between −100 and
+Below it, one more row shows the voltage at which the membrane currents
+cancel, computed from all the current settings. Its label depends on whether
+the cell would stay at that voltage:
+
+- **Resting potential** — the voltage is stable: a cell placed there stays
+  there, so it is the cell's resting membrane potential. This is the case for
+  quiescent cells such as the squid axon and the cortical pyramidal neuron.
+- **Zero-current potential**, marked *(unstable)* — the currents cancel at
+  this voltage, but any small disturbance grows, so the cell fires away from it
+  instead of resting there. Cells that fire spontaneously (Purkinje,
+  subthalamic and thalamic reticular neurons) have no resting potential, only
+  this unstable point.
+
+A dash means none was found: either there is no such voltage between −100 and
 −20 mV, for example when most conductances are switched off, or the search did
 not settle on one, as for the SNc dopaminergic neuron.
+
+Changing a concentration or a conductance can move a cell from one case to the
+other. For example, enough extra K⁺ leak stops a pacemaker firing and gives it
+a resting potential.

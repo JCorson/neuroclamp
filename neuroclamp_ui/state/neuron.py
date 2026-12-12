@@ -19,6 +19,15 @@ _NEURON_FLOAT_FIELDS: list[str] = list(presets.NEURON_CONFIG_SCALAR_FIELDS)
 
 _CHANNEL_FLOAT_FIELDS: list[str] = [ch.g_max_field for ch in CHANNELS]
 
+# Every state var the configured neuron is built from.  Computed vars that
+# build the neuron declare these explicitly, because the fields are read by
+# name and automatic dependency tracking cannot see them.
+_NEURON_CONFIG_DEPS: list[str] = [
+    "active_neuron_type",
+    *presets.NEURON_CONFIG_SCALAR_FIELDS,
+    *_CHANNEL_FLOAT_FIELDS,
+]
+
 
 #: NeuronState scalar fields that affect the passive-only membrane test.
 #: Per-channel ``g_max`` values for ungated channels are appended dynamically
@@ -175,22 +184,28 @@ class NeuronState(rx.State):
         """Calcium reversal potential in mV (z=+2)."""
         return float(neuroclamp.nernst_potential(2, self.T, self.Ca_out, self.Ca_in))
 
-    @rx.var(
-        deps=[
-            "active_neuron_type",
-            *presets.NEURON_CONFIG_SCALAR_FIELDS,
-            *_CHANNEL_FLOAT_FIELDS,
-        ],
-        auto_deps=False,
-    )
+    @rx.var(deps=_NEURON_CONFIG_DEPS, auto_deps=False)
+    def zero_current_label(self) -> str:
+        """Label for the zero-current potential row.
+
+        A stable zero-current potential is the cell's resting potential, and
+        is labeled so.  A spontaneously firing cell has no resting potential:
+        its zero-current point is unstable, and is labeled "Zero-current
+        potential".  When none is found, the row keeps the "Resting
+        potential" label.
+        """
+        point = find_starting_point(self._configured_neuron())
+        if point.zero_current_v is not None and not point.stable:
+            return "Zero-current potential"
+        return "Resting potential"
+
+    @rx.var(deps=_NEURON_CONFIG_DEPS, auto_deps=False)
     def zero_current_potential(self) -> str:
         """Zero-current potential in mV, formatted for display.
 
         This is the resting potential of a quiescent cell.  A spontaneously
         firing cell's zero-current potential is marked "(unstable)", and an
-        em dash stands for no zero-current potential in the search range.
-        Dependencies are declared explicitly because the neuron is built from
-        fields read by name.
+        em dash stands for no zero-current potential found.
         """
         point = find_starting_point(self._configured_neuron())
         if point.zero_current_v is None:

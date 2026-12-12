@@ -47,10 +47,12 @@ listed under **Changed** or **Removed**.
 - `Rate.uses_calcium` reports whether a rate depends on intracellular Ca²⁺.
   Expressions derive it automatically; a custom `Rate` subclass that does not
   declare it is treated as Ca²⁺-dependent.
-- A read-only **Zero-current potential** under Reversal Potentials in the
-  app's Neuron Parameters panel: the cell's resting potential, computed from
-  its current settings, marked "(unstable)" for a cell that fires
-  spontaneously, or "—" when none is found.
+- A read-only row under Reversal Potentials in the app's Neuron Parameters
+  panel that shows the voltage at which the membrane currents cancel,
+  computed from the current settings. It is labeled **Resting potential**
+  when that voltage is stable, and **Zero-current potential**, marked
+  "(unstable)", for a cell that fires spontaneously and so has no resting
+  potential. It shows "—" when no such voltage is found.
 - `is_stable_equilibrium(neuron, v, ca_i)` reports whether an equilibrium,
   such as the one `find_coupled_equilibrium()` returns, is stable: a true
   resting potential that the cell stays at, rather than the zero-current

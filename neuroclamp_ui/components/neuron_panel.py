@@ -325,7 +325,7 @@ def neuron_panel() -> rx.Component:
             columns="2",
         ),
         rx.hstack(
-            rx.text("Zero-current potential", size="2", color="gray"),
+            rx.text(NeuronState.zero_current_label, size="2", color="gray"),
             rx.text(NeuronState.zero_current_potential, size="2"),
             width="100%",
             id="ps-zero-current-potential",
