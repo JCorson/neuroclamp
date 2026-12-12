@@ -77,9 +77,12 @@ A substantia nigra pars compacta dopaminergic neuron (Canavier/Komendantov
 kinetics). Carries dopaminergic sodium and potassium channels, a low-voltage-
 activated Cav1.3 L-type calcium current, an SNc-tuned persistent sodium current,
 an SK calcium-activated potassium current, and Ih, with calcium dynamics. Fires
-a slow, regular tonic pacemaker rhythm; Ih drives prominent sag and an Ih-
-mediated rebound spike. This single-compartment model has no T-type calcium
-current and does not reproduce depolarization block.
+a regular tonic pacemaker rhythm of about 8 Hz, at the top of the in-vitro
+range, and has no stable resting state at its default settings; reducing the
+persistent sodium current gives it a silent one. Ih drives prominent sag and an
+Ih-mediated rebound spike. This single-compartment model has no T-type calcium
+current, does not reproduce depolarization block, and clears calcium faster than
+measured neurons do.
 
 ### Thalamic Relay Neuron
 

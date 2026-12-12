@@ -13,6 +13,8 @@ phenotype requires dendritic Na inactivation that this representation lacks.
 Tracked in #323.
 """
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -73,7 +75,7 @@ def test_da_spontaneous_pacemaking(da_neuron: Neuron) -> None:
     Grace & Bunney 1984: 1–5 Hz; Wilson & Callaway 2000: ~3 Hz; Liss &
     Roeper 2008: 1–8 Hz; Tucker et al. 2012 controls: 4–6 Hz.  The (4.0,
     8.0) band is a regression guard inside this published window.  The
-    model measures ~7 Hz at zero current — the strong SK pull required to
+    model measures ~8 Hz at zero current — the strong SK pull required to
     clear the post-spike Na window plateau (without that pull, V hangs
     pathologically at −30 mV for 20+ ms after each spike) places the cell
     at the upper end of the in-vitro range.  Pacemaking proceeds through
@@ -92,6 +94,64 @@ def test_da_spontaneous_pacemaking(da_neuron: Neuron) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "v_start,ca_start",
+    [
+        (-55.0, 1.0e-4),
+        # A subthreshold state where tonic SK, Ih and the leaks nearly balance
+        # the inward currents.
+        (-63.96, 1.2123e-4),
+        (-45.0, 1.0e-4),
+        (-75.0, 1.0e-4),
+        (-90.0, 1.0e-4),
+    ],
+)
+def test_da_paces_from_any_starting_state(
+    da_neuron: Neuron, v_start: float, ca_start: float
+) -> None:
+    """With no stimulus, the cell ends up pacing wherever it starts.
+
+    Args:
+        da_neuron: The SNc dopaminergic neuron.
+        v_start: Starting membrane voltage in mV.
+        ca_start: Starting intracellular Ca²⁺ concentration in mM.
+    """
+    assert da_neuron.calcium_dynamics is not None
+    neuron = replace(
+        da_neuron,
+        v_rest=v_start,
+        calcium_dynamics=replace(da_neuron.calcium_dynamics, ca_init=ca_start),
+    )
+    result = simulate_current_clamp(
+        neuron, current_external=np.zeros(_ms_to_samples(4000.0))
+    )
+    late = result["voltage"][_ms_to_samples(2000.0) :]
+    spikes = np.count_nonzero((late[1:] > 0.0) & (late[:-1] <= 0.0))
+    assert spikes >= 10
+
+
+def test_da_keeps_pacing_with_ih_blocked(da_neuron: Neuron) -> None:
+    """Blocking Ih leaves the cell pacing.
+
+    Ih sets the pacemaker rate in only a subset of SNc DA neurons and is not
+    needed for pacemaking (Neuhoff et al. 2002, J. Neurosci. 22:1290).
+
+    Args:
+        da_neuron: The SNc dopaminergic neuron.
+    """
+    channels = tuple(
+        replace(ch, g_max=0.0) if ch.name == "Ih" else ch for ch in da_neuron.channels
+    )
+    result = simulate_current_clamp(
+        replace(da_neuron, channels=channels),
+        current_external=np.zeros(_ms_to_samples(_DA_SPONT_DURATION_MS)),
+    )
+    ap = analyze_aps_from_result(result)
+    assert_ap_shape(
+        ap, reference=_DA_REFERENCE, firing_rate_hz=(4.0, 8.0), min_spike_count=20
+    )
+
+
 # ---------------------------------------------------------------------------
 # Modest depolarization sustains firing.
 # ---------------------------------------------------------------------------
@@ -104,7 +164,7 @@ def test_da_modest_step_sustains_firing(da_neuron: Neuron) -> None:
     current at long sustained drive (Tucker et al. 2012); for a 50 pF cell
     that is roughly 2 µA/cm².  A 1 µA/cm² step sits well inside the
     regular-firing range; 2 s of 1 µA/cm² should produce sustained firing
-    accelerated above the zero-current rate (~4 Hz) but still in a band
+    accelerated above the zero-current rate (~8 Hz) but still in a band
     consistent with regular tonic mode (1–15 Hz).
     """
     protocol = step_current(

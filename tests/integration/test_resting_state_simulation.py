@@ -58,7 +58,7 @@ def test_pacemaker_still_fires_spontaneously(preset_name: str) -> None:
     """Starting a pacemaker from its preset voltage keeps it firing.
 
     Started at its unstable zero-current point instead, the cell would go into
-    depolarization block (or, for the dopaminergic cell, fall silent).
+    depolarization block; the dopaminergic cell paces from either.
 
     Args:
         preset_name: Name of a pacemaking neuron preset.

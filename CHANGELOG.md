@@ -60,6 +60,11 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- The SNc dopaminergic preset no longer has a silent stable state near −64 mV
+  that it could fall into and stay in. Its persistent Na⁺ conductance is
+  0.03 mS/cm² instead of 0.012, so it paces from any starting state, at about
+  8 Hz instead of 7 Hz, and keeps pacing with Ih blocked. Simulation results
+  for this preset change.
 - Current-clamp runs in the app start at the cell's resting potential,
   computed from its ion concentrations and conductances, so a run with no
   stimulus is flat from the first sample, also after you change a
