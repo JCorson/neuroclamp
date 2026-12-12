@@ -109,8 +109,10 @@ class Sweep(BaseModel):
     since pickle protocols below 5 (Reflex's state pickling among them) drop
     the flag.  ``model_copy(update=...)`` skips validation, so traces passed
     to it must already be read-only float64 arrays (see ``as_reference``).
-    Voltage-clamp sweeps carry empty ``voltage`` and ``dvdt`` arrays: test
-    ``.size``, never truthiness.
+    ``voltage`` and ``dvdt`` are empty for a result without a ``voltage``
+    column (test ``.size``, never truthiness); a voltage-clamp sweep holds the
+    command voltage there.  ``channel_gating`` also holds ``ca_i`` (mM) when
+    the neuron has Ca²⁺ dynamics.
 
     Attributes:
         label: Display name shown in the plot legend.
