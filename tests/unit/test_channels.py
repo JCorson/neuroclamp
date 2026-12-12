@@ -1,7 +1,9 @@
 """Tests for the ion channel framework.
 
-Covers IonChannel math, GatingVariable steady states, Ih kinetics,
-backward compatibility with no additional channels, and validation errors.
+Covers IonChannel math, gate kinetics and validation errors, without
+running a simulation (see ``tests/integration/test_channels_simulation.py``).
+Gates are taken from the public channel factories, so the tests check the
+kinetics a simulation uses rather than how the rates are defined.
 The trailing "Core (HH-style) channels" section also covers HH52 rate
 functions and the per-preset Na/K factory variants (Pospischil, Nav1.1,
 Nav1.2, Mainen-Sejnowski, STN, Purkinje, Dopaminergic).
@@ -54,6 +56,7 @@ from neuroclamp.channels import (
     make_ika_channel,
     make_ikca_channel,
     make_ikir_channel,
+    make_ikv31_channel,
     make_im_channel,
     make_inap_channel,
     make_inar_channel,
@@ -89,80 +92,92 @@ from neuroclamp.channels import (
     trn_alpha_m,
     trn_beta_h,
 )
-from neuroclamp.channels.auxiliary import (
-    _alpha_a,
-    _alpha_b,
-    _alpha_d,
-    _alpha_dn,
-    _alpha_dt,
-    _alpha_f,
-    _alpha_fn,
-    _alpha_ft,
-    _alpha_hr,
-    _alpha_kATP,
-    _alpha_kir,
-    _alpha_p,
-    _alpha_q,
-    _alpha_r,
-    _alpha_s,
-    _alpha_sNaP,
-    _alpha_w,
-    _beta_a,
-    _beta_b,
-    _beta_d,
-    _beta_dn,
-    _beta_dt,
-    _beta_f,
-    _beta_fn,
-    _beta_ft,
-    _beta_hr,
-    _beta_kATP,
-    _beta_kir,
-    _beta_p,
-    _beta_q,
-    _beta_r,
-    _beta_s,
-    _beta_sNaP,
-    _beta_w,
-)
-from neuroclamp.channels.pospischil import (
-    _nav11_alpha_sNa,
-    _nav11_beta_sNa,
-    _nav12_alpha_sNa,
-    _nav12_beta_sNa,
-)
-from neuroclamp.channels.purkinje import _purkinje_alpha_sNa, _purkinje_beta_sNa
-from neuroclamp.channels.snc import (
-    _alpha_sNaP_snc,
-    _beta_sNaP_snc,
-    _dopaminergic_alpha_sNa,
-    _dopaminergic_beta_sNa,
-)
-from neuroclamp.channels.stn import (
-    _stn_alpha_h,
-    _stn_alpha_m,
-    _stn_alpha_sNa,
-    _stn_beta_h,
-    _stn_beta_m,
-    _stn_beta_sNa,
-)
-from neuroclamp.clamp_simulations import simulate_current_clamp, simulate_voltage_clamp
 from neuroclamp.electrochemistry import nernst_potential
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_squid_giant_axon
-from neuroclamp.protocols import step_current, step_voltage
 from neuroclamp.rates import CalciumDependentFn, Rate, VoltageOnlyFn
 
 
 def _hh_with(*extras: IonChannel, **overrides: Any) -> Neuron:
     """Build an HH52 squid neuron with the given extra channels appended.
 
-    Used by tests that previously relied on ``Neuron(additional_channels=...)``
-    auto-supplying the HH52 core.  Extra ``overrides`` are applied via
-    :func:`dataclasses.replace` after the channels are assembled.
+    Args:
+        *extras: Channels appended after the HH52 Na⁺, K⁺ and leak channels.
+        **overrides: Neuron fields set with :func:`dataclasses.replace` after
+            the channels are assembled.
+
+    Returns:
+        The neuron.
     """
     base = make_squid_giant_axon()
     return dataclasses.replace(base, channels=base.channels + extras, **overrides)
+
+
+def _gate(channel: IonChannel, name: str) -> GatingVariable:
+    """Return a channel's gating variable by name.
+
+    Tests reach each gate through its public channel factory, so they check
+    the kinetics a simulation actually uses, however the rates are defined
+    internally.
+
+    Args:
+        channel: The channel.
+        name: The gating variable's name.
+
+    Returns:
+        The gating variable.
+
+    Raises:
+        LookupError: If the channel has no gating variable of that name.
+    """
+    for gv in channel.gating_variables:
+        if gv.name == name:
+            return gv
+    names = [gv.name for gv in channel.gating_variables]
+    raise LookupError(f"channel {channel.name!r} has no gate {name!r}; it has {names}")
+
+
+def _steady_state(gate: GatingVariable, V: float, ca_i: float = 0.0) -> float:
+    """Return a gate's steady-state value ``alpha / (alpha + beta)``.
+
+    Args:
+        gate: The gating variable.
+        V: Membrane voltage in mV.
+        ca_i: Intracellular Ca²⁺ concentration in mM.
+
+    Returns:
+        The steady-state open probability.
+    """
+    a, b = gate.alpha(V, ca_i), gate.beta(V, ca_i)
+    return a / (a + b)
+
+
+_IKA_A = _gate(make_ika_channel(), "a")
+_IKA_B = _gate(make_ika_channel(), "b")
+_ICAL_D = _gate(make_ical_channel(), "d")
+_ICAL_F = _gate(make_ical_channel(), "f")
+_ICAN_DN = _gate(make_ican_channel(), "dn")
+_ICAN_FN = _gate(make_ican_channel(), "fn")
+_ICAT_DT = _gate(make_icat_channel(), "dt")
+_ICAT_FT = _gate(make_icat_channel(), "ft")
+_INAR_S = _gate(make_inar_channel(), "s")
+_INAR_HR = _gate(make_inar_channel(), "hr")
+_KATP = _gate(make_katp_channel(), "kATP")
+_IKIR = _gate(make_ikir_channel(), "kir")
+_INAP_P = _gate(make_inap_channel(), "p")
+_INAP_SNAP = _gate(make_inap_channel(), "sNaP")
+_IKCA_Q = _gate(make_ikca_channel(), "q")
+_IH_R = _gate(make_ih_channel(), "r")
+_SNC_INAP_SNAP = _gate(make_snc_inap_channel(), "sNaP_snc")
+_IM_W = _gate(make_im_channel(), "w")
+_IKV31_NK = _gate(make_ikv31_channel(), "nk")
+_NAV11_SNA = _gate(make_nav11_channel(g_max=1.0), "sNa11")
+_NAV12_SNA = _gate(make_nav12_channel(g_max=1.0), "sNa12")
+_PURKINJE_SNA = _gate(make_purkinje_na_channel(g_max=1.0), "sNa")
+_DOPAMINERGIC_SNA = _gate(make_dopaminergic_na_channel(g_max=1.0), "sNa_da")
+_STN_M = _gate(make_stn_na_channel(g_max=1.0), "m")
+_STN_H = _gate(make_stn_na_channel(g_max=1.0), "h")
+_STN_SNA = _gate(make_stn_na_channel(g_max=1.0), "sNa")
 
 
 # ---------------------------------------------------------------------------
@@ -173,8 +188,8 @@ def _hh_with(*extras: IonChannel, **overrides: Any) -> Neuron:
 def test_gating_variable_steady_state_in_bounds():
     """Ih gating variable steady state is in [0, 1] for all physiological voltages."""
     for V in np.linspace(-120.0, 0.0, 50):
-        a = _alpha_r(V, 0.0)
-        b = _beta_r(V, 0.0)
+        a = _IH_R.alpha(V, 0.0)
+        b = _IH_R.beta(V, 0.0)
         assert a >= 0, f"alpha_r negative at V={V}"
         assert b >= 0, f"beta_r negative at V={V}"
         ss = a / (a + b)
@@ -183,16 +198,16 @@ def test_gating_variable_steady_state_in_bounds():
 
 def test_ih_kinetics_alpha_increases_with_hyperpolarization():
     """alpha_r should increase as voltage becomes more negative (Ih is HCN-type)."""
-    alpha_at_minus100 = _alpha_r(-100.0, 0.0)
-    alpha_at_minus65 = _alpha_r(-65.0, 0.0)
-    alpha_at_minus40 = _alpha_r(-40.0, 0.0)
+    alpha_at_minus100 = _IH_R.alpha(-100.0, 0.0)
+    alpha_at_minus65 = _IH_R.alpha(-65.0, 0.0)
+    alpha_at_minus40 = _IH_R.alpha(-40.0, 0.0)
     assert alpha_at_minus100 > alpha_at_minus65 > alpha_at_minus40
 
 
 def test_ih_kinetics_steady_state_higher_at_hyperpolarized():
     """Ih r steady state is higher at -100 mV than at -65 mV."""
-    a65, b65 = _alpha_r(-65.0, 0.0), _beta_r(-65.0, 0.0)
-    a100, b100 = _alpha_r(-100.0, 0.0), _beta_r(-100.0, 0.0)
+    a65, b65 = _IH_R.alpha(-65.0, 0.0), _IH_R.beta(-65.0, 0.0)
+    a100, b100 = _IH_R.alpha(-100.0, 0.0), _IH_R.beta(-100.0, 0.0)
     ss65 = a65 / (a65 + b65)
     ss100 = a100 / (a100 + b100)
     assert ss100 > ss65
@@ -497,180 +512,6 @@ def test_make_ih_channel_custom_params():
 
 
 # ---------------------------------------------------------------------------
-# Backward compatibility — no optional channels
-# ---------------------------------------------------------------------------
-
-
-def test_current_clamp_no_additional_channels_identical_columns(hh_model):
-    """simulate_current_clamp with no additional channels has exact classic columns."""
-    stim = step_current(
-        duration=10.0,
-        current_amplitude=10.0,
-        step_start=2.0,
-        step_duration=5.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(hh_model, stim)
-    expected = {
-        "time",
-        "voltage",
-        "INa",
-        "IK",
-        "INaL",
-        "IKL",
-        "Itotal",
-        "n",
-        "m",
-        "h",
-    }
-    assert result.dtype.names is not None
-    assert set(result.dtype.names) == expected
-
-
-def test_voltage_clamp_no_additional_channels_identical_columns(hh_model):
-    """simulate_voltage_clamp with no additional channels has exact classic columns."""
-    prot = step_voltage(
-        duration=10.0,
-        voltage_amplitude=0.0,
-        step_start=2.0,
-        step_duration=5.0,
-        holding_voltage=-70.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_voltage_clamp(hh_model, prot)
-    expected = {
-        "time",
-        "voltage",
-        "Itotal",
-        "INa",
-        "IK",
-        "INaL",
-        "IKL",
-        "n",
-        "m",
-        "h",
-    }
-    assert result.dtype.names is not None
-    assert set(result.dtype.names) == expected
-
-
-def test_current_clamp_empty_neuron_holds_v_rest():
-    """A Neuron with no channels has no membrane currents; voltage stays at v_rest."""
-    stim = step_current(
-        duration=5.0,
-        current_amplitude=0.0,
-        step_start=1.0,
-        step_duration=1.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(Neuron(), stim)
-    expected = np.full_like(result["voltage"], Neuron().v_rest)
-    np.testing.assert_allclose(result["voltage"], expected, atol=1e-12)
-
-
-# ---------------------------------------------------------------------------
-# h channel integration tests
-# ---------------------------------------------------------------------------
-
-
-def test_current_clamp_with_ih_extra_columns():
-    """Current clamp with h channel adds Ih and r columns."""
-    neuron = _hh_with(make_ih_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "Ih" in result.dtype.names
-    assert "r" in result.dtype.names
-
-
-def test_current_clamp_ih_gating_variable_in_bounds():
-    """Ih gating variable r stays in [0, 1] during current clamp."""
-    neuron = _hh_with(make_ih_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result["r"].min() >= 0.0
-    assert result["r"].max() <= 1.0
-
-
-def test_voltage_clamp_with_ih_extra_columns():
-    """Voltage clamp with h channel adds Ih and r columns."""
-    neuron = _hh_with(make_ih_channel())
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=-40.0,
-        step_start=5.0,
-        step_duration=10.0,
-        holding_voltage=-70.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_voltage_clamp(neuron, prot)
-    assert result.dtype.names is not None
-    assert "Ih" in result.dtype.names
-    assert "r" in result.dtype.names
-
-
-def test_voltage_clamp_total_current_includes_ih():
-    """total_current includes Ih contribution: I_total == I_Na + I_K + I_L + I_Ih."""
-    neuron = _hh_with(make_ih_channel())
-    prot = step_voltage(
-        duration=10.0,
-        voltage_amplitude=-40.0,
-        step_start=2.0,
-        step_duration=5.0,
-        holding_voltage=-70.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_voltage_clamp(neuron, prot)
-    expected = (
-        result["INa"] + result["IK"] + result["INaL"] + result["IKL"] + result["Ih"]
-    )
-    np.testing.assert_allclose(result["Itotal"], expected, rtol=1e-10)
-
-
-def test_multiple_optional_channels_coexist():
-    """Two distinct optional channels can coexist and each contributes columns."""
-    ch1 = make_ih_channel(g_max=0.1)
-    gv2 = GatingVariable(
-        name="q",
-        power=1,
-        alpha=VoltageOnlyFn(lambda V, ca_i: 0.05),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.05),
-    )
-    ch2 = IonChannel(
-        name="q",
-        g_max=0.05,
-        gating_variables=(gv2,),
-        reversal_spec=NernstSpec(IonSpecies.POTASSIUM),
-    )
-    neuron = _hh_with(ch1, ch2)
-    stim = step_current(
-        duration=10.0,
-        current_amplitude=5.0,
-        step_start=2.0,
-        step_duration=5.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "Ih" in result.dtype.names
-    assert "Iq" in result.dtype.names
-    assert "r" in result.dtype.names
-    assert "q" in result.dtype.names
-
-
-# ---------------------------------------------------------------------------
 # IKa rate functions
 # ---------------------------------------------------------------------------
 
@@ -678,7 +519,10 @@ def test_multiple_optional_channels_coexist():
 def test_ika_gating_variable_steady_state_in_bounds():
     """IKa gating variables a_inf and b_inf are in [0, 1] for physiological voltages."""
     for V in np.linspace(-120.0, 0.0, 50):
-        for alpha_fn, beta_fn in ((_alpha_a, _beta_a), (_alpha_b, _beta_b)):
+        for alpha_fn, beta_fn in (
+            (_IKA_A.alpha, _IKA_A.beta),
+            (_IKA_B.alpha, _IKA_B.beta),
+        ):
             a = alpha_fn(V, 0.0)
             b = beta_fn(V, 0.0)
             assert a >= 0, f"alpha negative at V={V}"
@@ -692,8 +536,7 @@ def test_ika_kinetics_activation_increases_with_depolarization():
 
     def a_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _alpha_a(V, 0.0), _beta_a(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_IKA_A, V)
 
     assert a_inf(-20.0) > a_inf(-65.0) > a_inf(-100.0)
 
@@ -703,8 +546,7 @@ def test_ika_kinetics_inactivation_decreases_with_depolarization():
 
     def b_inf(V: float) -> float:
         """Inactivation steady-state at voltage V."""
-        a, b = _alpha_b(V, 0.0), _beta_b(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_IKA_B, V)
 
     assert b_inf(-100.0) > b_inf(-65.0) > b_inf(-20.0)
 
@@ -739,93 +581,15 @@ def test_make_ika_channel_custom_params():
 
 
 # ---------------------------------------------------------------------------
-# IKa integration tests
-# ---------------------------------------------------------------------------
-
-
-def test_current_clamp_with_ika_extra_columns():
-    """Current clamp with Ka channel adds IKa, a, and b columns."""
-    neuron = _hh_with(make_ika_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "IKa" in result.dtype.names
-    assert "a" in result.dtype.names
-    assert "b" in result.dtype.names
-
-
-def test_current_clamp_ika_gating_in_bounds():
-    """IKa gating variables a and b stay in [0, 1] during current clamp."""
-    neuron = _hh_with(make_ika_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result["a"].min() >= 0.0
-    assert result["a"].max() <= 1.0
-    assert result["b"].min() >= 0.0
-    assert result["b"].max() <= 1.0
-
-
-def test_voltage_clamp_with_ika_extra_columns():
-    """Voltage clamp with Ka channel adds IKa, a, and b columns."""
-    neuron = _hh_with(make_ika_channel())
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
-        holding_voltage=-70.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_voltage_clamp(neuron, prot)
-    assert result.dtype.names is not None
-    assert "IKa" in result.dtype.names
-    assert "a" in result.dtype.names
-    assert "b" in result.dtype.names
-
-
-def test_ika_and_ih_coexist():
-    """Ka and h channels can coexist and each contributes its columns."""
-    neuron = _hh_with(make_ika_channel(), make_ih_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "IKa" in result.dtype.names
-    assert "Ih" in result.dtype.names
-    assert "a" in result.dtype.names
-    assert "b" in result.dtype.names
-    assert "r" in result.dtype.names
-
-
-# ---------------------------------------------------------------------------
 # IKv31 (Kv3.1-type K+)
 # ---------------------------------------------------------------------------
 
 
 def test_ikv31_gating_steady_state_in_bounds():
     """IKv31 gating variable nk_inf is in [0, 1] for physiological voltages."""
-    from neuroclamp.channels.auxiliary import _ikv31_alpha_nk, _ikv31_beta_nk
-
     for V in range(-100, 61):
-        alpha = _ikv31_alpha_nk(float(V), 0.0)
-        beta = _ikv31_beta_nk(float(V), 0.0)
+        alpha = _IKV31_NK.alpha(float(V), 0.0)
+        beta = _IKV31_NK.beta(float(V), 0.0)
         nk_inf = alpha / (alpha + beta)
         assert 0.0 <= nk_inf <= 1.0, f"nk_inf={nk_inf} out of bounds at V={V}"
 
@@ -836,20 +600,16 @@ def test_ikv31_near_zero_activation_at_rest():
     The high activation threshold of Kv3.1 means virtually no outward current
     at rest — this is the key property that fixes issue #155.
     """
-    from neuroclamp.channels.auxiliary import _ikv31_alpha_nk, _ikv31_beta_nk
-
-    alpha = _ikv31_alpha_nk(-65.0, 0.0)
-    beta = _ikv31_beta_nk(-65.0, 0.0)
+    alpha = _IKV31_NK.alpha(-65.0, 0.0)
+    beta = _IKV31_NK.beta(-65.0, 0.0)
     nk_inf = alpha / (alpha + beta)
     assert nk_inf < 0.02, f"nk_inf={nk_inf} should be near zero at -65 mV"
 
 
 def test_ikv31_strong_activation_depolarized():
     """IKv31 nk_inf is well above 0.5 at 0 mV (depolarized)."""
-    from neuroclamp.channels.auxiliary import _ikv31_alpha_nk, _ikv31_beta_nk
-
-    alpha = _ikv31_alpha_nk(0.0, 0.0)
-    beta = _ikv31_beta_nk(0.0, 0.0)
+    alpha = _IKV31_NK.alpha(0.0, 0.0)
+    beta = _IKV31_NK.beta(0.0, 0.0)
     nk_inf = alpha / (alpha + beta)
     assert nk_inf > 0.5, f"nk_inf={nk_inf} should be above 0.5 at 0 mV"
 
@@ -867,17 +627,6 @@ def test_make_ikv31_channel_defaults():
     assert ch.gating_variables[0].power == 2
 
 
-def test_current_clamp_with_ikv31():
-    """Current clamp with IKv31 channel adds Kv31 and nk columns."""
-    from neuroclamp.channels import make_ikv31_channel
-
-    neuron = _hh_with(make_ikv31_channel())
-    stimulus = np.zeros(int(40_000 * 0.05))
-    result = simulate_current_clamp(neuron=neuron, current_external=stimulus)
-    assert "IKv31" in result.dtype.names
-    assert "nk" in result.dtype.names
-
-
 # ---------------------------------------------------------------------------
 # INaP rate functions
 # ---------------------------------------------------------------------------
@@ -886,8 +635,8 @@ def test_current_clamp_with_ikv31():
 def test_inap_gating_variable_steady_state_in_bounds():
     """INaP gating variable p_inf is in [0, 1] for physiological voltages."""
     for V in np.linspace(-120.0, 0.0, 50):
-        a = _alpha_p(V, 0.0)
-        b = _beta_p(V, 0.0)
+        a = _INAP_P.alpha(V, 0.0)
+        b = _INAP_P.beta(V, 0.0)
         assert a >= 0, f"alpha_p negative at V={V}"
         assert b >= 0, f"beta_p negative at V={V}"
         ss = a / (a + b)
@@ -899,8 +648,7 @@ def test_inap_activation_increases_with_depolarization():
 
     def p_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _alpha_p(V, 0.0), _beta_p(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_INAP_P, V)
 
     assert p_inf(-20.0) > p_inf(-53.0) > p_inf(-100.0)
 
@@ -910,8 +658,7 @@ def test_inap_subthreshold_activation():
 
     def p_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _alpha_p(V, 0.0), _beta_p(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_INAP_P, V)
 
     # At half-activation voltage p_inf should be ~0.5
     assert p_inf(-52.6) == pytest.approx(0.5, abs=0.01)
@@ -927,15 +674,14 @@ def test_inap_subthreshold_activation():
 
 def _sNaP_inf(V: float) -> float:
     """INaP slow-inactivation steady-state availability at voltage V."""
-    a, b = _alpha_sNaP(V, 0.0), _beta_sNaP(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_INAP_SNAP, V)
 
 
 def test_inap_slow_inactivation_steady_state_in_bounds():
     """INaP slow-inactivation s_inf is in [0, 1] for physiological voltages."""
     for V in np.linspace(-120.0, 0.0, 50):
-        a = _alpha_sNaP(V, 0.0)
-        b = _beta_sNaP(V, 0.0)
+        a = _INAP_SNAP.alpha(V, 0.0)
+        b = _INAP_SNAP.beta(V, 0.0)
         assert a >= 0, f"alpha_sNaP negative at V={V}"
         assert b >= 0, f"beta_sNaP negative at V={V}"
         ss = a / (a + b)
@@ -969,7 +715,7 @@ def test_inap_slow_inactivation_blocks_depol_plateau():
 
 def test_inap_slow_inactivation_tau_is_slow():
     """τ_sNaP at V½ stays distinctly slow vs the fast p activation (~6 ms)."""
-    a, b = _alpha_sNaP(-45.0, 0.0), _beta_sNaP(-45.0, 0.0)
+    a, b = _INAP_SNAP.alpha(-45.0, 0.0), _INAP_SNAP.beta(-45.0, 0.0)
     tau = 1.0 / (a + b)
     assert tau > 100.0, f"sNaP tau at V½ is {tau:.1f} ms, expected > 100 ms"
 
@@ -1019,15 +765,14 @@ def _sNaP_snc_inf(V: float) -> float:
     Returns:
         Steady-state availability of the sNaP_snc gate at voltage V, in [0, 1].
     """
-    a, b = _alpha_sNaP_snc(V, 0.0), _beta_sNaP_snc(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_SNC_INAP_SNAP, V)
 
 
 def test_snc_inap_slow_inactivation_steady_state_in_bounds():
     """The sNaP_snc rates are positive and steady state in [0, 1] across V."""
     for V in (-120.0, -100.0, -75.0, -55.0, -45.0, -30.0, -15.0, 0.0, 30.0):
-        a = _alpha_sNaP_snc(V, 0.0)
-        b = _beta_sNaP_snc(V, 0.0)
+        a = _SNC_INAP_SNAP.alpha(V, 0.0)
+        b = _SNC_INAP_SNAP.beta(V, 0.0)
         assert a >= 0, f"alpha_sNaP_snc negative at V={V}"
         assert b >= 0, f"beta_sNaP_snc negative at V={V}"
         ss = a / (a + b)
@@ -1065,7 +810,7 @@ def test_snc_inap_slow_inactivation_blocks_depol_plateau():
 
 def test_snc_inap_slow_inactivation_tau_is_slow():
     """τ_sNaP_snc at V½ stays distinctly slow vs the fast pSNc activation (~5 ms)."""
-    a, b = _alpha_sNaP_snc(-55.0, 0.0), _beta_sNaP_snc(-55.0, 0.0)
+    a, b = _SNC_INAP_SNAP.alpha(-55.0, 0.0), _SNC_INAP_SNAP.beta(-55.0, 0.0)
     tau = 1.0 / (a + b)
     assert tau > 100.0, f"sNaP_snc tau at V½ is {tau:.1f} ms, expected > 100 ms"
 
@@ -1098,77 +843,6 @@ def test_make_snc_inap_channel_custom_params():
 
 
 # ---------------------------------------------------------------------------
-# INaP integration tests
-# ---------------------------------------------------------------------------
-
-
-def test_current_clamp_with_inap_extra_columns():
-    """Current clamp with INaP channel exposes both p and sNaP gating columns."""
-    neuron = _hh_with(make_inap_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "INaP" in result.dtype.names
-    assert "p" in result.dtype.names
-    assert "sNaP" in result.dtype.names
-
-
-def test_voltage_clamp_with_inap_extra_columns():
-    """Voltage clamp with NaP channel adds INaP and p columns."""
-    neuron = _hh_with(make_inap_channel())
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
-        holding_voltage=-70.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_voltage_clamp(neuron, prot)
-    assert result.dtype.names is not None
-    assert "INaP" in result.dtype.names
-    assert "p" in result.dtype.names
-
-
-def test_current_clamp_inap_gating_in_bounds():
-    """INaP gating variable p stays in [0, 1] during current clamp."""
-    neuron = _hh_with(make_inap_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result["p"].min() >= 0.0
-    assert result["p"].max() <= 1.0
-
-
-def test_current_clamp_inap_slow_inactivation_gating_in_bounds():
-    """Both p and sNaP gates stay in [0, 1] during current clamp."""
-    neuron = _hh_with(make_inap_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result["p"].min() >= 0.0
-    assert result["p"].max() <= 1.0
-    assert result["sNaP"].min() >= 0.0
-    assert result["sNaP"].max() <= 1.0
-
-
-# ---------------------------------------------------------------------------
 # INaR rate functions
 # ---------------------------------------------------------------------------
 
@@ -1176,8 +850,8 @@ def test_current_clamp_inap_slow_inactivation_gating_in_bounds():
 def test_inar_s_gating_steady_state_in_bounds():
     """INaR activation variable s_inf is in [0, 1] for physiological voltages."""
     for V in np.linspace(-120.0, 0.0, 50):
-        a = _alpha_s(V, 0.0)
-        b = _beta_s(V, 0.0)
+        a = _INAR_S.alpha(V, 0.0)
+        b = _INAR_S.beta(V, 0.0)
         assert a >= 0, f"alpha_s negative at V={V}"
         assert b >= 0, f"beta_s negative at V={V}"
         ss = a / (a + b)
@@ -1187,8 +861,8 @@ def test_inar_s_gating_steady_state_in_bounds():
 def test_inar_hr_gating_steady_state_in_bounds():
     """INaR unblocking variable hr_inf is in [0, 1] for physiological voltages."""
     for V in np.linspace(-120.0, 0.0, 50):
-        a = _alpha_hr(V, 0.0)
-        b = _beta_hr(V, 0.0)
+        a = _INAR_HR.alpha(V, 0.0)
+        b = _INAR_HR.beta(V, 0.0)
         assert a >= 0, f"alpha_hr negative at V={V}"
         assert b >= 0, f"beta_hr negative at V={V}"
         ss = a / (a + b)
@@ -1200,8 +874,7 @@ def test_inar_activation_increases_with_depolarization():
 
     def s_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _alpha_s(V, 0.0), _beta_s(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_INAR_S, V)
 
     assert s_inf(-20.0) > s_inf(-42.0) > s_inf(-100.0)
 
@@ -1211,8 +884,7 @@ def test_inar_unblocking_decreases_with_depolarization():
 
     def hr_inf(V: float) -> float:
         """Unblocking steady-state at voltage V."""
-        a, b = _alpha_hr(V, 0.0), _beta_hr(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_INAR_HR, V)
 
     assert hr_inf(-100.0) > hr_inf(-55.0) > hr_inf(-20.0)
 
@@ -1220,10 +892,10 @@ def test_inar_unblocking_decreases_with_depolarization():
 def test_inar_rates_non_negative():
     """All four INaR rate functions are non-negative across physiological voltages."""
     for V in np.linspace(-120.0, 60.0, 100):
-        assert _alpha_s(V, 0.0) >= 0, f"alpha_s negative at V={V}"
-        assert _beta_s(V, 0.0) >= 0, f"beta_s negative at V={V}"
-        assert _alpha_hr(V, 0.0) >= 0, f"alpha_hr negative at V={V}"
-        assert _beta_hr(V, 0.0) >= 0, f"beta_hr negative at V={V}"
+        assert _INAR_S.alpha(V, 0.0) >= 0, f"alpha_s negative at V={V}"
+        assert _INAR_S.beta(V, 0.0) >= 0, f"beta_s negative at V={V}"
+        assert _INAR_HR.alpha(V, 0.0) >= 0, f"alpha_hr negative at V={V}"
+        assert _INAR_HR.beta(V, 0.0) >= 0, f"beta_hr negative at V={V}"
 
 
 # ---------------------------------------------------------------------------
@@ -1256,142 +928,6 @@ def test_make_inar_channel_custom_params():
 
 
 # ---------------------------------------------------------------------------
-# INaR integration tests
-# ---------------------------------------------------------------------------
-
-
-def test_current_clamp_with_inar_extra_columns():
-    """Current clamp with NaR channel adds INaR, s, and hr columns."""
-    neuron = _hh_with(make_inar_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "INaR" in result.dtype.names
-    assert "s" in result.dtype.names
-    assert "hr" in result.dtype.names
-
-
-def test_voltage_clamp_with_inar_extra_columns():
-    """Voltage clamp with NaR channel adds INaR, s, and hr columns."""
-    neuron = _hh_with(make_inar_channel())
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
-        holding_voltage=-70.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_voltage_clamp(neuron, prot)
-    assert result.dtype.names is not None
-    assert "INaR" in result.dtype.names
-    assert "s" in result.dtype.names
-    assert "hr" in result.dtype.names
-
-
-def test_current_clamp_inar_gating_in_bounds():
-    """INaR gating variables s and hr stay in [0, 1] during current clamp."""
-    neuron = _hh_with(make_inar_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result["s"].min() >= 0.0
-    assert result["s"].max() <= 1.0
-    assert result["hr"].min() >= 0.0
-    assert result["hr"].max() <= 1.0
-
-
-def test_inap_and_inar_coexist():
-    """NaP and NaR channels can coexist and each contributes columns."""
-    neuron = _hh_with(make_inap_channel(), make_inar_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "INaP" in result.dtype.names
-    assert "INaR" in result.dtype.names
-    assert "p" in result.dtype.names
-    assert "s" in result.dtype.names
-    assert "hr" in result.dtype.names
-
-
-def test_inap_slow_inactivation_and_inar_no_gate_collision():
-    """INaP slow inactivation and INaR coexist with distinct gate columns.
-
-    Regression test for the gate-naming hazard noted in the channel
-    docstring: the gating-state dictionary is keyed by gate name only, so
-    INaP's slow inactivation gate must be named ``sNaP`` (not ``s``) to
-    avoid aliasing with :func:`make_inar_channel`'s activation gate.
-    """
-    neuron = _hh_with(make_inap_channel(), make_inar_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    # Both gates present and distinct
-    assert "sNaP" in result.dtype.names
-    assert "s" in result.dtype.names
-
-
-def test_all_additional_channels_coexist():
-    """All seven additional channels (Ih, IKa, INaP, INaR, IM, IKir, IKCa) coexist."""
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        make_ih_channel(),
-        make_ika_channel(),
-        make_inap_channel(),
-        make_inar_channel(),
-        make_im_channel(),
-        make_ikir_channel(),
-        make_ikca_channel(),
-        calcium_dynamics=CalciumDynamics(),
-    )
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    for col in (
-        "Ih",
-        "IKa",
-        "INaP",
-        "INaR",
-        "IM",
-        "IKir",
-        "IKCa",
-    ):
-        assert col in result.dtype.names
-    for gate in ("r", "a", "b", "p", "s", "hr", "w", "kir", "q"):
-        assert gate in result.dtype.names
-
-
-# ---------------------------------------------------------------------------
 # I_M rate functions
 # ---------------------------------------------------------------------------
 
@@ -1399,8 +935,8 @@ def test_all_additional_channels_coexist():
 def test_im_gating_variable_steady_state_in_bounds():
     """IM gating variable w_inf is in [0, 1] for physiological voltages."""
     for V in np.linspace(-120.0, 0.0, 50):
-        a = _alpha_w(V, 0.0)
-        b = _beta_w(V, 0.0)
+        a = _IM_W.alpha(V, 0.0)
+        b = _IM_W.beta(V, 0.0)
         assert a >= 0, f"alpha_w negative at V={V}"
         assert b >= 0, f"beta_w negative at V={V}"
         ss = a / (a + b)
@@ -1412,15 +948,14 @@ def test_im_activation_increases_with_depolarization():
 
     def w_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _alpha_w(V, 0.0), _beta_w(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_IM_W, V)
 
     assert w_inf(-20.0) > w_inf(-35.0) > w_inf(-100.0)
 
 
 def test_im_slow_kinetics():
     """IM tau_w is greater than 50 ms near the half-activation voltage (-35 mV)."""
-    tau = 1.0 / (_alpha_w(-35.0, 0.0) + _beta_w(-35.0, 0.0))
+    tau = 1.0 / (_IM_W.alpha(-35.0, 0.0) + _IM_W.beta(-35.0, 0.0))
     assert tau > 50.0
 
 
@@ -1452,59 +987,6 @@ def test_make_im_channel_custom_params():
 
 
 # ---------------------------------------------------------------------------
-# I_M integration tests
-# ---------------------------------------------------------------------------
-
-
-def test_current_clamp_with_im_extra_columns():
-    """Current clamp with M channel adds IM and w columns."""
-    neuron = _hh_with(make_im_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "IM" in result.dtype.names
-    assert "w" in result.dtype.names
-
-
-def test_voltage_clamp_with_im_extra_columns():
-    """Voltage clamp with M channel adds IM and w columns."""
-    neuron = _hh_with(make_im_channel())
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
-        holding_voltage=-70.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_voltage_clamp(neuron, prot)
-    assert result.dtype.names is not None
-    assert "IM" in result.dtype.names
-    assert "w" in result.dtype.names
-
-
-def test_current_clamp_im_gating_in_bounds():
-    """IM gating variable w stays in [0, 1] during current clamp."""
-    neuron = _hh_with(make_im_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result["w"].min() >= 0.0
-    assert result["w"].max() <= 1.0
-
-
-# ---------------------------------------------------------------------------
 # I_K_ATP rate functions (kATP gate; voltage-driven proxy for the
 # metabolically gated Kir6.x channel; #324)
 # ---------------------------------------------------------------------------
@@ -1512,15 +994,14 @@ def test_current_clamp_im_gating_in_bounds():
 
 def _kATP_inf(V: float) -> float:
     """Steady-state K_ATP activation at voltage V."""
-    a, b = _alpha_kATP(V, 0.0), _beta_kATP(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_KATP, V)
 
 
 def test_katp_steady_state_in_bounds():
     """The kATP rates are positive and steady state in [0, 1] across V."""
     for V in np.linspace(-120.0, 30.0, 50):
-        a = _alpha_kATP(V, 0.0)
-        b = _beta_kATP(V, 0.0)
+        a = _KATP.alpha(V, 0.0)
+        b = _KATP.beta(V, 0.0)
         assert a >= 0, f"alpha_kATP negative at V={V}"
         assert b >= 0, f"beta_kATP negative at V={V}"
         ss = a / (a + b)
@@ -1554,7 +1035,7 @@ def test_katp_plateau_open():
 
 def test_katp_tau_is_slow():
     """The τ_kATP at V½ stays distinctly slow vs spike kinetics."""
-    a, b = _alpha_kATP(-25.0, 0.0), _beta_kATP(-25.0, 0.0)
+    a, b = _KATP.alpha(-25.0, 0.0), _KATP.beta(-25.0, 0.0)
     tau = 1.0 / (a + b)
     assert tau > 200.0, f"kATP tau at V½ is {tau:.1f} ms, expected > 200 ms"
 
@@ -1594,8 +1075,8 @@ def test_make_katp_channel_custom_params():
 def test_ikir_gating_variable_steady_state_in_bounds():
     """IKir gating variable kir_inf is in [0, 1] for physiological voltages."""
     for V in np.linspace(-120.0, 0.0, 50):
-        a = _alpha_kir(V, 0.0)
-        b = _beta_kir(V, 0.0)
+        a = _IKIR.alpha(V, 0.0)
+        b = _IKIR.beta(V, 0.0)
         assert a >= 0, f"alpha_kir negative at V={V}"
         assert b >= 0, f"beta_kir negative at V={V}"
         ss = a / (a + b)
@@ -1607,8 +1088,7 @@ def test_ikir_activation_increases_with_hyperpolarization():
 
     def kir_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _alpha_kir(V, 0.0), _beta_kir(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_IKIR, V)
 
     assert kir_inf(-100.0) > kir_inf(-80.0) > kir_inf(-40.0)
 
@@ -1616,7 +1096,7 @@ def test_ikir_activation_increases_with_hyperpolarization():
 def test_ikir_fast_kinetics():
     """IKir tau_kir is at most 10 ms across physiological voltages."""
     for V in np.linspace(-120.0, 0.0, 50):
-        tau = 1.0 / (_alpha_kir(V, 0.0) + _beta_kir(V, 0.0))
+        tau = 1.0 / (_IKIR.alpha(V, 0.0) + _IKIR.beta(V, 0.0))
         assert tau <= 10.0, f"tau_kir too slow at V={V}"
 
 
@@ -1648,94 +1128,8 @@ def test_make_ikir_channel_custom_params():
 
 
 # ---------------------------------------------------------------------------
-# I_Kir integration tests
-# ---------------------------------------------------------------------------
-
-
-def test_current_clamp_with_ikir_extra_columns():
-    """Current clamp with Kir channel adds IKir and kir columns."""
-    neuron = _hh_with(make_ikir_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "IKir" in result.dtype.names
-    assert "kir" in result.dtype.names
-
-
-def test_voltage_clamp_with_ikir_extra_columns():
-    """Voltage clamp with Kir channel adds IKir and kir columns."""
-    neuron = _hh_with(make_ikir_channel())
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
-        holding_voltage=-70.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_voltage_clamp(neuron, prot)
-    assert result.dtype.names is not None
-    assert "IKir" in result.dtype.names
-    assert "kir" in result.dtype.names
-
-
-def test_current_clamp_ikir_gating_in_bounds():
-    """IKir gating variable kir stays in [0, 1] during current clamp."""
-    neuron = _hh_with(make_ikir_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result["kir"].min() >= 0.0
-    assert result["kir"].max() <= 1.0
-
-
-# ---------------------------------------------------------------------------
 # Calcium-sensitive gating variable infrastructure
 # ---------------------------------------------------------------------------
-
-
-def test_calcium_gating_variable_in_integrator():
-    """A channel with a Ca²⁺-sensitive GatingVariable runs without error."""
-    cg = GatingVariable(
-        name="q_test",
-        power=1,
-        alpha=CalciumDependentFn(lambda V, ca_i: 0.1 * ca_i if ca_i > 0 else 0.0),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.1),
-    )
-    ch = IonChannel(
-        name="Test",
-        g_max=0.5,
-        gating_variables=(cg,),
-        reversal_spec=NernstSpec(IonSpecies.POTASSIUM),
-    )
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        ch,
-        calcium_dynamics=CalciumDynamics(),
-    )
-    stim = step_current(
-        duration=10.0,
-        current_amplitude=0.0,
-        step_start=2.0,
-        step_duration=5.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "ITest" in result.dtype.names
-    assert "q_test" in result.dtype.names
 
 
 def test_calcium_gating_variable_steady_state_depends_on_ca():
@@ -1756,24 +1150,6 @@ def test_calcium_gating_variable_steady_state_depends_on_ca():
     assert ss_high > ss_low
 
 
-def test_existing_channels_unaffected_by_calcium_gating_infra():
-    """Voltage-only channels still work alongside Ca²⁺-sensitive gate infrastructure."""
-    neuron = _hh_with(make_ih_channel(), make_ika_channel())
-    stim = step_current(
-        duration=10.0,
-        current_amplitude=10.0,
-        step_start=2.0,
-        step_duration=5.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "Ih" in result.dtype.names
-    assert "IKa" in result.dtype.names
-    assert result["r"].min() >= 0.0
-    assert result["r"].max() <= 1.0
-
-
 # ---------------------------------------------------------------------------
 # I_KCa rate functions
 # ---------------------------------------------------------------------------
@@ -1783,8 +1159,8 @@ def test_ikca_gating_steady_state_in_bounds():
     """IKCa gating variable q_inf is in [0, 1] for physiological V and ca_i."""
     for V in np.linspace(-120.0, 60.0, 20):
         for ca in (1e-4, 1e-3, 1e-2):
-            a = _alpha_q(V, ca)
-            b = _beta_q(V, ca)
+            a = _IKCA_Q.alpha(V, ca)
+            b = _IKCA_Q.beta(V, ca)
             assert a >= 0, f"alpha_q negative at V={V}, ca={ca}"
             assert b >= 0, f"beta_q negative at V={V}, ca={ca}"
             ss = a / (a + b)
@@ -1793,34 +1169,38 @@ def test_ikca_gating_steady_state_in_bounds():
 
 def test_ikca_activation_increases_with_calcium():
     """IKCa q_inf is higher at higher [Ca²⁺]ᵢ at a fixed voltage."""
-    from neuroclamp.channels.auxiliary import _ikca_q_inf
-
     V = -20.0
-    assert _ikca_q_inf(V, 1e-2) > _ikca_q_inf(V, 1e-3) > _ikca_q_inf(V, 1e-4)
+    assert (
+        _steady_state(_IKCA_Q, V, 1e-2)
+        > _steady_state(_IKCA_Q, V, 1e-3)
+        > _steady_state(_IKCA_Q, V, 1e-4)
+    )
 
 
 def test_ikca_activation_increases_with_depolarization():
     """IKCa q_inf is higher at depolarized voltages at fixed [Ca²⁺]ᵢ."""
-    from neuroclamp.channels.auxiliary import _ikca_q_inf
-
     ca = 1e-3
-    assert _ikca_q_inf(20.0, ca) > _ikca_q_inf(-20.0, ca) > _ikca_q_inf(-80.0, ca)
+    assert (
+        _steady_state(_IKCA_Q, 20.0, ca)
+        > _steady_state(_IKCA_Q, -20.0, ca)
+        > _steady_state(_IKCA_Q, -80.0, ca)
+    )
 
 
 def test_ikca_zero_calcium_gives_zero_activation():
     """IKCa q_inf is zero when [Ca²⁺]ᵢ is zero, regardless of voltage."""
-    from neuroclamp.channels.auxiliary import _ikca_q_inf
-
     for V in np.linspace(-120.0, 60.0, 10):
-        assert _ikca_q_inf(V, 0.0) == 0.0, f"q_inf non-zero at V={V} with ca=0"
+        assert _steady_state(_IKCA_Q, V, 0.0) == 0.0, (
+            f"q_inf non-zero at V={V} with ca=0"
+        )
 
 
 def test_ikca_rates_non_negative():
     """IKCa alpha_q and beta_q are non-negative across physiological range."""
     for V in np.linspace(-120.0, 60.0, 30):
         for ca in (0.0, 1e-4, 1e-3):
-            assert _alpha_q(V, ca) >= 0, f"alpha_q negative at V={V}, ca={ca}"
-            assert _beta_q(V, ca) >= 0, f"beta_q negative at V={V}, ca={ca}"
+            assert _IKCA_Q.alpha(V, ca) >= 0, f"alpha_q negative at V={V}, ca={ca}"
+            assert _IKCA_Q.beta(V, ca) >= 0, f"beta_q negative at V={V}, ca={ca}"
 
 
 # ---------------------------------------------------------------------------
@@ -1857,52 +1237,6 @@ def test_ikca_is_not_calcium_ion_channel():
 
 
 # ---------------------------------------------------------------------------
-# I_KCa integration tests
-# ---------------------------------------------------------------------------
-
-
-def test_current_clamp_with_ikca():
-    """Current clamp with KCa channel adds IKCa and q columns."""
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        make_ikca_channel(),
-        calcium_dynamics=CalciumDynamics(),
-    )
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "IKCa" in result.dtype.names
-    assert "q" in result.dtype.names
-
-
-def test_current_clamp_ikca_gating_in_bounds():
-    """IKCa gating variable q stays in [0, 1] during current clamp."""
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        make_ikca_channel(),
-        calcium_dynamics=CalciumDynamics(),
-    )
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result["q"].min() >= 0.0
-    assert result["q"].max() <= 1.0
-
-
-# ---------------------------------------------------------------------------
 # ICaL — L-type Ca²⁺ channel
 # ---------------------------------------------------------------------------
 
@@ -1910,7 +1244,10 @@ def test_current_clamp_ikca_gating_in_bounds():
 def test_ical_gating_steady_state_in_bounds():
     """ICaL gating variable steady states are in [0, 1] for physiological voltages."""
     for V in np.linspace(-120.0, 60.0, 60):
-        for alpha_fn, beta_fn in ((_alpha_d, _beta_d), (_alpha_f, _beta_f)):
+        for alpha_fn, beta_fn in (
+            (_ICAL_D.alpha, _ICAL_D.beta),
+            (_ICAL_F.alpha, _ICAL_F.beta),
+        ):
             a = alpha_fn(V, 0.0)
             b = beta_fn(V, 0.0)
             assert a >= 0, f"alpha negative at V={V}"
@@ -1924,8 +1261,7 @@ def test_ical_activation_increases_with_depolarization():
 
     def d_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _alpha_d(V, 0.0), _beta_d(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_ICAL_D, V)
 
     assert d_inf(20.0) > d_inf(-30.0) > d_inf(-80.0)
 
@@ -1947,73 +1283,6 @@ def test_make_ical_channel_defaults():
     assert ch.carries_calcium
 
 
-def test_current_clamp_with_ical_extra_columns():
-    """Current clamp with CaL channel adds ICaL, d, and f columns."""
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        make_ical_channel(),
-        calcium_dynamics=CalciumDynamics(),
-    )
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "ICaL" in result.dtype.names
-    assert "d" in result.dtype.names
-    assert "f" in result.dtype.names
-
-
-def test_current_clamp_ical_gating_in_bounds():
-    """ICaL gating variables d and f stay in [0, 1] during current clamp."""
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        make_ical_channel(),
-        calcium_dynamics=CalciumDynamics(),
-    )
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result["d"].min() >= 0.0
-    assert result["d"].max() <= 1.0
-    assert result["f"].min() >= 0.0
-    assert result["f"].max() <= 1.0
-
-
-def test_voltage_clamp_with_ical_extra_columns():
-    """Voltage clamp with CaL channel adds ICaL, d, and f columns."""
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        make_ical_channel(),
-        calcium_dynamics=CalciumDynamics(),
-    )
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
-        holding_voltage=-70.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_voltage_clamp(neuron, prot)
-    assert result.dtype.names is not None
-    assert "ICaL" in result.dtype.names
-    assert "d" in result.dtype.names
-    assert "f" in result.dtype.names
-
-
 # ---------------------------------------------------------------------------
 # ICaT — T-type Ca²⁺ channel
 # ---------------------------------------------------------------------------
@@ -2022,7 +1291,10 @@ def test_voltage_clamp_with_ical_extra_columns():
 def test_icat_gating_steady_state_in_bounds():
     """ICaT gating variable steady states are in [0, 1] for physiological voltages."""
     for V in np.linspace(-120.0, 60.0, 60):
-        for alpha_fn, beta_fn in ((_alpha_dt, _beta_dt), (_alpha_ft, _beta_ft)):
+        for alpha_fn, beta_fn in (
+            (_ICAT_DT.alpha, _ICAT_DT.beta),
+            (_ICAT_FT.alpha, _ICAT_FT.beta),
+        ):
             a = alpha_fn(V, 0.0)
             b = beta_fn(V, 0.0)
             assert a >= 0, f"alpha negative at V={V}"
@@ -2036,8 +1308,7 @@ def test_icat_activation_increases_with_depolarization():
 
     def dt_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _alpha_dt(V, 0.0), _beta_dt(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_ICAT_DT, V)
 
     assert dt_inf(-20.0) > dt_inf(-60.0) > dt_inf(-100.0)
 
@@ -2057,73 +1328,6 @@ def test_make_icat_channel_defaults():
     assert ch.gating_variables[1].name == "ft"
     assert ch.gating_variables[1].power == 1
     assert ch.carries_calcium
-
-
-def test_current_clamp_with_icat_extra_columns():
-    """Current clamp with CaT channel adds ICaT, dt, and ft columns."""
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        make_icat_channel(),
-        calcium_dynamics=CalciumDynamics(),
-    )
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "ICaT" in result.dtype.names
-    assert "dt" in result.dtype.names
-    assert "ft" in result.dtype.names
-
-
-def test_current_clamp_icat_gating_in_bounds():
-    """ICaT gating variables dt and ft stay in [0, 1] during current clamp."""
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        make_icat_channel(),
-        calcium_dynamics=CalciumDynamics(),
-    )
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result["dt"].min() >= 0.0
-    assert result["dt"].max() <= 1.0
-    assert result["ft"].min() >= 0.0
-    assert result["ft"].max() <= 1.0
-
-
-def test_voltage_clamp_with_icat_extra_columns():
-    """Voltage clamp with CaT channel adds ICaT, dt, and ft columns."""
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        make_icat_channel(),
-        calcium_dynamics=CalciumDynamics(),
-    )
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
-        holding_voltage=-70.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_voltage_clamp(neuron, prot)
-    assert result.dtype.names is not None
-    assert "ICaT" in result.dtype.names
-    assert "dt" in result.dtype.names
-    assert "ft" in result.dtype.names
 
 
 def test_make_trn_icat_channel_defaults():
@@ -2152,11 +1356,7 @@ def _trn_icat_ft_inf_at(V: float) -> float:
     Returns:
         Steady-state inactivation probability ft_inf = alpha / (alpha + beta).
     """
-    ch = make_trn_icat_channel()
-    ft_var = next(gv for gv in ch.gating_variables if gv.name == "ft")
-    alpha = ft_var.alpha(V, 0.0)
-    beta = ft_var.beta(V, 0.0)
-    return alpha / (alpha + beta)
+    return _steady_state(_gate(make_trn_icat_channel(), "ft"), V)
 
 
 def _trn_icat_tau_ft_at(V: float) -> float:
@@ -2168,8 +1368,7 @@ def _trn_icat_tau_ft_at(V: float) -> float:
     Returns:
         Time constant tau_ft = 1 / (alpha + beta) in ms.
     """
-    ch = make_trn_icat_channel()
-    ft_var = next(gv for gv in ch.gating_variables if gv.name == "ft")
+    ft_var = _gate(make_trn_icat_channel(), "ft")
     alpha = ft_var.alpha(V, 0.0)
     beta = ft_var.beta(V, 0.0)
     return 1.0 / (alpha + beta)
@@ -2213,28 +1412,12 @@ def test_trn_icat_tau_ft_is_sigmoid_in_voltage():
 # ---------------------------------------------------------------------------
 
 
-def _trn_na_h_gate(channel: IonChannel) -> GatingVariable:
-    """Return the h gating variable of a TRN Na⁺ channel.
-
-    Args:
-        channel: An IonChannel produced by make_trn_na_channel.
-
-    Returns:
-        The ``h`` GatingVariable.
-    """
-    return next(gv for gv in channel.gating_variables if gv.name == "h")
-
-
-def test_trn_na_unshifted_h_gate_reuses_cached_rate_objects():
-    """h_v_half_shift=0.0 keeps the module-level trn_alpha_h/beta_h objects.
-
-    Object identity matters: the unshifted path must not allocate a wrapper
-    so callers relying on rate-object identity (e.g. the voltage-clamp
-    tabulation cache) keep hitting the shared instances.
-    """
-    h = _trn_na_h_gate(make_trn_na_channel(g_max=1.0))
-    assert h.alpha is trn_alpha_h
-    assert h.beta is trn_beta_h
+def test_trn_na_unshifted_h_gate_matches_the_traub_miles_rates():
+    """With no V½ shift, the h gate runs the shared TRN Traub-Miles rates."""
+    h = _gate(make_trn_na_channel(g_max=1.0), "h")
+    for V in (-80.0, -65.0, -30.0, 0.0, 30.0):
+        assert h.alpha(V, 0.0) == trn_alpha_h(V, 0.0)
+        assert h.beta(V, 0.0) == trn_beta_h(V, 0.0)
 
 
 def test_trn_na_h_v_half_shift_evaluates_at_shifted_voltage():
@@ -2247,8 +1430,8 @@ def test_trn_na_h_v_half_shift_evaluates_at_shifted_voltage():
     """
     shift = 5.0
     ch = make_trn_na_channel(g_max=1.0, h_v_half_shift=shift)
-    h = _trn_na_h_gate(ch)
-    m = next(gv for gv in ch.gating_variables if gv.name == "m")
+    h = _gate(ch, "h")
+    m = _gate(ch, "m")
     for V in (-80.0, -65.0, -30.0, 0.0, 30.0):
         assert h.alpha(V, 0.0) == pytest.approx(trn_alpha_h(V - shift, 0.0))
         assert h.beta(V, 0.0) == pytest.approx(trn_beta_h(V - shift, 0.0))
@@ -2263,7 +1446,7 @@ def test_trn_na_shifted_h_rate_survives_pickle_round_trip():
     process; a closure would raise PicklingError here.
     """
     shift = 5.0
-    h = _trn_na_h_gate(make_trn_na_channel(g_max=1.0, h_v_half_shift=shift))
+    h = _gate(make_trn_na_channel(g_max=1.0, h_v_half_shift=shift), "h")
     alpha = pickle.loads(pickle.dumps(h.alpha))
     beta = pickle.loads(pickle.dumps(h.beta))
     for V in (-80.0, -30.0, 0.0, 30.0):
@@ -2279,7 +1462,10 @@ def test_trn_na_shifted_h_rate_survives_pickle_round_trip():
 def test_ican_gating_steady_state_in_bounds():
     """ICaN gating variable steady states are in [0, 1] for physiological voltages."""
     for V in np.linspace(-120.0, 60.0, 60):
-        for alpha_fn, beta_fn in ((_alpha_dn, _beta_dn), (_alpha_fn, _beta_fn)):
+        for alpha_fn, beta_fn in (
+            (_ICAN_DN.alpha, _ICAN_DN.beta),
+            (_ICAN_FN.alpha, _ICAN_FN.beta),
+        ):
             a = alpha_fn(V, 0.0)
             b = beta_fn(V, 0.0)
             assert a >= 0, f"alpha negative at V={V}"
@@ -2293,8 +1479,7 @@ def test_ican_activation_increases_with_depolarization():
 
     def dn_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _alpha_dn(V, 0.0), _beta_dn(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_ICAN_DN, V)
 
     assert dn_inf(20.0) > dn_inf(-30.0) > dn_inf(-80.0)
 
@@ -2315,77 +1500,6 @@ def test_make_ican_channel_defaults():
     assert ch.gating_variables[1].power == 1
     assert ch.carries_calcium
 
-
-def test_current_clamp_with_ican_extra_columns():
-    """Current clamp with CaN channel adds ICaN, dn, and fn columns."""
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        make_ican_channel(),
-        calcium_dynamics=CalciumDynamics(),
-    )
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result.dtype.names is not None
-    assert "ICaN" in result.dtype.names
-    assert "dn" in result.dtype.names
-    assert "fn" in result.dtype.names
-
-
-def test_current_clamp_ican_gating_in_bounds():
-    """ICaN gating variables dn and fn stay in [0, 1] during current clamp."""
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        make_ican_channel(),
-        calcium_dynamics=CalciumDynamics(),
-    )
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_current_clamp(neuron, stim)
-    assert result["dn"].min() >= 0.0
-    assert result["dn"].max() <= 1.0
-    assert result["fn"].min() >= 0.0
-    assert result["fn"].max() <= 1.0
-
-
-def test_voltage_clamp_with_ican_extra_columns():
-    """Voltage clamp with CaN channel adds ICaN, dn, and fn columns."""
-    from neuroclamp.calcium import CalciumDynamics
-
-    neuron = _hh_with(
-        make_ican_channel(),
-        calcium_dynamics=CalciumDynamics(),
-    )
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
-        holding_voltage=-70.0,
-        sampling_frequency=40000.0,
-    )
-    result = simulate_voltage_clamp(neuron, prot)
-    assert result.dtype.names is not None
-    assert "ICaN" in result.dtype.names
-    assert "dn" in result.dtype.names
-    assert "fn" in result.dtype.names
-
-
-# ---------------------------------------------------------------------------
-# Core (HH-style) channels — merged from the former test_core_channels.py.
-# ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
 # Rate function positivity
@@ -2837,15 +1951,14 @@ def _nav12_sNa_inf(V: float) -> float:
     Returns:
         Steady-state availability of the sNa12 gate at voltage V, in [0, 1].
     """
-    a, b = _nav12_alpha_sNa(V, 0.0), _nav12_beta_sNa(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_NAV12_SNA, V)
 
 
 def test_nav12_slow_na_inactivation_steady_state_in_bounds() -> None:
     """The sNa12 rates are positive and steady state in [0, 1] across V."""
     for V in (-120.0, -100.0, -75.0, -65.0, -50.0, -30.0, -15.0, 0.0, 30.0):
-        a = _nav12_alpha_sNa(V, 0.0)
-        b = _nav12_beta_sNa(V, 0.0)
+        a = _NAV12_SNA.alpha(V, 0.0)
+        b = _NAV12_SNA.beta(V, 0.0)
         assert a >= 0, f"alpha_sNa12 negative at V={V}"
         assert b >= 0, f"beta_sNa12 negative at V={V}"
         ss = a / (a + b)
@@ -2881,8 +1994,8 @@ def test_nav12_slow_na_inactivation_blocks_depol_plateau() -> None:
 
 def test_nav12_slow_na_inactivation_tau_is_slow() -> None:
     """τ_sNa12 at V½ stays distinctly slow vs the fast m, h gates."""
-    a = _nav12_alpha_sNa(-50.0, 0.0)
-    b = _nav12_beta_sNa(-50.0, 0.0)
+    a = _NAV12_SNA.alpha(-50.0, 0.0)
+    b = _NAV12_SNA.beta(-50.0, 0.0)
     tau = 1.0 / (a + b)
     assert tau > 100.0, f"sNa12 tau at V½ is {tau:.1f} ms, expected > 100 ms"
 
@@ -2905,15 +2018,14 @@ def _nav11_sNa_inf(V: float) -> float:
     Returns:
         Steady-state availability of the sNa11 gate at voltage V, in [0, 1].
     """
-    a, b = _nav11_alpha_sNa(V, 0.0), _nav11_beta_sNa(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_NAV11_SNA, V)
 
 
 def test_nav11_slow_na_inactivation_steady_state_in_bounds() -> None:
     """The sNa11 rates are positive and steady state in [0, 1] across V."""
     for V in (-120.0, -100.0, -75.0, -65.0, -50.0, -30.0, -15.0, 0.0, 30.0):
-        a = _nav11_alpha_sNa(V, 0.0)
-        b = _nav11_beta_sNa(V, 0.0)
+        a = _NAV11_SNA.alpha(V, 0.0)
+        b = _NAV11_SNA.beta(V, 0.0)
         assert a >= 0, f"alpha_sNa11 negative at V={V}"
         assert b >= 0, f"beta_sNa11 negative at V={V}"
         ss = a / (a + b)
@@ -2944,8 +2056,8 @@ def test_nav11_slow_na_inactivation_tau_floor_is_seconds() -> None:
     τ_floor = 5000 ms enforces this.
     """
     for V in (-65.0, -45.0, -15.0, 0.0, 30.0):
-        a = _nav11_alpha_sNa(V, 0.0)
-        b = _nav11_beta_sNa(V, 0.0)
+        a = _NAV11_SNA.alpha(V, 0.0)
+        b = _NAV11_SNA.beta(V, 0.0)
         tau = 1.0 / (a + b)
         assert tau >= 4990.0, (
             f"sNa11 τ at V={V} mV is {tau:.1f} ms — must be at the 5000 ms "
@@ -2985,7 +2097,7 @@ def test_nav12_channel_current_matches_inline(V: float) -> None:
     h = pospischil_alpha_h(V, 0.0) / (
         pospischil_alpha_h(V, 0.0) + pospischil_beta_h(V, 0.0)
     )
-    s = _nav12_alpha_sNa(V, 0.0) / (_nav12_alpha_sNa(V, 0.0) + _nav12_beta_sNa(V, 0.0))
+    s = _steady_state(_NAV12_SNA, V)
     gating_state = {"m": m, "h": h, "sNa12": s}
 
     result = ch.compute_current(V, gating_state, neuron)
@@ -3283,17 +2395,17 @@ def test_make_mainen_sejnowski_na_channel_structure() -> None:
 @pytest.mark.parametrize("V", [-100.0, -65.0, -40.0, 0.0, 40.0])
 def test_stn_na_rate_functions_positive(V: float) -> None:
     """All STN Na⁺ rate functions are strictly positive at physiological voltages."""
-    assert _stn_alpha_m(V, 0.0) > 0
-    assert _stn_beta_m(V, 0.0) > 0
-    assert _stn_alpha_h(V, 0.0) > 0
-    assert _stn_beta_h(V, 0.0) > 0
+    assert _STN_M.alpha(V, 0.0) > 0
+    assert _STN_M.beta(V, 0.0) > 0
+    assert _STN_H.alpha(V, 0.0) > 0
+    assert _STN_H.beta(V, 0.0) > 0
 
 
 @pytest.mark.parametrize("V", [-100.0, -65.0, -40.0, 0.0, 40.0])
 def test_stn_na_steady_state_bounds(V: float) -> None:
     """STN Na⁺ steady-state gating variables are in [0, 1]."""
-    m_inf = _stn_alpha_m(V, 0.0) / (_stn_alpha_m(V, 0.0) + _stn_beta_m(V, 0.0))
-    h_inf = _stn_alpha_h(V, 0.0) / (_stn_alpha_h(V, 0.0) + _stn_beta_h(V, 0.0))
+    m_inf = _steady_state(_STN_M, V)
+    h_inf = _steady_state(_STN_H, V)
     assert 0.0 <= m_inf <= 1.0
     assert 0.0 <= h_inf <= 1.0
 
@@ -3308,7 +2420,7 @@ def test_stn_na_steady_state_bounds(V: float) -> None:
 )
 def test_stn_na_m_inf_matches_boltzmann(V: float, expected_m_inf: float) -> None:
     """STN Na⁺ m steady-state matches 1/(1+exp(-(V+40)/8))."""
-    m_inf = _stn_alpha_m(V, 0.0) / (_stn_alpha_m(V, 0.0) + _stn_beta_m(V, 0.0))
+    m_inf = _steady_state(_STN_M, V)
     assert m_inf == pytest.approx(expected_m_inf, rel=1e-6)
 
 
@@ -3322,14 +2434,14 @@ def test_stn_na_m_inf_matches_boltzmann(V: float, expected_m_inf: float) -> None
 )
 def test_stn_na_h_inf_matches_boltzmann(V: float, expected_h_inf: float) -> None:
     """STN Na⁺ h steady-state matches 1/(1+exp((V+45.5)/6.4))."""
-    h_inf = _stn_alpha_h(V, 0.0) / (_stn_alpha_h(V, 0.0) + _stn_beta_h(V, 0.0))
+    h_inf = _steady_state(_STN_H, V)
     assert h_inf == pytest.approx(expected_h_inf, rel=1e-6)
 
 
 def test_stn_na_m_tau_is_voltage_independent() -> None:
     """STN Na⁺ activation time constant is positive and voltage-independent."""
     voltages = (-80.0, -40.0, 0.0, 40.0)
-    taus = [1.0 / (_stn_alpha_m(V, 0.0) + _stn_beta_m(V, 0.0)) for V in voltages]
+    taus = [1.0 / (_STN_M.alpha(V, 0.0) + _STN_M.beta(V, 0.0)) for V in voltages]
     assert all(tau > 0.0 for tau in taus)
     assert all(tau == pytest.approx(taus[0], rel=1e-6) for tau in taus)
 
@@ -3362,15 +2474,14 @@ def test_make_stn_na_channel_structure() -> None:
 
 def _sNa_inf(V: float) -> float:
     """Steady-state availability of the STN slow Na inactivation gate."""
-    a, b = _stn_alpha_sNa(V, 0.0), _stn_beta_sNa(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_STN_SNA, V)
 
 
 def test_stn_slow_na_inactivation_steady_state_in_bounds() -> None:
     """The sNa rates are positive and steady state in [0, 1] across V."""
     for V in (-120.0, -100.0, -75.0, -65.0, -50.0, -30.0, -15.0, 0.0, 30.0):
-        a = _stn_alpha_sNa(V, 0.0)
-        b = _stn_beta_sNa(V, 0.0)
+        a = _STN_SNA.alpha(V, 0.0)
+        b = _STN_SNA.beta(V, 0.0)
         assert a >= 0, f"alpha_sNa negative at V={V}"
         assert b >= 0, f"beta_sNa negative at V={V}"
         ss = a / (a + b)
@@ -3404,7 +2515,7 @@ def test_stn_slow_na_inactivation_blocks_depol_plateau() -> None:
 
 def test_stn_slow_na_inactivation_tau_is_slow() -> None:
     """τ_sNa at V½ stays distinctly slow vs the fast m, h gates."""
-    a, b = _stn_alpha_sNa(-50.0, 0.0), _stn_beta_sNa(-50.0, 0.0)
+    a, b = _STN_SNA.alpha(-50.0, 0.0), _STN_SNA.beta(-50.0, 0.0)
     tau = 1.0 / (a + b)
     assert tau > 100.0, f"sNa tau at V½ is {tau:.1f} ms, expected > 100 ms"
 
@@ -3578,15 +2689,14 @@ def _purkinje_sNa_inf(V: float) -> float:
     Returns:
         Steady-state availability of the sNa gate at voltage V, in [0, 1].
     """
-    a, b = _purkinje_alpha_sNa(V, 0.0), _purkinje_beta_sNa(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_PURKINJE_SNA, V)
 
 
 def test_purkinje_slow_na_inactivation_steady_state_in_bounds() -> None:
     """The sNa rates are positive and steady state in [0, 1] across V."""
     for V in (-120.0, -100.0, -75.0, -65.0, -50.0, -30.0, -15.0, 0.0, 30.0):
-        a = _purkinje_alpha_sNa(V, 0.0)
-        b = _purkinje_beta_sNa(V, 0.0)
+        a = _PURKINJE_SNA.alpha(V, 0.0)
+        b = _PURKINJE_SNA.beta(V, 0.0)
         assert a >= 0, f"alpha_sNa negative at V={V}"
         assert b >= 0, f"beta_sNa negative at V={V}"
         ss = a / (a + b)
@@ -3623,8 +2733,8 @@ def test_purkinje_slow_na_inactivation_blocks_depol_plateau() -> None:
 
 def test_purkinje_slow_na_inactivation_tau_is_slow() -> None:
     """τ_sNa at V½ stays distinctly slow vs the fast m, h gates."""
-    a = _purkinje_alpha_sNa(-50.0, 0.0)
-    b = _purkinje_beta_sNa(-50.0, 0.0)
+    a = _PURKINJE_SNA.alpha(-50.0, 0.0)
+    b = _PURKINJE_SNA.beta(-50.0, 0.0)
     tau = 1.0 / (a + b)
     assert tau > 100.0, f"sNa tau at V½ is {tau:.1f} ms, expected > 100 ms"
 
@@ -3836,15 +2946,14 @@ def _dopaminergic_sNa_inf(V: float) -> float:
     Returns:
         Steady-state availability of the sNa_da gate at voltage V, in [0, 1].
     """
-    a, b = _dopaminergic_alpha_sNa(V, 0.0), _dopaminergic_beta_sNa(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_DOPAMINERGIC_SNA, V)
 
 
 def test_dopaminergic_slow_na_inactivation_steady_state_in_bounds() -> None:
     """The sNa_da rates are positive and steady state in [0, 1] across V."""
     for V in (-120.0, -100.0, -75.0, -55.0, -50.0, -30.0, -15.0, 0.0, 30.0):
-        a = _dopaminergic_alpha_sNa(V, 0.0)
-        b = _dopaminergic_beta_sNa(V, 0.0)
+        a = _DOPAMINERGIC_SNA.alpha(V, 0.0)
+        b = _DOPAMINERGIC_SNA.beta(V, 0.0)
         assert a >= 0, f"alpha_sNa_da negative at V={V}"
         assert b >= 0, f"beta_sNa_da negative at V={V}"
         ss = a / (a + b)
@@ -3887,8 +2996,8 @@ def test_dopaminergic_slow_na_inactivation_blocks_depol_plateau() -> None:
 
 def test_dopaminergic_slow_na_inactivation_tau_is_slow() -> None:
     """τ_sNa_da at V½ stays distinctly slow vs the fast m, h gates."""
-    a = _dopaminergic_alpha_sNa(-50.0, 0.0)
-    b = _dopaminergic_beta_sNa(-50.0, 0.0)
+    a = _DOPAMINERGIC_SNA.alpha(-50.0, 0.0)
+    b = _DOPAMINERGIC_SNA.beta(-50.0, 0.0)
     tau = 1.0 / (a + b)
     assert tau > 100.0, f"sNa_da tau at V½ is {tau:.1f} ms, expected > 100 ms"
 
