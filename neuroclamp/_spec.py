@@ -166,7 +166,7 @@ def lower_expr(rate: Rate) -> dict[str, Any]:
                 )
             node[f.name] = value
         if isinstance(rate, Hill):
-            node["n"] = _integer_hill_coefficient(rate.n)
+            node["n"] = _whole_number(rate.n, "Hill coefficient")
         return node
     if cls in _BINARY_OPS:
         assert isinstance(rate, _Binary)
@@ -208,21 +208,6 @@ def _whole_number(value: float, what: str) -> int:
             f"{what} {value!r} is not a whole number and cannot be lowered"
         )
     return int(value)
-
-
-def _integer_hill_coefficient(n: float) -> int:
-    """Return a Hill coefficient as an ``int``, as the spec requires.
-
-    Args:
-        n: The coefficient.
-
-    Returns:
-        ``n`` as an ``int``.
-
-    Raises:
-        UnloweredRateError: If ``n`` is not a whole number.
-    """
-    return _whole_number(n, "Hill coefficient")
 
 
 def _finite(value: float, what: str) -> float:
