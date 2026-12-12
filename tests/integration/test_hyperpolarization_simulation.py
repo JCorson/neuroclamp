@@ -402,10 +402,10 @@ def test_rebound_in_dopaminergic(
 ) -> None:
     """Dopaminergic neuron fires rebound spikes after hyperpolarization.
 
-    Steps of −4 to −2 µA/cm² take the cell to −95 to −105 mV, where Ih
+    Steps of −4 to −2 µA/cm² take the cell to about −94 to −108 mV, where Ih
     (g_Ih = 0.20 mS/cm²) activates and the T-type Ca²⁺ current recovers from
     inactivation.  On release both drive the membrane above threshold, and
-    the cell fires one or two rebound spikes before resuming its pacemaker
+    the cell fires two rebound spikes before resuming its pacemaker
     ramp.
 
     Args:

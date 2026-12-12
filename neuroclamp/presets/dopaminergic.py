@@ -39,14 +39,15 @@ _TAU_CA_MS: float = 124.0
 PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = with_calcium_decay_tails(
     {
         # Subthreshold: Canavier/Komendantov kinetics (VT=-67 mV) put the
-        # firing threshold for a 30 ms step near 0.2 µA/cm²; 0.1 µA/cm² stays
-        # below it and produces a passive depolarization.
+        # firing threshold for a 30 ms step near 0.17 µA/cm²; 0.1 µA/cm² stays
+        # below it and depolarizes the cell by about 6 mV.
         SUBTHRESHOLD_RESPONSE: {
             "min_stimulus": 0.1,
             "max_stimulus": 0.1,
         },
-        # A 5 ms step fires one AP from about 1 µA/cm² up to at least
-        # 12 µA/cm²; 4 µA/cm² is well above threshold.
+        # A 5 ms step evokes one AP from about 1 µA/cm² up to at least
+        # 20 µA/cm²; 4 µA/cm² is well above threshold.  The next spontaneous
+        # AP follows about 200 ms later, inside the Ca²⁺ decay tail.
         ACTION_POTENTIAL: {
             "min_stimulus": 4.0,
             "max_stimulus": 4.0,
@@ -61,17 +62,17 @@ PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = with_calcium_decay_tails(
             "stimulus_duration": 3000.0,
         },
         # 0 → 12 µA/cm² in 1.5 µA/cm² steps of 200 ms spans tonic firing
-        # (0–3 µA/cm²), spikes shrinking as the cell approaches depolarization
-        # block (4.5–7.5 µA/cm²), and block after a single AP (≥ 9 µA/cm²).
+        # (0–4.5 µA/cm²) and depolarization block after a single AP, with
+        # damped oscillations well below 0 mV (≥ 6 µA/cm²).
         FI_CURVE: {
             "max_stimulus": 12.0,
             "stimulus_step": 1.5,
             "stimulus_duration": 200.0,
         },
-        # R_in ≈ 25 kΩ·cm² (500 MΩ); −4 → −1 µA/cm² (−200 to −50 pA) gives
-        # peaks of −105 to −90 mV with Ih-driven sag of about 8–19 mV.  On
-        # release, Ih and the de-inactivated T-type Ca²⁺ current drive one or
-        # two rebound spikes after the larger steps.
+        # The leak alone gives R_in ≈ 25 kΩ·cm² (500 MΩ); −4 → −1 µA/cm²
+        # (−200 to −50 pA) gives peaks of −108 to −90 mV with Ih-driven sag
+        # of about 2–23 mV.  On release, Ih and the de-inactivated T-type Ca²⁺
+        # current drive two rebound spikes after the −4 to −2 µA/cm² steps.
         HYPERPOLARIZATION_STEPS: {
             "min_stimulus": -4.0,
             "max_stimulus": -1.0,
@@ -109,11 +110,12 @@ def make_dopaminergic() -> Neuron:
 
     No stable resting state:
         At default settings the zero-current point (≈ −67.5 mV, with Ca²⁺
-        at ≈ 0.27 µM) is unstable, so the cell paces from any starting state.
+        at ≈ 0.25 µM) is unstable, so the cell paces from any starting state.
         The preset starts there, so its first spike follows a normal
-        pacemaker ramp.  Lowering the INaP_SNc conductance to 0.012 mS/cm²
-        or less gives a stable rest at which the cell stays silent, like the
-        hyperpolarized silent mode of real SNc neurons under inhibition.
+        pacemaker ramp.  Lowering the INaP_SNc conductance to about
+        0.013 mS/cm² or less gives a stable rest at which the cell stays
+        silent, like the hyperpolarized silent mode of real SNc neurons under
+        inhibition.
 
     Pacemaking mechanism:
         Drion et al. (2011) showed that Cav1.3 and INaP_SNc are
@@ -125,11 +127,11 @@ def make_dopaminergic() -> Neuron:
            threshold.
         2. An AP fires.  N-type (Cav2.2) and T-type (Cav3) Ca²⁺ currents
            open during the spike and, with Cav1.3, raise ca_i by about
-           0.3 µM per AP (α_ca = 7e-6 mM·cm²/µA), close to the 0.29 µM
+           0.3 µM per AP (α_ca = 6e-6 mM·cm²/µA), close to the 0.29 µM
            measured in SNc somata (Foehring et al. 2009).
         3. The Komendantov Kdr repolarizes the spike to about −57 mV within
-           3 ms.  SK (K_d = 0.3 µM, Hill n=4, g=0.13 mS/cm²) then carries the
-           medium AHP to a trough of about −83 mV.
+           3 ms.  SK (K_d = 0.3 µM, Hill n=4, g=0.16 mS/cm²) then carries the
+           medium AHP to a trough of about −85 mV.
         4. ca_i decays (τ_ca = 124 ms, as measured by Foehring et al. 2009),
            SK closes, and the INaP_SNc + Cav1.3 ramp resumes.  The cycle
            repeats at about 5 Hz.
@@ -137,9 +139,14 @@ def make_dopaminergic() -> Neuron:
         SK's Ca²⁺ comes from N- and T-type channels as well as Cav1.3
         (Wolfart & Roeper 2002), so the cell keeps pacing when Cav1.3 is
         blocked, as SNc neurons do under L-type block (Guzman et al. 2009).
-        At the 100 nM Ca²⁺ floor SK is about 1 % open.  The Cav1.3 and
-        T-type window currents hold interspike Ca²⁺ near 0.25 µM, where SK
-        supplies a tonic outward current.
+        Pacing stays regular with Ih or Cav1.3 blocked.  At the 100 nM Ca²⁺
+        floor SK is about 1 % open.  The Cav1.3 and T-type window currents
+        hold interspike Ca²⁺ near 0.25 µM, where SK supplies a tonic outward
+        current.
+
+        The N- and T-type channels reuse the library's generic N-type
+        kinetics and the Destexhe et al. (1994) thalamic T-type kinetics,
+        not fits to SNc Cav2.2 and Cav3 recordings.
 
     Na/K kinetics and temperature:
         Canavier (1999) / Komendantov (2004) kinetics (VT = −67 mV) replace
@@ -155,16 +162,16 @@ def make_dopaminergic() -> Neuron:
         Magistretti & Alonso 1999, V½ tuned to the Drion 2011 SNc fit).
 
     Depolarization block:
-        Sustained drive of about 3 µA/cm² (150 pA) or more for 1 s pushes the
-        cell toward depolarization block: spikes shrink and the membrane
-        settles above −60 mV, consistent with block onset near 100 pA in
-        SNc DA neurons (Tucker et al. 2012).  Real SNc neurons rely partly
-        on dendritic Na⁺ inactivation, which this somatic model lacks
+        Sustained drive above about 3 µA/cm² shrinks the spikes, and about
+        5 µA/cm² (250 pA) for 1 s holds the cell near −55 mV without full
+        APs.  Recorded SNc DA neurons enter block from about 100 pA (Tucker
+        et al. 2012); the model needs more drive because it lacks the
+        dendritic Na⁺ inactivation that contributes to block in real cells
         (#323).
 
     Known limitations:
-        AP half-width is about 1.1 ms, at the narrow end of SNc DA
-        recordings, and the AHP trough (≈ −83 mV) is deeper than recorded
+        AP half-width (about 1.1 ms) is narrower than in typical SNc DA
+        recordings, and the AHP trough (≈ −85 mV) is deeper than recorded
         interspike troughs.  With SK small enough for a shallow trough, the
         Komendantov Kdr must repolarize the spike on its own, which narrows
         it.  A shallower trough at this rate needs an SNc A-type K⁺ current
@@ -212,12 +219,12 @@ def make_dopaminergic() -> Neuron:
             make_cav13_channel(g_max=0.034),
             make_ican_channel(g_max=0.275),
             make_icat_channel(g_max=0.286),
-            make_sk_channel(g_max=0.13),
+            make_sk_channel(g_max=0.16),
             make_snc_inap_channel(g_max=0.03),
             make_ih_channel(g_max=0.20),
         ),
         calcium_dynamics=CalciumDynamics(
-            alpha_ca=7.0e-6, tau_ca=_TAU_CA_MS, ca_rest=1e-4, ca_init=2.7e-4
+            alpha_ca=6.0e-6, tau_ca=_TAU_CA_MS, ca_rest=1e-4, ca_init=2.5e-4
         ),
         area_cm2=50e-6,
     )

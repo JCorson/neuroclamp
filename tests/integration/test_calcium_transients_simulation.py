@@ -230,9 +230,10 @@ def test_dopaminergic_single_ap_decay_tau_matches_tau_ca() -> None:
 
     The Action Potential protocol's tail of two ``tau_ca`` leaves the decay
     after the evoked spike in view, as in the single-AP transients measured
-    in SNc somata (τ ≈ 124 ms; Foehring et al. 2009).  The T-type Ca²⁺
-    current keeps changing during the decay as its inactivation gate
-    relaxes, so the fitted τ runs a few percent short of ``tau_ca``.
+    in SNc somata (τ ≈ 124 ms; Foehring et al. 2009), until the next
+    spontaneous spike about 200 ms later.  The T-type Ca²⁺ current keeps
+    changing during the decay as its inactivation gate relaxes, so the
+    fitted τ runs about 7% short of ``tau_ca``.
     """
     tau_ca = _tau_ca_ms(DOPAMINERGIC)
     taus = [

@@ -75,6 +75,22 @@ def _upward_zero_crossings(voltage: np.ndarray) -> np.ndarray:
     return np.flatnonzero((voltage[1:] > 0.0) & (voltage[:-1] <= 0.0)) + 1
 
 
+def _assert_regular_pacing(voltage: np.ndarray) -> None:
+    """Assert single-spike pacing: no doublets and a steady interspike interval.
+
+    The first second is skipped so the starting state does not count.
+
+    Args:
+        voltage: Membrane voltage trace in mV.
+    """
+    onsets = _upward_zero_crossings(voltage)
+    onsets = onsets[onsets > _ms_to_samples(1000.0)]
+    assert onsets.size >= 4
+    isi_ms = np.diff(onsets) * 1000.0 / SIM_SAMPLING_FREQ
+    assert isi_ms.min() > 50.0
+    assert isi_ms.std() / isi_ms.mean() < 0.2
+
+
 def _without_channel(neuron: Neuron, name: str) -> Neuron:
     """Return the neuron with one channel's conductance set to zero.
 
@@ -151,10 +167,12 @@ def test_da_paces_from_any_starting_state(
 
 
 def test_da_keeps_pacing_with_ih_blocked(da_neuron: Neuron) -> None:
-    """Blocking Ih leaves the cell pacing.
+    """Blocking Ih leaves the cell pacing regularly, at a slower rate.
 
     Ih sets the pacemaker rate in only a subset of SNc DA neurons and is not
-    needed for pacemaking (Neuhoff et al. 2002, J. Neurosci. 22:1290).
+    needed for pacemaking (Neuhoff et al. 2002, J. Neurosci. 22:1290).  The
+    cell keeps firing single spikes at a steady interval rather than
+    doublets.
 
     Args:
         da_neuron: The SNc dopaminergic neuron.
@@ -167,10 +185,11 @@ def test_da_keeps_pacing_with_ih_blocked(da_neuron: Neuron) -> None:
     assert_ap_shape(
         ap, reference=_DA_REFERENCE, firing_rate_hz=(1.5, 6.5), min_spike_count=8
     )
+    _assert_regular_pacing(np.asarray(result["voltage"]))
 
 
 def test_da_keeps_pacing_with_cav13_blocked(da_neuron: Neuron) -> None:
-    """Blocking Cav1.3 leaves the cell pacing, without depolarization block.
+    """Blocking Cav1.3 leaves the cell pacing regularly, without block.
 
     SNc DA neurons keep their pacemaking under L-type Ca²⁺ channel block
     (Guzman et al. 2009, J. Neurosci. 29:11011).  N- and T-type Ca²⁺ entry
@@ -193,6 +212,7 @@ def test_da_keeps_pacing_with_cav13_blocked(da_neuron: Neuron) -> None:
         ahp_mv=(-95.0, -65.0),
     )
     assert float(np.mean(result["voltage"])) < -60.0
+    _assert_regular_pacing(np.asarray(result["voltage"]))
 
 
 # ---------------------------------------------------------------------------
@@ -207,6 +227,9 @@ def test_da_spike_calcium_transient_matches_soma_recordings(da_spont_result) -> 
     about 0.29 µM in SNc DA neurons.  The rise is taken from 5 ms before each
     spike's upstroke to the peak in the following 30 ms; the first second is
     skipped so the starting state does not count.
+
+    Args:
+        da_spont_result: Simulation result for 5 s of autonomous pacing.
     """
     voltage = np.asarray(da_spont_result["voltage"])
     ca_um = np.asarray(da_spont_result["ca_i"]) * 1e3
@@ -217,7 +240,7 @@ def test_da_spike_calcium_transient_matches_soma_recordings(da_spont_result) -> 
         ca_um[i : i + _ms_to_samples(30.0)].max() - ca_um[i - _ms_to_samples(5.0)]
         for i in onsets
     ]
-    assert float(np.mean(rises)) == pytest.approx(0.3, abs=0.1)
+    assert float(np.mean(rises)) == pytest.approx(0.3, abs=0.06)
 
 
 def test_da_sk_mostly_closed_at_calcium_floor(da_neuron: Neuron) -> None:
@@ -226,6 +249,9 @@ def test_da_sk_mostly_closed_at_calcium_floor(da_neuron: Neuron) -> None:
     SK in SNc DA neurons is activated by spike-driven Ca²⁺ entry, not by the
     resting Ca²⁺ level.  At ``ca_rest`` the SK gate is under 2 % open, so
     its conductance is under a tenth of the leak conductance.
+
+    Args:
+        da_neuron: The SNc dopaminergic neuron.
     """
     assert da_neuron.calcium_dynamics is not None
     ca_rest = da_neuron.calcium_dynamics.ca_rest
@@ -268,19 +294,20 @@ def test_da_modest_step_sustains_firing(da_neuron: Neuron) -> None:
 
 @pytest.mark.parametrize(
     "amplitude,in_block",
-    [(1.0, False), (4.0, True)],
+    [(1.0, False), (5.0, True)],
 )
 def test_da_sustained_drive_enters_depolarization_block(
     da_neuron: Neuron, amplitude: float, in_block: bool
 ) -> None:
-    """Strong sustained drive holds the cell near the block plateau.
+    """Strong sustained drive holds the cell in depolarization block.
 
-    SNc DA neurons enter depolarization block above about 100 pA of
-    sustained drive (Tucker et al. 2012, J. Neurophysiol. 108:288), about
-    2 µA/cm² for this 50 pF cell.  Over the last 300 ms of a 1 s step,
-    1 µA/cm² leaves the cell pacing with deep AHPs (mean V below −65 mV),
-    while 4 µA/cm² leaves only small spikes around a plateau (mean V above
-    −60 mV).
+    SNc DA neurons enter depolarization block from about 100 pA of
+    sustained drive (Tucker et al. 2012, J. Neurophysiol. 108:288).  The
+    somatic model needs more, about 5 µA/cm² (250 pA) for this 50 pF cell,
+    because it lacks dendritic Na⁺ inactivation (#323).  Over the last
+    300 ms of a 1 s step, 1 µA/cm² leaves the cell pacing with deep AHPs
+    (mean V below −65 mV), while 5 µA/cm² leaves it on a plateau above
+    −60 mV with no full AP crossing 0 mV.
 
     Args:
         da_neuron: The SNc dopaminergic neuron.
@@ -293,6 +320,7 @@ def test_da_sustained_drive_enters_depolarization_block(
     late = np.asarray(result["voltage"][-_ms_to_samples(300.0) :])
     if in_block:
         assert float(late.mean()) > -60.0
+        assert _upward_zero_crossings(late).size == 0
     else:
         assert float(late.mean()) < -65.0
 
@@ -330,10 +358,9 @@ def test_da_ui_fi_protocol_blocks_at_high_drive(
 ) -> None:
     """High steps of the UI F-I sweep fire one AP and then enter block.
 
-    Tucker et al. (2012) report block onset near 100 pA (about 2 µA/cm²
-    here) for sustained drive; in a 200 ms step the strongest drives block
-    after the first spike, and the 150 ms rolling-mean voltage rises above
-    −45 mV.
+    In a 200 ms step the strongest drives fire one AP and then hold the
+    cell in depolarization block (Tucker et al. 2012), with the 150 ms
+    rolling-mean voltage above −45 mV.
 
     Args:
         da_neuron: The SNc dopaminergic neuron.
@@ -366,7 +393,7 @@ def test_da_ap_threshold_in_da_range(da_ap_shape_result) -> None:
 def test_da_ap_half_width_in_da_range(da_ap_shape_result) -> None:
     """Mean AP half-width falls in the 1.0–3.5 ms band.
 
-    The model's spike (about 1.1 ms) sits at the narrow end of SNc DA
+    The model's spike (about 1.1 ms) is narrower than in typical SNc DA
     recordings: with an SK conductance small enough for a recorded-like AHP,
     the Komendantov Kdr repolarizes the spike on its own.  The lower bound
     admits that spike and still catches further narrowing (#472).
@@ -397,6 +424,9 @@ def test_da_spikes_repolarize_without_plateau(da_spont_result) -> None:
     (half-width is measured at the spike midpoint, which the trace can cross
     cleanly even when V parks at −30 mV afterward).  The first second is
     skipped so the starting state does not count.
+
+    Args:
+        da_spont_result: Simulation result for 5 s of autonomous pacing.
     """
     voltage = np.asarray(da_spont_result["voltage"])
     onsets = _upward_zero_crossings(voltage)
@@ -416,7 +446,7 @@ def test_da_ap_ahp_depth_in_da_range(da_ap_shape_result) -> None:
 
     ``analyze_aps`` measures the minimum V between a spike peak and the next
     threshold crossing, i.e. the bottom of the SK-driven medium AHP.  The
-    model's trough (about −83 mV) is deeper than the −55 to −65 mV interspike
+    model's trough (about −85 mV) is deeper than the −55 to −65 mV interspike
     troughs recorded in SNc DA neurons (Lacey et al. 1989); a shallower
     trough at this rate needs an SNc A-type K⁺ current (#472).  The band
     still rejects a trough drawn to E_K (≈ −95 mV) by an oversized SK and a
@@ -433,8 +463,8 @@ def test_da_ap_ahp_depth_in_da_range(da_ap_shape_result) -> None:
 # Slow Na inactivation engagement and depol-block recovery — issue #330.
 # ---------------------------------------------------------------------------
 
-# F-I sweep upper bound from test_da_ui_fi_protocol; the issue specifies the
-# sustained drive at the F-I sweep upper bound as the acceptance amplitude.
+# Upper bound of the UI F-I sweep (see
+# test_da_ui_fi_protocol_blocks_at_high_drive), used as the sustained drive.
 _DA_DEPOL_DRIVE_AMP_UA = 12.0
 _DA_DEPOL_DRIVE_MS = 200.0
 

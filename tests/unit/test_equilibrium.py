@@ -279,15 +279,15 @@ def test_coupled_equilibrium_finds_rest_of_a_bistable_cell() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
         v_eq, ca_eq = find_coupled_equilibrium(neuron)
-    assert v_eq == pytest.approx(-69.03, abs=0.01)
-    assert ca_eq == pytest.approx(2.322e-4, abs=1e-7)
+    assert v_eq == pytest.approx(-68.93, abs=0.01)
+    assert ca_eq == pytest.approx(2.160e-4, abs=1e-7)
     assert is_stable_equilibrium(neuron, v_eq, ca_eq)
 
 
 def test_dopaminergic_zero_current_point() -> None:
     """The SNc preset's zero-current point sits in its subthreshold range."""
     v_eq, _ = find_coupled_equilibrium(NEURON_PRESETS[DOPAMINERGIC]())
-    assert v_eq == pytest.approx(-67.53, abs=0.05)
+    assert v_eq == pytest.approx(-67.45, abs=0.05)
 
 
 def test_is_stable_equilibrium_follows_leak_conductance() -> None:
