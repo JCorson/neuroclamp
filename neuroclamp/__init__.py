@@ -89,7 +89,11 @@ from .constants import (
     VOLTAGE_PROTOCOLS,
 )
 from .electrochemistry import goldman_potential, nernst_potential
-from .equilibrium import find_coupled_equilibrium, find_zero_current_voltage
+from .equilibrium import (
+    find_coupled_equilibrium,
+    find_zero_current_voltage,
+    is_stable_equilibrium,
+)
 from .neuron import Neuron
 from .presets import (
     NEURON_PRESET_NAMES,
@@ -206,6 +210,7 @@ __all__ = [
     "goldman_potential",
     "find_coupled_equilibrium",
     "find_zero_current_voltage",
+    "is_stable_equilibrium",
     "build_current_protocol",
     "build_voltage_protocol",
     "step_current",

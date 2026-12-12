@@ -20,7 +20,6 @@ SIMULATION_BACKEND: Backend = "auto"
 PARAM_RANGES: dict[str, tuple[float, float, float]] = {
     # name: (min, max, step)
     "C_m": (0.1, 5.0, 0.1),
-    "v_rest": (-90.0, -40.0, 1.0),
     "Na_out": (1.0, 500.0, 1.0),
     "Na_in": (1.0, 100.0, 1.0),
     "K_out": (1.0, 50.0, 0.5),

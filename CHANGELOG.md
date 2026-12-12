@@ -47,9 +47,29 @@ listed under **Changed** or **Removed**.
 - `Rate.uses_calcium` reports whether a rate depends on intracellular Ca²⁺.
   Expressions derive it automatically; a custom `Rate` subclass that does not
   declare it is treated as Ca²⁺-dependent.
+- A read-only row under Reversal Potentials in the app's Neuron Parameters
+  panel that shows the voltage at which the membrane currents cancel,
+  computed from the current settings. It is labeled **Resting potential**
+  when that voltage is stable, and **Zero-current potential**, marked
+  "(unstable)", for a cell that fires spontaneously and so has no resting
+  potential. It shows "—" when no such voltage is found.
+- `is_stable_equilibrium(neuron, v, ca_i)` reports whether an equilibrium,
+  such as the one `find_coupled_equilibrium()` returns, is stable: a true
+  resting potential that the cell stays at, rather than the zero-current
+  point of a spontaneously firing cell.
 
 ### Changed
 
+- Current-clamp runs in the app start at the cell's resting potential,
+  computed from its ion concentrations and conductances, so a run with no
+  stimulus is flat from the first sample, also after you change a
+  concentration or a conductance. Spontaneously firing cells (Purkinje,
+  subthalamic, thalamic reticular) have no stable resting potential and start
+  from their preset voltage as before, as does a cell for which no resting
+  potential is found, such as the SNc dopaminergic neuron. Exported CSV
+  metadata records the computed starting voltage as `v_rest`. In continuous
+  mode, this applies to the first run and to restarts after loading a
+  different neuron.
 - The trace plot appears sooner after a run, because the data sent to the
   browser is about a quarter of the size: for example 15 MB instead of 59 MB
   for CA1 Steady-State Inactivation. Plotted values keep about seven
@@ -117,6 +137,12 @@ listed under **Changed** or **Removed**.
 
 - **Breaking:** `neuroclamp.electrochemistry.BoltzmannCoshRate`. Use the rates
   returned by `boltzmann_cosh_rates()`, which are ordinary rate expressions.
+- The **Resting potential** slider under Neuron Parameters → Membrane
+  Properties in the app. It only set the voltage a run started from: the cell
+  then relaxed to its true resting potential, which follows from the ion
+  concentrations and conductances, and in continuous mode the slider had no
+  effect at all. Change the concentrations or the leak conductances to move
+  the resting potential.
 
 ### Fixed
 

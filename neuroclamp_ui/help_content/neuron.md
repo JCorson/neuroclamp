@@ -28,10 +28,24 @@ Loading a preset replaces all parameters below; you can then adjust any of them.
 Expand the **Membrane Properties** accordion to set:
 
 - **Capacitance (µF/cm²)** — membrane capacitance.
-- **Resting potential (mV)** — the leak reversal that sets the resting voltage.
 - **Temperature (K)** — sets channel kinetics via Q10 scaling.
 
 Each field has both a numeric input and a slider.
+
+There is no resting-potential control, because the resting potential is not a
+free parameter of the cell. It is the voltage at which the membrane currents
+cancel, set by the reversal potentials and the conductances. To move it, change
+the ion concentrations or the leak conductances, as you would in an
+experiment.
+
+Each current-clamp run starts at the cell's resting potential, computed from
+its current settings, so a run with no stimulus is flat from the first sample.
+Cells that fire spontaneously (Purkinje, subthalamic and thalamic reticular
+neurons) have no stable resting potential, so they start from their preset
+voltage instead. So does any cell for which no resting potential is found,
+such as the SNc dopaminergic neuron. In continuous mode, this starting point is
+used for the first run and after you load a different neuron; later runs carry
+on from where the previous one ended.
 
 ## Ion Concentrations (mM)
 
@@ -51,3 +65,24 @@ Set a conductance to zero to switch a channel off.
 The read-only **Reversal Potentials** grid shows the computed equilibrium
 potentials for **Na⁺**, **K⁺**, **Leak**, and **Ca²⁺** (in mV), updating live as
 you change concentrations or temperature.
+
+Below it, one more row shows the voltage at which the membrane currents
+cancel, computed from all the current settings. Its label depends on whether
+the cell would stay at that voltage:
+
+- **Resting potential** — the voltage is stable: a cell placed there stays
+  there, so it is the cell's resting membrane potential. This is the case for
+  quiescent cells such as the squid axon and the cortical pyramidal neuron.
+- **Zero-current potential**, marked *(unstable)* — the currents cancel at
+  this voltage, but any small disturbance grows, so the cell fires away from it
+  instead of resting there. Cells that fire spontaneously (Purkinje,
+  subthalamic and thalamic reticular neurons) have no resting potential, only
+  this unstable point.
+
+A dash means none was found: either there is no such voltage between −100 and
+−20 mV, for example when most conductances are switched off, or the search did
+not settle on one, as for the SNc dopaminergic neuron.
+
+Changing a concentration or a conductance can move a cell from one case to the
+other. For example, enough extra K⁺ leak stops a pacemaker firing and gives it
+a resting potential.

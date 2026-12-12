@@ -49,6 +49,10 @@ Investigation history belongs in the PR body and the issue thread, not in source
 
 Issue links **are** appropriate when documenting an open limitation that has not been fixed yet (see `## Biological accuracy`).
 
+## Records
+
+Use a `@dataclass(frozen=True)` for a record of named fields, such as a function's result. Do not use a `NamedTuple` unless the record must also behave as a tuple (unpacking, indexing or comparison with tuples), which is rarely needed.
+
 ## Architecture
 
 - `neuroclamp/` — pure Python library, **no Reflex dependency**. All simulation logic lives here. Notable subpackages: `neuroclamp/analysis/` (post-hoc metrics: AP metrics, F-I, G-V, I-V, passive properties, burst metrics, etc.) and `neuroclamp/protocols/` (current/voltage protocol builders).

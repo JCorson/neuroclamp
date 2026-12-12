@@ -12,11 +12,21 @@ import neuroclamp.channels
 from neuroclamp.presets import NEURON_PRESETS
 from neuroclamp_ui import presets
 from neuroclamp_ui.channels import CHANNELS
+from neuroclamp_ui.resting_state import find_starting_point, start_at_rest
 from neuroclamp_ui.state._common import _set_float
 
 _NEURON_FLOAT_FIELDS: list[str] = list(presets.NEURON_CONFIG_SCALAR_FIELDS)
 
 _CHANNEL_FLOAT_FIELDS: list[str] = [ch.g_max_field for ch in CHANNELS]
+
+# Every state var the configured neuron is built from.  Computed vars that
+# build the neuron declare these explicitly, because the fields are read by
+# name and automatic dependency tracking cannot see them.
+_NEURON_CONFIG_DEPS: list[str] = [
+    "active_neuron_type",
+    *presets.NEURON_CONFIG_SCALAR_FIELDS,
+    *_CHANNEL_FLOAT_FIELDS,
+]
 
 
 #: NeuronState scalar fields that affect the passive-only membrane test.
@@ -153,20 +163,55 @@ class NeuronState(rx.State):
 
     @rx.var
     def E_L(self) -> float:
-        """Effective leak reversal in mV (g_max-weighted average of E_NaL and E_KL)."""
+        """Effective leak reversal in mV (g_max-weighted average of E_NaL and E_KL).
+
+        With both leak conductances at zero the average is undefined, and the
+        preset's starting voltage is shown instead.
+        """
         e_na = float(neuroclamp.nernst_potential(1, self.T, self.Na_out, self.Na_in))
         e_k = float(neuroclamp.nernst_potential(1, self.T, self.K_out, self.K_in))
         g_nal = self.nal_g_max
         g_kl = self.kl_g_max
         g_total = g_nal + g_kl
         if g_total <= 0:
-            return self.v_rest
+            return presets.PRESET_V_REST.get(
+                self.active_neuron_type, neuroclamp.Neuron.v_rest
+            )
         return (g_nal * e_na + g_kl * e_k) / g_total
 
     @rx.var
     def E_Ca(self) -> float:
         """Calcium reversal potential in mV (z=+2)."""
         return float(neuroclamp.nernst_potential(2, self.T, self.Ca_out, self.Ca_in))
+
+    @rx.var(deps=_NEURON_CONFIG_DEPS, auto_deps=False)
+    def zero_current_label(self) -> str:
+        """Label for the zero-current potential row.
+
+        A stable zero-current potential is the cell's resting potential, and
+        is labeled so.  A spontaneously firing cell has no resting potential:
+        its zero-current point is unstable, and is labeled "Zero-current
+        potential".  When none is found, the row keeps the "Resting
+        potential" label.
+        """
+        point = find_starting_point(self._configured_neuron())
+        if point.zero_current_v is not None and not point.stable:
+            return "Zero-current potential"
+        return "Resting potential"
+
+    @rx.var(deps=_NEURON_CONFIG_DEPS, auto_deps=False)
+    def zero_current_potential(self) -> str:
+        """Zero-current potential in mV, formatted for display.
+
+        This is the resting potential of a quiescent cell.  A spontaneously
+        firing cell's zero-current potential is marked "(unstable)", and an
+        em dash stands for no zero-current potential found.
+        """
+        point = find_starting_point(self._configured_neuron())
+        if point.zero_current_v is None:
+            return "—"
+        suffix = "" if point.stable else " (unstable)"
+        return f"{point.zero_current_v:.2f} mV{suffix}"
 
     def _compute_fingerprint(self) -> str:
         """Compute a SHA-256 hex digest of the passive membrane parameters.
@@ -185,12 +230,12 @@ class NeuronState(rx.State):
         between calls.  The channel walk mirrors
         :func:`neuroclamp.analysis.membrane_test.run_membrane_test`'s
         ``not ch.gating_variables`` filter.  Active (gated) conductances are
-        excluded because the membrane test blocks them.  ``v_rest`` is also
-        excluded because the membrane test overrides it with the
-        leak-conductance-weighted E_L; the only case where ``v_rest`` would
-        change the output is the pathological one where every ungated
-        channel's ``g_max`` is zero, and the leak-channel sliders already
-        invalidate the digest before that boundary is crossed.
+        excluded because the membrane test blocks them.  The starting
+        voltage ``v_rest`` is not a state var, and the membrane test starts
+        from the leak-conductance-weighted E_L instead; it reads ``v_rest``
+        only when every ungated channel's ``g_max`` is zero, and the
+        leak-channel sliders already invalidate the digest before that
+        boundary is crossed.
 
         Returns:
             A hex digest string that changes only when passive parameters change.
@@ -373,8 +418,8 @@ class NeuronState(rx.State):
     # ------------------------------------------------------------------ #
     # Simulation helpers                                                 #
     # ------------------------------------------------------------------ #
-    def _build_neuron(self) -> "neuroclamp.Neuron":
-        """Construct a Neuron from current state parameters.
+    def _configured_neuron(self) -> "neuroclamp.Neuron":
+        """Construct the Neuron the sliders describe, with the preset's ``v_rest``.
 
         Calls the active preset's factory to obtain a fully-configured
         baseline (carrying the preset's full channel list, calcium dynamics,
@@ -404,6 +449,20 @@ class NeuronState(rx.State):
             channels=rebuilt_channels,
             **scalar_overrides,
         )
+
+    def _build_neuron(self) -> "neuroclamp.Neuron":
+        """Construct the Neuron to simulate from current state parameters.
+
+        The neuron the sliders describe (see :meth:`_configured_neuron`), set
+        to start at its stable resting state by
+        :func:`neuroclamp_ui.resting_state.start_at_rest`, or at the preset's
+        ``v_rest`` for a cell with no stable rest.
+
+        Returns:
+            A :class:`neuroclamp.Neuron` whose scalar fields and per-channel
+            ``g_max`` reflect the current sliders, set to start at rest.
+        """
+        return start_at_rest(self._configured_neuron())
 
 
 # Register Neuron scalar fields as NeuronState vars

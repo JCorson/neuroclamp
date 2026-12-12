@@ -225,6 +225,7 @@ def test_build_export_metadata_contents() -> None:
     assert meta["sweep s01"] == "-10 mV"
     assert meta["sweep s02"] == "+0 mV"
     assert "C_m" in meta
+    assert meta["v_rest"] == "-65"
 
 
 def test_build_export_metadata_records_the_installed_version() -> None:

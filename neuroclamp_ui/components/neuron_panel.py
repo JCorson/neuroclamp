@@ -204,12 +204,6 @@ def neuron_panel() -> rx.Component:
                         *PARAM_RANGES["C_m"],
                     ),
                     _param_row(
-                        "Resting potential (mV)",
-                        NeuronState.v_rest,
-                        NeuronState.set_v_rest,
-                        *PARAM_RANGES["v_rest"],
-                    ),
-                    _param_row(
                         "Temperature (K)",
                         NeuronState.T,
                         NeuronState.set_T,
@@ -329,6 +323,12 @@ def neuron_panel() -> rx.Component:
             spacing="1",
             width="100%",
             columns="2",
+        ),
+        rx.hstack(
+            rx.text(NeuronState.zero_current_label, size="2", color="gray"),
+            rx.text(NeuronState.zero_current_potential, size="2"),
+            width="100%",
+            id="ps-zero-current-potential",
         ),
         spacing="3",
         width="100%",

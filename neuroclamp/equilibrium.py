@@ -8,11 +8,14 @@ steady-state gating variables.
 from __future__ import annotations
 
 import warnings
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import numpy as np
 from scipy.optimize import brentq
 
 from .channels import _CA_NERNST_FLOOR
+from .clamp_simulations import _hh_derivatives, _initialize_gating_variables
 
 if TYPE_CHECKING:
     from .neuron import Neuron
@@ -171,11 +174,70 @@ def find_coupled_equilibrium(
     Warns:
         RuntimeWarning: If *max_iter* iterations elapse without convergence.
     """
+    solution = _solve_coupled_equilibrium(neuron, v_min, v_max, tol, max_iter)
+    if not solution.converged:
+        warnings.warn(
+            f"find_coupled_equilibrium did not converge after {max_iter} "
+            f"iterations (last step: ΔV={solution.last_dv:.2e} mV, "
+            f"Δca_i={solution.last_dca:.2e} mM); returning the last iterate.  "
+            "Increase max_iter or investigate whether the neuron has a stable "
+            "resting point.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    return solution.v, solution.ca_i
+
+
+@dataclass(frozen=True)
+class _CoupledSolution:
+    """Result of the coupled (V, Ca²⁺) fixed-point search.
+
+    Attributes:
+        v: Last voltage iterate in mV.
+        ca_i: Last intracellular Ca²⁺ iterate in mM.
+        converged: Whether both iterates settled within tolerance.
+        last_dv: Size of the last voltage step in mV.
+        last_dca: Size of the last Ca²⁺ step in mM.
+    """
+
+    v: float
+    ca_i: float
+    converged: bool
+    last_dv: float
+    last_dca: float
+
+
+def _solve_coupled_equilibrium(
+    neuron: "Neuron",
+    v_min: float = -100.0,
+    v_max: float = -20.0,
+    tol: float = 1e-6,
+    max_iter: int = 50,
+) -> _CoupledSolution:
+    """Run the coupled (V, Ca²⁺) fixed-point search without warning.
+
+    The search behind :func:`find_coupled_equilibrium`, which reports
+    non-convergence in the result instead of as a warning, so that a caller
+    can act on it without capturing warnings process-wide.
+
+    Args:
+        neuron: The conductance-based neuron model.
+        v_min: Lower bound for the voltage root search in mV.
+        v_max: Upper bound for the voltage root search in mV.
+        tol: Voltage convergence tolerance in mV.
+        max_iter: Maximum number of fixed-point iterations.
+
+    Returns:
+        The last iterate and whether it converged.
+
+    Raises:
+        ValueError: Propagated from :func:`find_zero_current_voltage` if the
+            search range does not bracket a root.
+    """
     if neuron.calcium_dynamics is None:
         ca_i_fixed = neuron.Ca_in
         V_fixed = find_zero_current_voltage(neuron, v_min, v_max, tol, ca_i=ca_i_fixed)
-        return V_fixed, ca_i_fixed
-
+        return _CoupledSolution(V_fixed, ca_i_fixed, True, 0.0, 0.0)
     cd = neuron.calcium_dynamics
     ca_i: float = cd.ca_rest
     V_ss: float = find_zero_current_voltage(neuron, v_min, v_max, tol, ca_i=ca_i)
@@ -200,16 +262,79 @@ def find_coupled_equilibrium(
         dV = abs(V_ss_new - V_ss)
         dca = abs(ca_i_new - ca_i)
         if dV < tol and dca < 1e-10:
-            return V_ss_new, ca_i_new
+            return _CoupledSolution(V_ss_new, ca_i_new, True, dV, dca)
 
         V_ss, ca_i = V_ss_new, ca_i_new
 
-    warnings.warn(
-        f"find_coupled_equilibrium did not converge after {max_iter} iterations "
-        f"(last step: ΔV={dV:.2e} mV, Δca_i={dca:.2e} mM); returning the last "
-        "iterate.  Increase max_iter or investigate whether the neuron has a "
-        "stable resting point.",
-        RuntimeWarning,
-        stacklevel=2,
+    return _CoupledSolution(V_ss, ca_i, False, dV, dca)
+
+
+def is_stable_equilibrium(neuron: "Neuron", v: float, ca_i: float) -> bool:
+    """Return whether an equilibrium of the current-clamp system is stable.
+
+    Linearizes the full current-clamp ODE (membrane voltage, every gating
+    variable and, with Ca²⁺ dynamics, intracellular Ca²⁺) with no injected
+    current around the point where every gate sits at its steady state for
+    *v* and *ca_i*, and reports whether every eigenvalue of the Jacobian has
+    a negative real part.  A stable equilibrium is a true resting potential:
+    a cell started there stays there.  An unstable one is the zero-current
+    point of a spontaneously active cell (a pacemaker), which fires away
+    from it.
+
+    The Jacobian is built by central differences, with a step of ``1e-6``
+    times the size of each state variable (at least ``1e-6`` for voltage and
+    gates).  An eigenvalue with a real part of exactly zero counts as
+    unstable; there is no tolerance.
+
+    The point is assumed to be an equilibrium, such as the pair returned by
+    :func:`find_coupled_equilibrium`; at any other point the answer describes
+    the local linearization only.
+
+    Args:
+        neuron: The conductance-based neuron model.
+        v: Equilibrium membrane voltage in mV.
+        ca_i: Equilibrium intracellular Ca²⁺ concentration in mM.  Without
+            Ca²⁺ dynamics it is held fixed and is not a state variable.
+
+    Returns:
+        ``True`` if every eigenvalue of the Jacobian has a negative real part.
+
+    Example:
+        ```python
+        v_ss, ca_ss = find_coupled_equilibrium(neuron)
+        if is_stable_equilibrium(neuron, v_ss, ca_ss):
+            ...  # the cell rests at v_ss
+        ```
+    """
+    gates_ss = _initialize_gating_variables(neuron, v, ca_i)
+    gate_names = list(gates_ss)
+    has_ca = neuron.calcium_dynamics is not None
+    x0 = np.array(
+        [v] + [gates_ss[name] for name in gate_names] + ([ca_i] if has_ca else [])
     )
-    return V_ss, ca_i
+
+    def rhs(x: np.ndarray) -> np.ndarray:
+        """Return the time derivative of the packed state vector.
+
+        Args:
+            x: State vector: voltage, then each gate, then Ca²⁺ if dynamic.
+
+        Returns:
+            The derivative of each component, in the same order.
+        """
+        gates = {name: float(x[1 + i]) for i, name in enumerate(gate_names)}
+        ca = float(x[-1]) if has_ca else ca_i
+        dV, dgates, dca = _hh_derivatives(neuron, float(x[0]), gates, 0.0, ca)
+        return np.array(
+            [dV] + [dgates[name] for name in gate_names] + ([dca] if has_ca else [])
+        )
+
+    n = x0.size
+    jac = np.empty((n, n))
+    for j in range(n):
+        floor = _CA_NERNST_FLOOR if has_ca and j == n - 1 else 1.0
+        h = 1e-6 * max(abs(x0[j]), floor)
+        step = np.zeros(n)
+        step[j] = h
+        jac[:, j] = (rhs(x0 + step) - rhs(x0 - step)) / (2.0 * h)
+    return bool(np.max(np.linalg.eigvals(jac).real) < 0.0)

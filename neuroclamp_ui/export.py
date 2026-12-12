@@ -218,8 +218,7 @@ def build_export_metadata(
     ]
     meta.extend((key, f"{value:g}") for key, value in protocol_params.items())
     meta.extend(
-        (name, f"{getattr(neuron, name):g}")
-        for name in presets.NEURON_CONFIG_SCALAR_FIELDS
+        (name, f"{getattr(neuron, name):g}") for name in presets.NEURON_SCALAR_FIELDS
     )
     meta.extend((f"g_max {ch.name}", f"{ch.g_max:g} mS/cm2") for ch in neuron.channels)
     if len(sweep_labels) > 1:

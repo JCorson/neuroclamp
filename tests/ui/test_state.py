@@ -23,7 +23,7 @@ os.environ.setdefault("PYTEST_CURRENT_TEST", "test_state.py::setup")
 
 pytest.importorskip("reflex")
 
-from neuroclamp import NEURON_PRESETS  # noqa: E402
+from neuroclamp import NEURON_PRESETS, find_coupled_equilibrium  # noqa: E402
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CA1_PYRAMIDAL,
@@ -2676,3 +2676,90 @@ def test_clear_for_new_protocol_clears_export_context() -> None:
     assert st._export_metadata == []
     assert st._export_neuron_name == ""
     assert st._export_protocol_name == ""
+
+
+def test_effective_leak_reversal_without_leak_is_preset_start_voltage() -> None:
+    """With both leak conductances at zero, E_L shows the preset's start voltage.
+
+    The g-weighted average is undefined without leak conductance, so the grid
+    falls back to the voltage the preset starts from.
+    """
+    ns = _make_neuron_state()
+    ns.active_neuron_type = THALAMIC_RELAY
+    ns.nal_g_max = 0.0
+    ns.kl_g_max = 0.0
+    assert ns.E_L == pytest.approx(NEURON_PRESETS[THALAMIC_RELAY]().v_rest)
+
+
+def test_build_neuron_starts_at_the_rest_set_by_the_sliders() -> None:
+    """The built neuron starts at the zero-current potential of the sliders.
+
+    Raising K_out depolarizes rest; the run's starting voltage follows it.
+    """
+    ns = _make_neuron_state()
+    ns.K_out = 10.0
+    neuron = ns._build_neuron()
+    v_eq, _ = find_coupled_equilibrium(neuron)
+    assert neuron.v_rest == pytest.approx(v_eq, abs=1e-6)
+    assert neuron.v_rest > -63.0  # depolarized from the preset's −65 mV
+
+
+def test_zero_current_potential_display_follows_the_sliders() -> None:
+    """A quiescent cell's resting potential moves with a concentration change."""
+    ns = _make_neuron_state()
+    ns.active_neuron_type = SQUID_GIANT_AXON
+    for name, value in neuron_to_ui_state(NEURON_PRESETS[SQUID_GIANT_AXON]()).items():
+        setattr(ns, name, value)
+    assert ns.zero_current_label == "Resting potential"
+    assert ns.zero_current_potential == "-65.02 mV"
+    ns.K_out = 10.0
+    assert ns.zero_current_potential == "-60.98 mV"
+
+
+def test_zero_current_potential_display_marks_a_pacemaker_unstable() -> None:
+    """A spontaneously firing cell shows an unstable zero-current potential.
+
+    It has no resting potential, so the row is not labeled as one.
+    """
+    ns = _make_neuron_state()
+    ns.active_neuron_type = PURKINJE
+    for name, value in neuron_to_ui_state(NEURON_PRESETS[PURKINJE]()).items():
+        setattr(ns, name, value)
+    assert ns.zero_current_label == "Zero-current potential"
+    assert ns.zero_current_potential == "-40.59 mV (unstable)"
+
+
+def test_zero_current_potential_display_without_a_root() -> None:
+    """With no zero-current potential in the search range, the display is a dash."""
+    ns = _make_neuron_state()
+    ns.active_neuron_type = CORTICAL_PYRAMIDAL
+    for name, value in neuron_to_ui_state(NEURON_PRESETS[CORTICAL_PYRAMIDAL]()).items():
+        setattr(ns, name, value)
+    ns.K_out = 50.0
+    assert ns.zero_current_label == "Resting potential"
+    assert ns.zero_current_potential == "—"
+
+
+@pytest.mark.parametrize(
+    ("preset_name", "label", "expected"),
+    [
+        (STN, "Zero-current potential", "-37.06 mV (unstable)"),
+        (DOPAMINERGIC, "Resting potential", "—"),
+    ],
+)
+def test_zero_current_potential_display_for_spontaneous_presets(
+    preset_name: str, label: str, expected: str
+) -> None:
+    """A pacemaker reads as unstable; a search that does not converge as a dash.
+
+    Args:
+        preset_name: Name of a spontaneously firing preset.
+        label: The row's label.
+        expected: The displayed zero-current potential.
+    """
+    ns = _make_neuron_state()
+    ns.active_neuron_type = preset_name
+    for name, value in neuron_to_ui_state(NEURON_PRESETS[preset_name]()).items():
+        setattr(ns, name, value)
+    assert ns.zero_current_label == label
+    assert ns.zero_current_potential == expected
