@@ -122,3 +122,43 @@ Start from a factory to get a realistic baseline, then construct a modified
 temperature). See the `Neuron` entry in the API reference for the full set of
 constructor parameters and the channel factory functions available under
 `neuroclamp.channels`.
+
+## Starting voltage and resting potential
+
+A neuron's `v_rest` is the voltage a current-clamp run starts from, with every
+gate at its steady state for that voltage. It does not set the resting
+potential. The cell settles wherever its membrane currents cancel, a voltage
+fixed by its conductances and reversal potentials. So after you change a
+concentration or a conductance, a run that starts from the preset's `v_rest`
+drifts at the start.
+
+`find_coupled_equilibrium` finds the voltage, and with Ca²⁺ dynamics the
+intracellular Ca²⁺, at which the currents cancel. `is_stable_equilibrium`
+tells you what kind of point it is:
+
+- **Stable:** a cell placed there stays there. This is the **resting
+  potential**, and a run started there with no stimulus is flat.
+- **Unstable:** the currents cancel, but any small disturbance grows, so the
+  cell fires away from that voltage. Cells that fire spontaneously (the
+  Purkinje, subthalamic and thalamic reticular presets) have no resting
+  potential, only this **zero-current potential**. Starting one of them there,
+  with its Na⁺ channels inactivated at the depolarized voltage, can put it into
+  depolarization block, so keep the preset's `v_rest` for these cells.
+
+```python
+import dataclasses
+
+import neuroclamp
+
+neuron = dataclasses.replace(
+    neuroclamp.NEURON_PRESETS["Squid Giant Axon (Classic HH)"](), K_out=8.0
+)
+v_ss, ca_ss = neuroclamp.find_coupled_equilibrium(neuron)
+if neuroclamp.is_stable_equilibrium(neuron, v_ss, ca_ss):
+    neuron = dataclasses.replace(neuron, v_rest=v_ss)
+```
+
+For a neuron with Ca²⁺ dynamics, also set the dynamics' `ca_init` to `ca_ss`.
+`find_coupled_equilibrium` raises `ValueError` when no such voltage lies in
+its search range (−100 to −20 mV by default), and warns when its fixed-point
+search does not converge; in both cases, keep the preset's `v_rest`.
