@@ -143,10 +143,11 @@ tells you what kind of point it is:
   potential**, and a run started there with no stimulus is flat.
 - **Unstable:** the currents cancel, but any small disturbance grows, so the
   cell fires away from that voltage. Cells that fire spontaneously (the
-  Purkinje, subthalamic and thalamic reticular presets) have no resting
-  potential, only this **zero-current potential**. Starting one of them there,
-  with its Na⁺ channels inactivated at the depolarized voltage, can put it into
-  depolarization block, so keep the preset's `v_rest` for these cells.
+  Purkinje, SNc dopaminergic, subthalamic and thalamic reticular presets) have
+  no resting potential, only this **zero-current potential**. Starting one of
+  them there, with its Na⁺ channels inactivated at the depolarized voltage, can
+  put it into depolarization block, so keep the preset's `v_rest` for these
+  cells.
 
 ```python
 import dataclasses

@@ -6,12 +6,12 @@ the conductances. The app therefore starts each run there, computed from the
 neuron the user has configured, so a run with no stimulus is flat from its
 first sample, even after a change to a concentration or a conductance.
 
-A pacemaking cell (Purkinje, subthalamic, thalamic reticular) also has a
-zero-current point, but it is unstable: the cell fires away from it. Started
-there, with its Na⁺ channels inactivated at the depolarized voltage, such a
-cell goes into depolarization block and no longer fires. The app starts these
-cells from their preset's ``v_rest`` instead, as it does whenever no
-zero-current point is found.
+A pacemaking cell (Purkinje, SNc dopaminergic, subthalamic, thalamic
+reticular) also has a zero-current point, but it is unstable: the cell fires
+away from it. Started there, with its Na⁺ channels inactivated at the
+depolarized voltage, such a cell can go into depolarization block and no
+longer fire. The app starts these cells from their preset's ``v_rest``
+instead, as it does whenever no zero-current point is found.
 
 This module has no Reflex dependency so that it can be tested directly.
 """
