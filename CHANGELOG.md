@@ -60,11 +60,26 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
-- The SNc dopaminergic preset no longer has a silent stable state near −64 mV
-  that it could fall into and stay in. Its persistent Na⁺ conductance is
-  0.03 mS/cm² instead of 0.012, so it paces from any starting state, at about
-  8 Hz instead of 7 Hz, and keeps pacing with Ih blocked. Simulation results
-  for this preset change.
+- The SNc dopaminergic preset is recalibrated to measured SNc physiology.
+  Simulation results for this preset change.
+  - It handles Ca²⁺ as SNc somata do: Ca²⁺ decays with a 124 ms time
+    constant instead of 30 ms, and each spike raises it by about 0.3 µM
+    instead of 0.6 µM.
+  - It gains N-type and T-type Ca²⁺ currents (ICaN and ICaT, with their own
+    conductance sliders in the app). SK no longer depends on Cav1.3 alone,
+    so the cell keeps pacing with Cav1.3 blocked instead of going into
+    depolarization block.
+  - SK is much smaller (0.13 mS/cm² instead of 1.75) and nearly closed at the
+    100 nM Ca²⁺ floor. The delayed rectifier, now 1.8 mS/cm² instead of 0.5,
+    repolarizes the spike, which narrows it to a half-width of about 1.1 ms.
+  - It paces at about 5 Hz instead of 8 Hz, with an AHP trough near −83 mV
+    instead of −93 mV. It has no silent stable state, so it paces from any
+    starting state, and keeps pacing with Ih blocked.
+  - Strong sustained drive (about 3 µA/cm² or more) now pushes it into
+    depolarization block, as in recorded SNc neurons.
+  - It starts at its zero-current point (−67.5 mV, Ca²⁺ 0.27 µM) instead of
+    −55 mV. The Hyperpolarization Steps protocol for it steps from −4 to
+    −1 µA/cm² instead of −20 to −5, since its input resistance is higher.
 - Current-clamp runs in the app start at the cell's resting potential,
   computed from its ion concentrations and conductances, so a run with no
   stimulus is flat from the first sample, also after you change a
