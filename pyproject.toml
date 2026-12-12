@@ -79,6 +79,7 @@ include = ["./neuroclamp", "./neuroclamp_ui", "./tests"]
 [[tool.ty.overrides]]
 include = [
     "neuroclamp_ui/**",
+    "tests/_state_tree.py",
     "tests/ui/test_state.py",
     "tests/ui/test_plotting.py",
     "tests/ui/test_traces_api.py",

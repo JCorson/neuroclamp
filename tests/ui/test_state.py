@@ -12,7 +12,7 @@ registration does not see a non-testing environment.
 import json
 import os
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -62,6 +62,7 @@ from neuroclamp_ui.state.protocol import ProtocolState  # noqa: E402
 from neuroclamp_ui.state.visibility import VisibilityState  # noqa: E402
 from neuroclamp_ui.sweep import Sweep  # noqa: E402
 from tests._rebound import post_release_rebound  # noqa: E402
+from tests._state_tree import session  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -140,67 +141,6 @@ def _make_sweep(label: str = "test", color: str = "#000000") -> Sweep:
     return Sweep.from_result(result, zeros, label, color, "Current Clamp")
 
 
-def _make_get_state_fn(class_returns: dict):
-    """Build an async get_state replacement for use with ``patch.object``.
-
-    Returns a fresh ``MagicMock`` for any class not in ``class_returns``.
-
-    Args:
-        class_returns: Mapping from state class to the instance to return.
-
-    Returns:
-        An async method suitable for ``patch.object(StateClass, 'get_state', new=...)``.
-    """
-
-    async def _get_state(_self, cls):
-        """Return the mapped instance or a fresh MagicMock."""
-        return class_returns.get(cls, MagicMock())
-
-    return _get_state
-
-
-# ---------------------------------------------------------------------------
-# ProtocolState._set_float
-# ---------------------------------------------------------------------------
-
-
-def test_set_float_accepts_plain_float() -> None:
-    """_set_float stores a plain float value as-is."""
-    ps = _make_protocol_state()
-    ps._set_float("stimulus_duration", 99.5)
-    assert ps.stimulus_duration == pytest.approx(99.5)
-
-
-def test_set_float_accepts_string() -> None:
-    """_set_float parses a string to float and stores it."""
-    ps = _make_protocol_state()
-    ps._set_float("stimulus_duration", "77.25")
-    assert ps.stimulus_duration == pytest.approx(77.25)
-
-
-def test_set_float_accepts_list_uses_first_element() -> None:
-    """_set_float uses the first element when given a list (slider events)."""
-    ps = _make_protocol_state()
-    ps._set_float("stimulus_duration", [42.0, 50.0])
-    assert ps.stimulus_duration == pytest.approx(42.0)
-
-
-def test_set_float_ignores_unparseable_string() -> None:
-    """_set_float silently ignores values that cannot be converted to float."""
-    ps = _make_protocol_state()
-    original = ps.stimulus_duration
-    ps._set_float("stimulus_duration", "not_a_number")
-    assert ps.stimulus_duration == pytest.approx(original)
-
-
-def test_set_float_ignores_none() -> None:
-    """_set_float silently ignores None without raising."""
-    ps = _make_protocol_state()
-    original = ps.stimulus_duration
-    ps._set_float("stimulus_duration", None)
-    assert ps.stimulus_duration == pytest.approx(original)
-
-
 # ---------------------------------------------------------------------------
 # Generated float setter
 # ---------------------------------------------------------------------------
@@ -227,6 +167,22 @@ def test_generated_float_setter_accepts_list() -> None:
     assert ps.stimulus_duration == pytest.approx(25.0)
 
 
+def test_generated_float_setter_ignores_unparseable_string() -> None:
+    """A value that is not a number leaves the field unchanged."""
+    ps = _make_protocol_state()
+    original = ps.stimulus_duration
+    ps.set_stimulus_duration("not_a_number")
+    assert ps.stimulus_duration == pytest.approx(original)
+
+
+def test_generated_float_setter_ignores_none() -> None:
+    """``None`` (a cleared input) leaves the field unchanged."""
+    ps = _make_protocol_state()
+    original = ps.stimulus_duration
+    ps.set_stimulus_duration(None)
+    assert ps.stimulus_duration == pytest.approx(original)
+
+
 # ---------------------------------------------------------------------------
 # Generated bool setter
 # ---------------------------------------------------------------------------
@@ -236,7 +192,7 @@ async def test_generated_bool_setter_stores_false() -> None:
     """set_show_voltage(False) stores False in VisibilityState.show_voltage."""
     vs = _make_visibility_state()
     vs.show_voltage = True
-    with patch.object(VisibilityState, "get_state", new=_make_get_state_fn({})):
+    with session(vs):
         await vs.set_show_voltage(False)
     assert vs.show_voltage is False
 
@@ -245,7 +201,7 @@ async def test_generated_bool_setter_stores_true() -> None:
     """set_show_voltage(True) stores True in VisibilityState.show_voltage."""
     vs = _make_visibility_state()
     vs.show_voltage = False
-    with patch.object(VisibilityState, "get_state", new=_make_get_state_fn({})):
+    with session(vs):
         await vs.set_show_voltage(True)
     assert vs.show_voltage is True
 
@@ -280,18 +236,32 @@ def test_is_multi_sweep_true_for_multiple_sweeps() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_load_protocol_preset_action_potential_sets_stimulus_duration() -> None:
-    """load_protocol_preset('Action Potential') sets stimulus_duration to 30.0."""
+async def test_load_protocol_preset_action_potential_uses_base_duration() -> None:
+    """With no neuron type active, Action Potential uses its 30 ms base step."""
     ps = _make_protocol_state()
-    with patch.object(ProtocolState, "get_state", new=_make_get_state_fn({})):
+    neuron_st = _make_neuron_state()
+    neuron_st.active_neuron_type = ""
+    with session(ps, neuron_st):
         [_ async for _ in ps.load_protocol_preset(ACTION_POTENTIAL)]
     assert ps.stimulus_duration == pytest.approx(30.0)
+
+
+async def test_load_protocol_preset_action_potential_on_default_neuron() -> None:
+    """On the default squid neuron, Action Potential shortens the step to 10 ms.
+
+    The squid preset's adjustment keeps the step to one action potential.
+    """
+    ps = _make_protocol_state()
+    with session(ps) as tree:
+        assert tree.neuron.active_neuron_type == SQUID_GIANT_AXON
+        [_ async for _ in ps.load_protocol_preset(ACTION_POTENTIAL)]
+    assert ps.stimulus_duration == pytest.approx(10.0)
 
 
 async def test_load_protocol_preset_action_potential_sets_clamp_mode() -> None:
     """load_protocol_preset('Action Potential') sets clamp_mode to 'Current Clamp'."""
     ps = _make_protocol_state()
-    with patch.object(ProtocolState, "get_state", new=_make_get_state_fn({})):
+    with session(ps):
         [_ async for _ in ps.load_protocol_preset(ACTION_POTENTIAL)]
     assert ps.clamp_mode == "Current Clamp"
 
@@ -299,7 +269,7 @@ async def test_load_protocol_preset_action_potential_sets_clamp_mode() -> None:
 async def test_load_protocol_preset_repetitive_firing_sets_stimulus_duration() -> None:
     """load_protocol_preset('Repetitive Firing') sets stimulus_duration to 180.0."""
     ps = _make_protocol_state()
-    with patch.object(ProtocolState, "get_state", new=_make_get_state_fn({})):
+    with session(ps):
         [_ async for _ in ps.load_protocol_preset(REPETITIVE_FIRING)]
     assert ps.stimulus_duration == pytest.approx(180.0)
 
@@ -307,7 +277,7 @@ async def test_load_protocol_preset_repetitive_firing_sets_stimulus_duration() -
 async def test_load_protocol_preset_iv_curve_sets_voltage_clamp_mode() -> None:
     """load_protocol_preset('I-V Curve') sets clamp_mode to 'Voltage Clamp'."""
     ps = _make_protocol_state()
-    with patch.object(ProtocolState, "get_state", new=_make_get_state_fn({})):
+    with session(ps):
         [_ async for _ in ps.load_protocol_preset("I-V Curve")]
     assert ps.clamp_mode == "Voltage Clamp"
 
@@ -317,9 +287,7 @@ async def test_set_clamp_mode_clears_current_sweeps() -> None:
     ps = _make_protocol_state()
     sim_st = _make_state()
     sim_st._current_sweeps = [_make_sweep()]
-    with patch.object(
-        ProtocolState, "get_state", new=_make_get_state_fn({SimulationState: sim_st})
-    ):
+    with session(ps, sim_st):
         [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
     assert len(sim_st._current_sweeps) == 0
 
@@ -329,9 +297,7 @@ async def test_set_clamp_mode_clears_stored_traces() -> None:
     ps = _make_protocol_state()
     sim_st = _make_state()
     sim_st._stored_traces = [_make_sweep()]
-    with patch.object(
-        ProtocolState, "get_state", new=_make_get_state_fn({SimulationState: sim_st})
-    ):
+    with session(ps, sim_st):
         [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
     assert len(sim_st._stored_traces) == 0
 
@@ -341,9 +307,7 @@ async def test_set_clamp_mode_resets_cont_has_state() -> None:
     ps = _make_protocol_state()
     sim_st = _make_state()
     sim_st._cont_has_state = True
-    with patch.object(
-        ProtocolState, "get_state", new=_make_get_state_fn({SimulationState: sim_st})
-    ):
+    with session(ps, sim_st):
         [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
     assert sim_st._cont_has_state is False
 
@@ -364,7 +328,7 @@ async def test_load_protocol_preset_unknown_name_is_ignored() -> None:
 async def test_load_neuron_preset_fast_spiking_interneuron() -> None:
     """load_neuron_preset exposes the HH-classic core plus IKv31 for Fast-Spiking."""
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(FAST_SPIKING_INTERNEURON)]
     assert set(ns.visible_channel_ids) == {"na", "k", "nal", "kl", "ikv31"}
 
@@ -372,7 +336,7 @@ async def test_load_neuron_preset_fast_spiking_interneuron() -> None:
 async def test_load_neuron_preset_sets_active_neuron_type() -> None:
     """load_neuron_preset records the selected neuron type on NeuronState."""
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
     assert ns.active_neuron_type == CORTICAL_PYRAMIDAL
 
@@ -380,7 +344,7 @@ async def test_load_neuron_preset_sets_active_neuron_type() -> None:
 async def test_load_neuron_preset_replaces_visible_channels() -> None:
     """Switching presets replaces visible_channel_ids — no leftovers."""
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(FAST_SPIKING_INTERNEURON)]
         assert "ikv31" in ns.visible_channel_ids
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
@@ -390,7 +354,7 @@ async def test_load_neuron_preset_replaces_visible_channels() -> None:
 async def test_load_neuron_preset_pyramidal_neuron() -> None:
     """load_neuron_preset exposes Ih, INaP, and IM among CP's channels."""
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
     visible = set(ns.visible_channel_ids)
     assert {"ih", "inap", "im"} <= visible
@@ -399,7 +363,7 @@ async def test_load_neuron_preset_pyramidal_neuron() -> None:
 async def test_load_neuron_preset_purkinje_cell() -> None:
     """load_neuron_preset exposes ICaL, ICaT, and IKCa among Purkinje's channels."""
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(PURKINJE)]
     visible = set(ns.visible_channel_ids)
     assert {"ical", "icat", "ikca"} <= visible
@@ -413,7 +377,7 @@ async def test_load_neuron_preset_dopaminergic_neuron() -> None:
     are not exposed by this preset.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(DOPAMINERGIC)]
     visible = set(ns.visible_channel_ids)
     assert {"ih", "cav13", "sk", "inap"} <= visible
@@ -424,7 +388,7 @@ async def test_load_neuron_preset_dopaminergic_neuron() -> None:
 async def test_load_neuron_preset_thalamic_relay() -> None:
     """load_neuron_preset exposes ICaT and Ih among Thalamic Relay's channels."""
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(THALAMIC_RELAY)]
     visible = set(ns.visible_channel_ids)
     assert {"icat", "ih"} <= visible
@@ -454,7 +418,7 @@ async def test_build_neuron_forwards_preset_calcium_dynamics(preset_name: str) -
         preset_name: Name of a preset that overrides calcium_dynamics.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(preset_name)]
     neuron = ns._build_neuron()
 
@@ -500,7 +464,7 @@ async def test_trn_hyperpolarization_burst_via_ui_build_neuron() -> None:
     from neuroclamp.presets import build_protocol_from_preset
 
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(TRN)]
     neuron = ns._build_neuron()
 
@@ -569,11 +533,7 @@ async def test_load_neuron_preset_preserves_stored_traces() -> None:
     sim_st = _make_state()
     sim_st._stored_traces = [_make_sweep()]
     ns = _make_neuron_state()
-    with patch.object(
-        NeuronState,
-        "get_state",
-        new=_make_get_state_fn({SimulationState: sim_st}),
-    ):
+    with session(ns, sim_st):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
     assert len(sim_st._stored_traces) == 1
 
@@ -588,11 +548,7 @@ async def test_load_neuron_preset_keeps_sweeps_when_stored() -> None:
     sim_st._stored_traces = [_make_sweep()]
     sim_st._current_sweeps = [_make_sweep()]
     ns = _make_neuron_state()
-    with patch.object(
-        NeuronState,
-        "get_state",
-        new=_make_get_state_fn({SimulationState: sim_st}),
-    ):
+    with session(ns, sim_st):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
     assert len(sim_st._current_sweeps) == 1
 
@@ -607,11 +563,7 @@ async def test_load_neuron_preset_clears_sweeps_without_stored() -> None:
     sim_st._stored_traces = []
     sim_st._current_sweeps = [_make_sweep()]
     ns = _make_neuron_state()
-    with patch.object(
-        NeuronState,
-        "get_state",
-        new=_make_get_state_fn({SimulationState: sim_st}),
-    ):
+    with session(ns, sim_st):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
     assert len(sim_st._current_sweeps) == 0
 
@@ -633,11 +585,9 @@ def test_store_trace_label_includes_neuron_type() -> None:
 async def test_protocol_preset_with_active_neuron_type_applies_adjustment() -> None:
     """Repetitive Firing with Thalamic Relay applies a depolarizing adjustment."""
     ps = _make_protocol_state()
-    mock_neuron = MagicMock()
-    mock_neuron.active_neuron_type = THALAMIC_RELAY
-    with patch.object(
-        ProtocolState, "get_state", new=_make_get_state_fn({NeuronState: mock_neuron})
-    ):
+    neuron_st = _make_neuron_state()
+    neuron_st.active_neuron_type = THALAMIC_RELAY
+    with session(ps, neuron_st):
         [_ async for _ in ps.load_protocol_preset(REPETITIVE_FIRING)]
     assert ps.min_stimulus > 0.0
 
@@ -645,11 +595,9 @@ async def test_protocol_preset_with_active_neuron_type_applies_adjustment() -> N
 async def test_protocol_preset_without_active_neuron_type_uses_base_params() -> None:
     """Repetitive Firing with no active neuron type uses the base stimulus."""
     ps = _make_protocol_state()
-    mock_neuron = MagicMock()
-    mock_neuron.active_neuron_type = ""
-    with patch.object(
-        ProtocolState, "get_state", new=_make_get_state_fn({NeuronState: mock_neuron})
-    ):
+    neuron_st = _make_neuron_state()
+    neuron_st.active_neuron_type = ""
+    with session(ps, neuron_st):
         [_ async for _ in ps.load_protocol_preset(REPETITIVE_FIRING)]
     assert ps.min_stimulus == pytest.approx(15.0)
 
@@ -661,11 +609,9 @@ async def test_protocol_preset_with_no_adjustment_entry_uses_base_params() -> No
     should be used unchanged.
     """
     ps = _make_protocol_state()
-    mock_neuron = MagicMock()
-    mock_neuron.active_neuron_type = SQUID_GIANT_AXON
-    with patch.object(
-        ProtocolState, "get_state", new=_make_get_state_fn({NeuronState: mock_neuron})
-    ):
+    neuron_st = _make_neuron_state()
+    neuron_st.active_neuron_type = SQUID_GIANT_AXON
+    with session(ps, neuron_st):
         [_ async for _ in ps.load_protocol_preset(REPETITIVE_FIRING)]
     assert ps.stimulus_duration == pytest.approx(180.0)
 
@@ -673,11 +619,9 @@ async def test_protocol_preset_with_no_adjustment_entry_uses_base_params() -> No
 async def test_protocol_preset_dopaminergic_repetitive_firing_long_duration() -> None:
     """Dopaminergic Neuron + Repetitive Firing sets stimulus_duration to 3000 ms."""
     ps = _make_protocol_state()
-    mock_neuron = MagicMock()
-    mock_neuron.active_neuron_type = DOPAMINERGIC
-    with patch.object(
-        ProtocolState, "get_state", new=_make_get_state_fn({NeuronState: mock_neuron})
-    ):
+    neuron_st = _make_neuron_state()
+    neuron_st.active_neuron_type = DOPAMINERGIC
+    with session(ps, neuron_st):
         [_ async for _ in ps.load_protocol_preset(REPETITIVE_FIRING)]
     assert ps.stimulus_duration == pytest.approx(3000.0)
 
@@ -783,7 +727,7 @@ async def test_set_clamp_mode_to_current_resets_protocol_type() -> None:
     ps = _make_protocol_state()
     ps.clamp_mode = "Voltage Clamp"
     ps.protocol_type = "Ramp"
-    with patch.object(ProtocolState, "get_state", new=_make_get_state_fn({})):
+    with session(ps):
         [_ async for _ in ps.set_clamp_mode("Current Clamp")]
     assert ps.protocol_type == constants.CURRENT_PROTOCOLS[0]
 
@@ -791,7 +735,7 @@ async def test_set_clamp_mode_to_current_resets_protocol_type() -> None:
 async def test_set_clamp_mode_to_voltage_resets_protocol_type() -> None:
     """set_clamp_mode('Voltage Clamp') resets protocol_type to the first VC option."""
     ps = _make_protocol_state()
-    with patch.object(ProtocolState, "get_state", new=_make_get_state_fn({})):
+    with session(ps):
         [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
     assert ps.protocol_type == constants.VOLTAGE_PROTOCOLS[0]
 
@@ -1352,7 +1296,7 @@ def test_active_protocol_preset_empty_by_default() -> None:
 async def test_active_protocol_preset_set_on_load() -> None:
     """load_protocol_preset records the preset name in active_protocol_preset."""
     ps = _make_protocol_state()
-    with patch.object(ProtocolState, "get_state", new=_make_get_state_fn({})):
+    with session(ps):
         [_ async for _ in ps.load_protocol_preset(REPETITIVE_FIRING)]
     assert ps.active_protocol_preset == REPETITIVE_FIRING
 
@@ -1360,7 +1304,7 @@ async def test_active_protocol_preset_set_on_load() -> None:
 async def test_active_protocol_preset_updated_on_second_load() -> None:
     """active_protocol_preset is overwritten when a different preset is loaded."""
     ps = _make_protocol_state()
-    with patch.object(ProtocolState, "get_state", new=_make_get_state_fn({})):
+    with session(ps):
         [_ async for _ in ps.load_protocol_preset(ACTION_POTENTIAL)]
         [_ async for _ in ps.load_protocol_preset(REPETITIVE_FIRING)]
     assert ps.active_protocol_preset == REPETITIVE_FIRING
@@ -1375,7 +1319,7 @@ async def test_set_clamp_mode_clears_active_protocol_preset() -> None:
     """
     ps = _make_protocol_state()
     ps.active_protocol_preset = REPETITIVE_FIRING
-    with patch.object(ProtocolState, "get_state", new=_make_get_state_fn({})):
+    with session(ps):
         [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
     assert ps.active_protocol_preset == ""
 
@@ -1400,11 +1344,7 @@ async def test_load_neuron_preset_reapplies_active_protocol_overrides() -> None:
     ps.active_protocol_preset = REPETITIVE_FIRING
     ps._apply_protocol_preset(REPETITIVE_FIRING)
     sim_st = _make_state()
-    with patch.object(
-        NeuronState,
-        "get_state",
-        new=_make_get_state_fn({ProtocolState: ps, SimulationState: sim_st}),
-    ):
+    with session(ns, ps, sim_st):
         [_ async for _ in ns.load_neuron_preset(DOPAMINERGIC)]
     assert ps.stimulus_duration == pytest.approx(3000.0)
     assert ps.min_stimulus == pytest.approx(0.3)
@@ -1417,11 +1357,7 @@ async def test_load_neuron_preset_no_active_protocol_skips_override() -> None:
     # active_protocol_preset is empty — no override should be applied
     original_duration = ps.stimulus_duration
     sim_st = _make_state()
-    with patch.object(
-        NeuronState,
-        "get_state",
-        new=_make_get_state_fn({ProtocolState: ps, SimulationState: sim_st}),
-    ):
+    with session(ns, ps, sim_st):
         [_ async for _ in ns.load_neuron_preset(DOPAMINERGIC)]
     assert ps.stimulus_duration == pytest.approx(original_duration)
 
@@ -1433,11 +1369,7 @@ async def test_load_neuron_preset_squid_uses_base_protocol_params() -> None:
     ps.active_protocol_preset = REPETITIVE_FIRING
     ps._apply_protocol_preset(REPETITIVE_FIRING)
     sim_st = _make_state()
-    with patch.object(
-        NeuronState,
-        "get_state",
-        new=_make_get_state_fn({ProtocolState: ps, SimulationState: sim_st}),
-    ):
+    with session(ns, ps, sim_st):
         [_ async for _ in ns.load_neuron_preset(SQUID_GIANT_AXON)]
     # Squid Giant Axon has no Repetitive Firing entry in NEURON_PROTOCOL_ADJUSTMENTS
     assert ps.stimulus_duration == pytest.approx(180.0)
@@ -1458,11 +1390,7 @@ async def test_load_neuron_preset_reapplies_protocol_neuron_overrides() -> None:
     ps.active_protocol_preset = "Na+ Channel Activation"
     ps._apply_protocol_preset("Na+ Channel Activation")
     sim_st = _make_state()
-    with patch.object(
-        NeuronState,
-        "get_state",
-        new=_make_get_state_fn({ProtocolState: ps, SimulationState: sim_st}),
-    ):
+    with session(ns, ps, sim_st):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
     # All non-Na-carrying sliders dropped to 0 even though Cortical uses
     # M-S Kv / IM / Ih / KL instead of the HH-classic K.
@@ -1601,11 +1529,7 @@ async def test_protocol_override_re_applied_after_neuron_switch() -> None:
     ps.active_protocol_preset = NA_CHANNEL_ACTIVATION
     ps._apply_protocol_preset(NA_CHANNEL_ACTIVATION)
     sim_st = _make_state()
-    with patch.object(
-        NeuronState,
-        "get_state",
-        new=_make_get_state_fn({ProtocolState: ps, SimulationState: sim_st}),
-    ):
+    with session(ns, ps, sim_st):
         [_ async for _ in ns.load_neuron_preset(SQUID_GIANT_AXON)]
     assert ns.k_g_max == pytest.approx(0.0)
     assert ns.kl_g_max == pytest.approx(0.0)
@@ -1622,15 +1546,7 @@ async def test_load_neuron_preset_syncs_figure_clamp_mode() -> None:
     sim_st = _make_state()
     sim_st._figure_clamp_mode = "Voltage Clamp"
 
-    async def _get_state(_self, cls):
-        """Return the appropriate state instance for the given class."""
-        if cls is ProtocolState:
-            return ps
-        if cls is SimulationState:
-            return sim_st
-        return MagicMock()
-
-    with patch.object(NeuronState, "get_state", new=_get_state):
+    with session(ns, ps, sim_st):
         [_ async for _ in ns.load_neuron_preset(DOPAMINERGIC)]
     assert sim_st._figure_clamp_mode == ps.clamp_mode
 
@@ -1713,11 +1629,7 @@ async def test_initialize_defaults_applies_sga_q10() -> None:
     ns = _make_neuron_state()
     ps = _make_protocol_state()
     sim_st = _make_state()
-    with patch.object(
-        SimulationState,
-        "get_state",
-        new=_make_get_state_fn({NeuronState: ns, ProtocolState: ps}),
-    ):
+    with session(sim_st, ns, ps):
         [_ async for _ in sim_st.initialize_defaults()]
     assert ns.Q10 == pytest.approx(1.0)
 
@@ -1734,11 +1646,7 @@ async def test_initialize_defaults_applies_action_potential_with_sga_adjustment(
     ns = _make_neuron_state()
     ps = _make_protocol_state()
     sim_st = _make_state()
-    with patch.object(
-        SimulationState,
-        "get_state",
-        new=_make_get_state_fn({NeuronState: ns, ProtocolState: ps}),
-    ):
+    with session(sim_st, ns, ps):
         [_ async for _ in sim_st.initialize_defaults()]
     assert ps.stimulus_duration == pytest.approx(10.0)
     assert ps.active_protocol_preset == DEFAULT_PROTOCOL_PRESET
@@ -1750,11 +1658,7 @@ async def test_initialize_defaults_syncs_simulation_shadows() -> None:
     ns = _make_neuron_state()
     ps = _make_protocol_state()
     sim_st = _make_state()
-    with patch.object(
-        SimulationState,
-        "get_state",
-        new=_make_get_state_fn({NeuronState: ns, ProtocolState: ps}),
-    ):
+    with session(sim_st, ns, ps):
         [_ async for _ in sim_st.initialize_defaults()]
     assert sim_st._label_neuron_type == DEFAULT_NEURON_PRESET
     assert sim_st._figure_clamp_mode == "Current Clamp"
@@ -1765,11 +1669,7 @@ async def test_initialize_defaults_is_idempotent() -> None:
     ns = _make_neuron_state()
     ps = _make_protocol_state()
     sim_st = _make_state()
-    with patch.object(
-        SimulationState,
-        "get_state",
-        new=_make_get_state_fn({NeuronState: ns, ProtocolState: ps}),
-    ):
+    with session(sim_st, ns, ps):
         [_ async for _ in sim_st.initialize_defaults()]
         q10_after_first = ns.Q10
         duration_after_first = ps.stimulus_duration
@@ -1797,11 +1697,7 @@ async def test_reset_to_defaults_preserves_current_selection() -> None:
         patch.object(SimulationState, "reset", return_value=None),
         patch.object(NeuronState, "reset", return_value=None),
         patch.object(ProtocolState, "reset", return_value=None),
-        patch.object(
-            SimulationState,
-            "get_state",
-            new=_make_get_state_fn({NeuronState: ns, ProtocolState: ps}),
-        ),
+        session(ns, ps, sim_st),
     ):
         yielded = [e async for e in sim_st.reset_to_defaults()]
 
@@ -1868,11 +1764,7 @@ async def test_set_clamp_mode_clears_analysis_results() -> None:
     sim_st = _make_state()
     an_st = _make_analysis_state()
     _prime_analysis(an_st)
-    with patch.object(
-        ProtocolState,
-        "get_state",
-        new=_make_get_state_fn({SimulationState: sim_st, AnalysisState: an_st}),
-    ):
+    with session(ps, sim_st, an_st):
         [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
     _assert_analysis_cleared(an_st)
 
@@ -1887,11 +1779,7 @@ async def test_set_clamp_mode_preserves_membrane_test_cache() -> None:
     an_st = _make_analysis_state()
     an_st.mt_input_resistance = "100 kΩ·cm²"
     an_st.mt_neuron_fingerprint = "abc123"
-    with patch.object(
-        ProtocolState,
-        "get_state",
-        new=_make_get_state_fn({SimulationState: sim_st, AnalysisState: an_st}),
-    ):
+    with session(ps, sim_st, an_st):
         [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
     assert an_st.mt_input_resistance == "100 kΩ·cm²"
     assert an_st.mt_neuron_fingerprint == "abc123"
@@ -1903,11 +1791,7 @@ async def test_load_protocol_preset_clears_analysis_results() -> None:
     sim_st = _make_state()
     an_st = _make_analysis_state()
     _prime_analysis(an_st)
-    with patch.object(
-        ProtocolState,
-        "get_state",
-        new=_make_get_state_fn({SimulationState: sim_st, AnalysisState: an_st}),
-    ):
+    with session(ps, sim_st, an_st):
         [_ async for _ in ps.load_protocol_preset(ACTION_POTENTIAL)]
     _assert_analysis_cleared(an_st)
 
@@ -1923,11 +1807,7 @@ async def test_load_neuron_preset_clears_analysis_when_no_stored_traces() -> Non
     an_st = _make_analysis_state()
     sim_st._stored_traces = []
     _prime_analysis(an_st)
-    with patch.object(
-        NeuronState,
-        "get_state",
-        new=_make_get_state_fn({SimulationState: sim_st, AnalysisState: an_st}),
-    ):
+    with session(ns, sim_st, an_st):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
     _assert_analysis_cleared(an_st)
 
@@ -1943,11 +1823,7 @@ async def test_load_neuron_preset_preserves_analysis_with_stored_traces() -> Non
     an_st = _make_analysis_state()
     sim_st._stored_traces = [_make_sweep()]
     _prime_analysis(an_st)
-    with patch.object(
-        NeuronState,
-        "get_state",
-        new=_make_get_state_fn({SimulationState: sim_st, AnalysisState: an_st}),
-    ):
+    with session(ns, sim_st, an_st):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
     assert an_st.ap_metrics == [{"peak_v": 40.0}]
     assert an_st.fi_data == {"current_steps": [0.1]}
@@ -2018,7 +1894,7 @@ async def test_build_neuron_preserves_inap_slow_inactivation_for_stn() -> None:
     tuple via dataclasses.replace; this test pins that contract.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(STN)]
     neuron = ns._build_neuron()
 
@@ -2050,7 +1926,7 @@ async def test_stn_recovers_from_depol_block_via_ui_build_neuron() -> None:
     from neuroclamp.constants import SIM_SAMPLING_FREQ
 
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(STN)]
     neuron = ns._build_neuron()
 
@@ -2089,7 +1965,7 @@ async def test_build_neuron_preserves_inap_slow_inactivation_for_cp() -> None:
     preserves it.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
     neuron = ns._build_neuron()
 
@@ -2114,7 +1990,7 @@ async def test_build_neuron_preserves_nav12_sNa_for_cortical_pyramidal() -> None
     UI path even though the preset itself wires it on.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
     neuron = ns._build_neuron()
 
@@ -2144,7 +2020,7 @@ async def test_cp_recovers_from_depol_block_via_ui_build_neuron() -> None:
     from neuroclamp.constants import SIM_SAMPLING_FREQ
 
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
     neuron = ns._build_neuron()
 
@@ -2177,7 +2053,7 @@ async def test_build_neuron_preserves_inap_slow_inactivation_for_ca1() -> None:
     preserves it.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(CA1_PYRAMIDAL)]
     neuron = ns._build_neuron()
 
@@ -2202,7 +2078,7 @@ async def test_build_neuron_preserves_nav12_sNa_for_ca1() -> None:
     UI path even though the preset itself wires it on.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(CA1_PYRAMIDAL)]
     neuron = ns._build_neuron()
 
@@ -2232,7 +2108,7 @@ async def test_ca1_recovers_from_depol_block_via_ui_build_neuron() -> None:
     from neuroclamp.constants import SIM_SAMPLING_FREQ
 
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(CA1_PYRAMIDAL)]
     neuron = ns._build_neuron()
 
@@ -2265,7 +2141,7 @@ async def test_build_neuron_preserves_inap_slow_inactivation_for_purkinje() -> N
     that the round-trip preserves it.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(PURKINJE)]
     neuron = ns._build_neuron()
 
@@ -2291,7 +2167,7 @@ async def test_build_neuron_preserves_purkinje_sNa_for_purkinje() -> None:
     recovery via the UI path.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(PURKINJE)]
     neuron = ns._build_neuron()
 
@@ -2321,7 +2197,7 @@ async def test_purkinje_recovers_from_depol_block_via_ui_build_neuron() -> None:
     from neuroclamp.constants import SIM_SAMPLING_FREQ
 
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(PURKINJE)]
     neuron = ns._build_neuron()
 
@@ -2358,7 +2234,7 @@ async def test_build_neuron_preserves_snc_inap_slow_inactivation_for_dopaminergi
     silently lose biological accuracy via the UI path.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(DOPAMINERGIC)]
     neuron = ns._build_neuron()
 
@@ -2384,7 +2260,7 @@ async def test_build_neuron_preserves_dopaminergic_sNa_da_for_dopaminergic() -> 
     via the UI path.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(DOPAMINERGIC)]
     neuron = ns._build_neuron()
 
@@ -2445,7 +2321,7 @@ async def test_build_neuron_propagates_ih_g_max_slider() -> None:
     user-supplied g_max while every other channel keeps its preset value.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
 
     baseline = NEURON_PRESETS[CORTICAL_PYRAMIDAL]()
@@ -2472,7 +2348,7 @@ async def test_build_neuron_propagates_ih_g_max_slider() -> None:
 async def test_visible_channel_ids_for_squid() -> None:
     """SQUID_GIANT_AXON exposes the four HH-classic channel sliders since #320."""
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(SQUID_GIANT_AXON)]
     assert set(ns.visible_channel_ids) == {"na", "k", "nal", "kl"}
 
@@ -2485,7 +2361,7 @@ async def test_visible_channel_ids_matches_active_preset(preset_name: str) -> No
         preset_name: Name of the preset to load and verify.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(preset_name)]
     assert set(ns.visible_channel_ids) == PRESET_CHANNEL_IDS[preset_name]
 
@@ -2493,7 +2369,7 @@ async def test_visible_channel_ids_matches_active_preset(preset_name: str) -> No
 async def test_visible_channel_ids_updates_on_preset_switch() -> None:
     """Switching presets must update visible_channel_ids reactively."""
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(FAST_SPIKING_INTERNEURON)]
         first = list(ns.visible_channel_ids)
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
@@ -2511,7 +2387,7 @@ async def test_g_max_slider_does_not_invalidate_membrane_test_cache() -> None:
     in the passive run.  This regression test pins that contract.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
 
     fingerprint_before = ns._compute_fingerprint()
@@ -2530,7 +2406,7 @@ async def test_passive_channel_slider_invalidates_membrane_test_cache(
         slider: Name of the ungated-channel g_max slider to perturb.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(SQUID_GIANT_AXON)]
 
     fingerprint_before = ns._compute_fingerprint()
@@ -2549,7 +2425,7 @@ async def test_passive_scalar_field_invalidates_membrane_test_cache(
         field: Name of the NeuronState scalar attribute to perturb.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(SQUID_GIANT_AXON)]
 
     fingerprint_before = ns._compute_fingerprint()
@@ -2583,7 +2459,7 @@ async def test_fingerprint_changes_when_preset_switch_changes_passive_channels()
     changes nal_g_max and kl_g_max defaults) would not produce a new digest.
     """
     ns = _make_neuron_state()
-    with patch.object(NeuronState, "get_state", new=_make_get_state_fn({})):
+    with session(ns):
         [_ async for _ in ns.load_neuron_preset(SQUID_GIANT_AXON)]
         squid_fingerprint = ns._compute_fingerprint()
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
