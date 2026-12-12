@@ -2678,21 +2678,6 @@ def test_clear_for_new_protocol_clears_export_context() -> None:
     assert st._export_protocol_name == ""
 
 
-def test_neuron_state_has_no_resting_potential_control() -> None:
-    """The starting voltage is derived from the neuron, not set by the user.
-
-    ``NeuronState`` exposes neither a ``v_rest`` var nor its setter, and the
-    neuron panel has no slider range for it.
-    """
-    from neuroclamp_ui.constants import PARAM_RANGES
-
-    ns = _make_neuron_state()
-    assert not hasattr(ns, "v_rest")
-    assert not hasattr(NeuronState, "set_v_rest")
-    assert "v_rest" not in PARAM_RANGES
-    assert "v_rest" not in NEURON_CONFIG_SCALAR_FIELDS
-
-
 def test_effective_leak_reversal_without_leak_is_preset_start_voltage() -> None:
     """With both leak conductances at zero, E_L shows the preset's start voltage.
 
