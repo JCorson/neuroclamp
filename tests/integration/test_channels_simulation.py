@@ -39,9 +39,13 @@ from neuroclamp.rates import CalciumDependentFn, VoltageOnlyFn
 def _hh_with(*extras: IonChannel, **overrides: Any) -> Neuron:
     """Build an HH52 squid neuron with the given extra channels appended.
 
-    Used by tests that previously relied on ``Neuron(additional_channels=...)``
-    auto-supplying the HH52 core.  Extra ``overrides`` are applied via
-    :func:`dataclasses.replace` after the channels are assembled.
+    Args:
+        *extras: Channels appended after the HH52 Na⁺, K⁺ and leak channels.
+        **overrides: Neuron fields set with :func:`dataclasses.replace` after
+            the channels are assembled.
+
+    Returns:
+        The neuron.
     """
     base = make_squid_giant_axon()
     return dataclasses.replace(base, channels=base.channels + extras, **overrides)

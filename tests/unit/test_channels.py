@@ -101,9 +101,13 @@ from neuroclamp.rates import CalciumDependentFn, Rate, VoltageOnlyFn
 def _hh_with(*extras: IonChannel, **overrides: Any) -> Neuron:
     """Build an HH52 squid neuron with the given extra channels appended.
 
-    Used by tests that previously relied on ``Neuron(additional_channels=...)``
-    auto-supplying the HH52 core.  Extra ``overrides`` are applied via
-    :func:`dataclasses.replace` after the channels are assembled.
+    Args:
+        *extras: Channels appended after the HH52 Na⁺, K⁺ and leak channels.
+        **overrides: Neuron fields set with :func:`dataclasses.replace` after
+            the channels are assembled.
+
+    Returns:
+        The neuron.
     """
     base = make_squid_giant_axon()
     return dataclasses.replace(base, channels=base.channels + extras, **overrides)
@@ -122,8 +126,15 @@ def _gate(channel: IonChannel, name: str) -> GatingVariable:
 
     Returns:
         The gating variable.
+
+    Raises:
+        LookupError: If the channel has no gating variable of that name.
     """
-    return next(gv for gv in channel.gating_variables if gv.name == name)
+    for gv in channel.gating_variables:
+        if gv.name == name:
+            return gv
+    names = [gv.name for gv in channel.gating_variables]
+    raise LookupError(f"channel {channel.name!r} has no gate {name!r}; it has {names}")
 
 
 def _steady_state(gate: GatingVariable, V: float, ca_i: float = 0.0) -> float:
@@ -525,8 +536,7 @@ def test_ika_kinetics_activation_increases_with_depolarization():
 
     def a_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _IKA_A.alpha(V, 0.0), _IKA_A.beta(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_IKA_A, V)
 
     assert a_inf(-20.0) > a_inf(-65.0) > a_inf(-100.0)
 
@@ -536,8 +546,7 @@ def test_ika_kinetics_inactivation_decreases_with_depolarization():
 
     def b_inf(V: float) -> float:
         """Inactivation steady-state at voltage V."""
-        a, b = _IKA_B.alpha(V, 0.0), _IKA_B.beta(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_IKA_B, V)
 
     assert b_inf(-100.0) > b_inf(-65.0) > b_inf(-20.0)
 
@@ -639,8 +648,7 @@ def test_inap_activation_increases_with_depolarization():
 
     def p_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _INAP_P.alpha(V, 0.0), _INAP_P.beta(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_INAP_P, V)
 
     assert p_inf(-20.0) > p_inf(-53.0) > p_inf(-100.0)
 
@@ -650,8 +658,7 @@ def test_inap_subthreshold_activation():
 
     def p_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _INAP_P.alpha(V, 0.0), _INAP_P.beta(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_INAP_P, V)
 
     # At half-activation voltage p_inf should be ~0.5
     assert p_inf(-52.6) == pytest.approx(0.5, abs=0.01)
@@ -667,8 +674,7 @@ def test_inap_subthreshold_activation():
 
 def _sNaP_inf(V: float) -> float:
     """INaP slow-inactivation steady-state availability at voltage V."""
-    a, b = _INAP_SNAP.alpha(V, 0.0), _INAP_SNAP.beta(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_INAP_SNAP, V)
 
 
 def test_inap_slow_inactivation_steady_state_in_bounds():
@@ -759,8 +765,7 @@ def _sNaP_snc_inf(V: float) -> float:
     Returns:
         Steady-state availability of the sNaP_snc gate at voltage V, in [0, 1].
     """
-    a, b = _SNC_INAP_SNAP.alpha(V, 0.0), _SNC_INAP_SNAP.beta(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_SNC_INAP_SNAP, V)
 
 
 def test_snc_inap_slow_inactivation_steady_state_in_bounds():
@@ -869,8 +874,7 @@ def test_inar_activation_increases_with_depolarization():
 
     def s_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _INAR_S.alpha(V, 0.0), _INAR_S.beta(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_INAR_S, V)
 
     assert s_inf(-20.0) > s_inf(-42.0) > s_inf(-100.0)
 
@@ -880,8 +884,7 @@ def test_inar_unblocking_decreases_with_depolarization():
 
     def hr_inf(V: float) -> float:
         """Unblocking steady-state at voltage V."""
-        a, b = _INAR_HR.alpha(V, 0.0), _INAR_HR.beta(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_INAR_HR, V)
 
     assert hr_inf(-100.0) > hr_inf(-55.0) > hr_inf(-20.0)
 
@@ -945,8 +948,7 @@ def test_im_activation_increases_with_depolarization():
 
     def w_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _IM_W.alpha(V, 0.0), _IM_W.beta(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_IM_W, V)
 
     assert w_inf(-20.0) > w_inf(-35.0) > w_inf(-100.0)
 
@@ -992,8 +994,7 @@ def test_make_im_channel_custom_params():
 
 def _kATP_inf(V: float) -> float:
     """Steady-state K_ATP activation at voltage V."""
-    a, b = _KATP.alpha(V, 0.0), _KATP.beta(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_KATP, V)
 
 
 def test_katp_steady_state_in_bounds():
@@ -1087,8 +1088,7 @@ def test_ikir_activation_increases_with_hyperpolarization():
 
     def kir_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _IKIR.alpha(V, 0.0), _IKIR.beta(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_IKIR, V)
 
     assert kir_inf(-100.0) > kir_inf(-80.0) > kir_inf(-40.0)
 
@@ -1261,8 +1261,7 @@ def test_ical_activation_increases_with_depolarization():
 
     def d_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _ICAL_D.alpha(V, 0.0), _ICAL_D.beta(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_ICAL_D, V)
 
     assert d_inf(20.0) > d_inf(-30.0) > d_inf(-80.0)
 
@@ -1309,8 +1308,7 @@ def test_icat_activation_increases_with_depolarization():
 
     def dt_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _ICAT_DT.alpha(V, 0.0), _ICAT_DT.beta(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_ICAT_DT, V)
 
     assert dt_inf(-20.0) > dt_inf(-60.0) > dt_inf(-100.0)
 
@@ -1358,11 +1356,7 @@ def _trn_icat_ft_inf_at(V: float) -> float:
     Returns:
         Steady-state inactivation probability ft_inf = alpha / (alpha + beta).
     """
-    ch = make_trn_icat_channel()
-    ft_var = next(gv for gv in ch.gating_variables if gv.name == "ft")
-    alpha = ft_var.alpha(V, 0.0)
-    beta = ft_var.beta(V, 0.0)
-    return alpha / (alpha + beta)
+    return _steady_state(_gate(make_trn_icat_channel(), "ft"), V)
 
 
 def _trn_icat_tau_ft_at(V: float) -> float:
@@ -1374,8 +1368,7 @@ def _trn_icat_tau_ft_at(V: float) -> float:
     Returns:
         Time constant tau_ft = 1 / (alpha + beta) in ms.
     """
-    ch = make_trn_icat_channel()
-    ft_var = next(gv for gv in ch.gating_variables if gv.name == "ft")
+    ft_var = _gate(make_trn_icat_channel(), "ft")
     alpha = ft_var.alpha(V, 0.0)
     beta = ft_var.beta(V, 0.0)
     return 1.0 / (alpha + beta)
@@ -1419,21 +1412,9 @@ def test_trn_icat_tau_ft_is_sigmoid_in_voltage():
 # ---------------------------------------------------------------------------
 
 
-def _trn_na_h_gate(channel: IonChannel) -> GatingVariable:
-    """Return the h gating variable of a TRN Na⁺ channel.
-
-    Args:
-        channel: An IonChannel produced by make_trn_na_channel.
-
-    Returns:
-        The ``h`` GatingVariable.
-    """
-    return next(gv for gv in channel.gating_variables if gv.name == "h")
-
-
 def test_trn_na_unshifted_h_gate_matches_the_traub_miles_rates():
     """With no V½ shift, the h gate runs the shared TRN Traub-Miles rates."""
-    h = _trn_na_h_gate(make_trn_na_channel(g_max=1.0))
+    h = _gate(make_trn_na_channel(g_max=1.0), "h")
     for V in (-80.0, -65.0, -30.0, 0.0, 30.0):
         assert h.alpha(V, 0.0) == trn_alpha_h(V, 0.0)
         assert h.beta(V, 0.0) == trn_beta_h(V, 0.0)
@@ -1449,8 +1430,8 @@ def test_trn_na_h_v_half_shift_evaluates_at_shifted_voltage():
     """
     shift = 5.0
     ch = make_trn_na_channel(g_max=1.0, h_v_half_shift=shift)
-    h = _trn_na_h_gate(ch)
-    m = next(gv for gv in ch.gating_variables if gv.name == "m")
+    h = _gate(ch, "h")
+    m = _gate(ch, "m")
     for V in (-80.0, -65.0, -30.0, 0.0, 30.0):
         assert h.alpha(V, 0.0) == pytest.approx(trn_alpha_h(V - shift, 0.0))
         assert h.beta(V, 0.0) == pytest.approx(trn_beta_h(V - shift, 0.0))
@@ -1465,7 +1446,7 @@ def test_trn_na_shifted_h_rate_survives_pickle_round_trip():
     process; a closure would raise PicklingError here.
     """
     shift = 5.0
-    h = _trn_na_h_gate(make_trn_na_channel(g_max=1.0, h_v_half_shift=shift))
+    h = _gate(make_trn_na_channel(g_max=1.0, h_v_half_shift=shift), "h")
     alpha = pickle.loads(pickle.dumps(h.alpha))
     beta = pickle.loads(pickle.dumps(h.beta))
     for V in (-80.0, -30.0, 0.0, 30.0):
@@ -1498,8 +1479,7 @@ def test_ican_activation_increases_with_depolarization():
 
     def dn_inf(V: float) -> float:
         """Activation steady-state at voltage V."""
-        a, b = _ICAN_DN.alpha(V, 0.0), _ICAN_DN.beta(V, 0.0)
-        return a / (a + b)
+        return _steady_state(_ICAN_DN, V)
 
     assert dn_inf(20.0) > dn_inf(-30.0) > dn_inf(-80.0)
 
@@ -1971,8 +1951,7 @@ def _nav12_sNa_inf(V: float) -> float:
     Returns:
         Steady-state availability of the sNa12 gate at voltage V, in [0, 1].
     """
-    a, b = _NAV12_SNA.alpha(V, 0.0), _NAV12_SNA.beta(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_NAV12_SNA, V)
 
 
 def test_nav12_slow_na_inactivation_steady_state_in_bounds() -> None:
@@ -2039,8 +2018,7 @@ def _nav11_sNa_inf(V: float) -> float:
     Returns:
         Steady-state availability of the sNa11 gate at voltage V, in [0, 1].
     """
-    a, b = _NAV11_SNA.alpha(V, 0.0), _NAV11_SNA.beta(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_NAV11_SNA, V)
 
 
 def test_nav11_slow_na_inactivation_steady_state_in_bounds() -> None:
@@ -2119,7 +2097,7 @@ def test_nav12_channel_current_matches_inline(V: float) -> None:
     h = pospischil_alpha_h(V, 0.0) / (
         pospischil_alpha_h(V, 0.0) + pospischil_beta_h(V, 0.0)
     )
-    s = _NAV12_SNA.alpha(V, 0.0) / (_NAV12_SNA.alpha(V, 0.0) + _NAV12_SNA.beta(V, 0.0))
+    s = _steady_state(_NAV12_SNA, V)
     gating_state = {"m": m, "h": h, "sNa12": s}
 
     result = ch.compute_current(V, gating_state, neuron)
@@ -2426,8 +2404,8 @@ def test_stn_na_rate_functions_positive(V: float) -> None:
 @pytest.mark.parametrize("V", [-100.0, -65.0, -40.0, 0.0, 40.0])
 def test_stn_na_steady_state_bounds(V: float) -> None:
     """STN Na⁺ steady-state gating variables are in [0, 1]."""
-    m_inf = _STN_M.alpha(V, 0.0) / (_STN_M.alpha(V, 0.0) + _STN_M.beta(V, 0.0))
-    h_inf = _STN_H.alpha(V, 0.0) / (_STN_H.alpha(V, 0.0) + _STN_H.beta(V, 0.0))
+    m_inf = _steady_state(_STN_M, V)
+    h_inf = _steady_state(_STN_H, V)
     assert 0.0 <= m_inf <= 1.0
     assert 0.0 <= h_inf <= 1.0
 
@@ -2442,7 +2420,7 @@ def test_stn_na_steady_state_bounds(V: float) -> None:
 )
 def test_stn_na_m_inf_matches_boltzmann(V: float, expected_m_inf: float) -> None:
     """STN Na⁺ m steady-state matches 1/(1+exp(-(V+40)/8))."""
-    m_inf = _STN_M.alpha(V, 0.0) / (_STN_M.alpha(V, 0.0) + _STN_M.beta(V, 0.0))
+    m_inf = _steady_state(_STN_M, V)
     assert m_inf == pytest.approx(expected_m_inf, rel=1e-6)
 
 
@@ -2456,7 +2434,7 @@ def test_stn_na_m_inf_matches_boltzmann(V: float, expected_m_inf: float) -> None
 )
 def test_stn_na_h_inf_matches_boltzmann(V: float, expected_h_inf: float) -> None:
     """STN Na⁺ h steady-state matches 1/(1+exp((V+45.5)/6.4))."""
-    h_inf = _STN_H.alpha(V, 0.0) / (_STN_H.alpha(V, 0.0) + _STN_H.beta(V, 0.0))
+    h_inf = _steady_state(_STN_H, V)
     assert h_inf == pytest.approx(expected_h_inf, rel=1e-6)
 
 
@@ -2496,8 +2474,7 @@ def test_make_stn_na_channel_structure() -> None:
 
 def _sNa_inf(V: float) -> float:
     """Steady-state availability of the STN slow Na inactivation gate."""
-    a, b = _STN_SNA.alpha(V, 0.0), _STN_SNA.beta(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_STN_SNA, V)
 
 
 def test_stn_slow_na_inactivation_steady_state_in_bounds() -> None:
@@ -2712,8 +2689,7 @@ def _purkinje_sNa_inf(V: float) -> float:
     Returns:
         Steady-state availability of the sNa gate at voltage V, in [0, 1].
     """
-    a, b = _PURKINJE_SNA.alpha(V, 0.0), _PURKINJE_SNA.beta(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_PURKINJE_SNA, V)
 
 
 def test_purkinje_slow_na_inactivation_steady_state_in_bounds() -> None:
@@ -2970,8 +2946,7 @@ def _dopaminergic_sNa_inf(V: float) -> float:
     Returns:
         Steady-state availability of the sNa_da gate at voltage V, in [0, 1].
     """
-    a, b = _DOPAMINERGIC_SNA.alpha(V, 0.0), _DOPAMINERGIC_SNA.beta(V, 0.0)
-    return a / (a + b)
+    return _steady_state(_DOPAMINERGIC_SNA, V)
 
 
 def test_dopaminergic_slow_na_inactivation_steady_state_in_bounds() -> None:
