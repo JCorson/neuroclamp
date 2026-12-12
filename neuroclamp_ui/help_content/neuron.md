@@ -79,8 +79,8 @@ the cell would stay at that voltage:
   dopaminergic, subthalamic and thalamic reticular neurons) have no resting
   potential, only this unstable point.
 
-A dash means none was found: there is no such voltage between −100 and −20 mV,
-for example when most conductances are switched off.
+A dash means none was found between −100 and −20 mV, for example when most
+conductances are switched off.
 
 Changing a concentration or a conductance can move a cell from one case to the
 other. For example, enough extra K⁺ leak stops a pacemaker firing and gives it

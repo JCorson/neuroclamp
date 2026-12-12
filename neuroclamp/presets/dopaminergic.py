@@ -121,7 +121,7 @@ def make_dopaminergic() -> Neuron:
         At default settings the zero-current point (≈ −61 mV) is unstable,
         so the cell paces from any starting state.  INaP_SNc outweighs the
         restoring tonic SK, Ih and leak currents there.  Lowering its
-        conductance to 0.02 mS/cm² or less, or adding K⁺ leak, gives a stable
+        conductance to 0.019 mS/cm² or less, or adding K⁺ leak, gives a stable
         rest at which the cell stays silent, like the hyperpolarized silent
         mode of real SNc neurons under inhibition.
 

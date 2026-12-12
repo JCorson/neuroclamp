@@ -67,8 +67,9 @@ def _steady_state_calcium(neuron: "Neuron", V: float) -> float:
 
     Solves ``ca_i = ca_rest − α_ca · I_Ca(V, ca_i) · τ_ca``, floored at the
     lowest concentration the Nernst potential accepts.  More Ca²⁺ inside
-    lowers E_Ca and so reduces the inward current that loads the cell, which
-    makes the right-hand side fall as ``ca_i`` rises and the solution unique.
+    lowers E_Ca and so reduces the inward current that loads the cell.  Unless
+    a Ca²⁺ channel has a Ca²⁺-dependent gate, the right-hand side therefore
+    falls as ``ca_i`` rises and the solution is unique.
 
     Args:
         neuron: A conductance-based neuron model with Ca²⁺ dynamics.
@@ -261,7 +262,8 @@ def find_coupled_equilibrium(
     if not solution.converged:
         warnings.warn(
             f"find_coupled_equilibrium did not converge after {max_iter} "
-            "iterations; returning the last iterate.  Increase max_iter.",
+            f"iterations; returning the last iterate, {solution.v:.4f} mV.  "
+            "Increase max_iter.",
             RuntimeWarning,
             stacklevel=2,
         )

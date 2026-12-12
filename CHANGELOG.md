@@ -71,7 +71,8 @@ listed under **Changed** or **Removed**.
   concentration or a conductance. Spontaneously firing cells (Purkinje, SNc
   dopaminergic, subthalamic, thalamic reticular) have no stable resting
   potential and start from their preset voltage as before, as does a cell for
-  which no resting potential is found. Exported CSV metadata records the computed starting voltage as `v_rest`. In continuous
+  which no resting potential is found. Exported CSV
+  metadata records the computed starting voltage as `v_rest`. In continuous
   mode, this applies to the first run and to restarts after loading a
   different neuron.
 - The trace plot appears sooner after a run, because the data sent to the
@@ -154,7 +155,8 @@ listed under **Changed** or **Removed**.
 
 - `find_coupled_equilibrium()` now converges for cells whose search alternated
   between two voltages without settling, such as the SNc dopaminergic neuron.
-  Its `max_iter` argument now limits the iterations of a single root search.
+  The meaning of its `max_iter` argument has changed with the new method: it
+  limits the iterations of a single root search.
 - On multi-sweep plots in the app, hovering or clicking highlights the sweep
   nearest the cursor, rather than the sweep nearest a point about 60 pixels
   to its left.
