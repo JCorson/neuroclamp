@@ -16,29 +16,14 @@ import numpy as np
 from scipy.optimize import brentq
 
 from .channels import _CA_NERNST_FLOOR
-from .clamp_simulations import _hh_derivatives, _initialize_gating_variables
+from .clamp_simulations import (
+    _default_initial_ca_i,
+    _hh_derivatives,
+    _initialize_gating_variables,
+)
 
 if TYPE_CHECKING:
     from .neuron import Neuron
-
-
-def _steady_state_gating(neuron: "Neuron", V: float, ca_i: float) -> dict[str, float]:
-    """Compute every gating variable's steady-state value.
-
-    Args:
-        neuron: The conductance-based neuron model.
-        V: Membrane voltage in mV.
-        ca_i: Intracellular Ca²⁺ concentration in mM.
-
-    Returns:
-        ``alpha / (alpha + beta)`` for each gating variable, keyed by name.
-    """
-    gating_state: dict[str, float] = {}
-    for gv in neuron.all_gating_variables:
-        a = gv.alpha(V, ca_i)
-        b = gv.beta(V, ca_i)
-        gating_state[gv.name] = a / (a + b)
-    return gating_state
 
 
 def _total_ionic_current(neuron: "Neuron", V: float, ca_i: float) -> float:
@@ -56,7 +41,7 @@ def _total_ionic_current(neuron: "Neuron", V: float, ca_i: float) -> float:
     Returns:
         Total ionic current in µA/cm².
     """
-    gating_state = _steady_state_gating(neuron, V, ca_i)
+    gating_state = _initialize_gating_variables(neuron, V, ca_i)
     return sum(
         ch.compute_current(V, gating_state, neuron, ca_i=ca_i) for ch in neuron.channels
     )
@@ -90,7 +75,7 @@ def _steady_state_calcium(neuron: "Neuron", V: float) -> float:
         Returns:
             ``ca_i`` minus the right-hand side of the balance, in mM.
         """
-        gating_state = _steady_state_gating(neuron, V, ca_i)
+        gating_state = _initialize_gating_variables(neuron, V, ca_i)
         i_ca = sum(
             ch.compute_current(V, gating_state, neuron, ca_i=ca_i)
             for ch in neuron.channels
@@ -153,9 +138,10 @@ def find_zero_current_voltage(
 
     *ca_i* is the intracellular Ca²⁺ concentration used for
     calcium-dependent gating variables and the Ca²⁺ reversal potential.
-    When *ca_i* is ``None`` (the default) it is the concentration
-    :func:`~neuroclamp.simulate_current_clamp` starts from: the dynamics'
-    ``ca_rest``, or ``neuron.Ca_in`` (held constant) without Ca²⁺ dynamics.
+    When *ca_i* is ``None`` (the default) it is the dynamics' ``ca_rest``, or
+    ``neuron.Ca_in`` (held constant) without Ca²⁺ dynamics.  This ignores
+    ``ca_init``, so it can differ from where
+    :func:`~neuroclamp.simulate_current_clamp` starts a neuron that sets one.
     Pass an explicit value (e.g. from
     :func:`find_coupled_equilibrium`) when you need to evaluate the
     zero-current voltage at a specific Ca²⁺ concentration.
@@ -178,14 +164,8 @@ def find_zero_current_voltage(
         ValueError: If *v_min* and *v_max* do not bracket a sign change in
             the ionic-current function, or if *v_min* >= *v_max*.
     """
-    _ca_i: float = (
-        ca_i
-        if ca_i is not None
-        else (
-            neuron.calcium_dynamics.ca_rest
-            if neuron.calcium_dynamics is not None
-            else neuron.Ca_in
-        )
+    _ca_i = (
+        ca_i if ca_i is not None else _default_initial_ca_i(neuron, use_ca_init=False)
     )
 
     def current(V: float) -> float:
