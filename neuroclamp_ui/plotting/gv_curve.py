@@ -19,7 +19,7 @@ def build_gv_figure(gv_data: dict) -> go.Figure:
             ``fit_voltages``, and ``fit_g_normalized``.
 
     Returns:
-        A Plotly :class:`go.Figure` ready to be serialised and sent to the UI.
+        A Plotly :class:`go.Figure` ready to be serialized and sent to the UI.
     """
     voltages = gv_data["voltages"]
     g_norm = gv_data["g_normalized"]

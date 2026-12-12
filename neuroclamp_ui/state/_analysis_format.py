@@ -1,7 +1,7 @@
 """Pure analysis-formatting helpers for SimulationState.
 
 Each helper takes ``neuroclamp`` analysis dataclasses or :class:`Sweep` lists
-and returns JSON-serialisable display dicts ready for AnalysisState.  None
+and returns JSON-serializable display dicts ready for AnalysisState.  None
 of these functions touches Reflex state; they are extracted here so the
 sweep executor and ``SimulationState`` itself can remain focused on flow
 control rather than display formatting.
@@ -39,12 +39,12 @@ def _fmt_optional(value: "float | None", fmt: str) -> str:
 
 
 def _format_spike_dict(index: int, spike: "neuroclamp.SpikeMetrics") -> dict[str, Any]:
-    """Serialise a single :class:`~neuroclamp.SpikeMetrics` to a display dict.
+    """Serialize a single :class:`~neuroclamp.SpikeMetrics` to a display dict.
 
     Args:
         index: Display index to assign (may differ from spike.index in
             multi-sweep mode where spikes are renumbered globally).
-        spike: The spike to serialise.
+        spike: The spike to serialize.
 
     Returns:
         A dict with pre-formatted string values for each metric column
@@ -64,7 +64,7 @@ def _format_spike_dict(index: int, spike: "neuroclamp.SpikeMetrics") -> dict[str
 def _format_ca_transient_dict(
     index: int, transient: "neuroclamp.CalciumTransient"
 ) -> dict[str, Any]:
-    """Serialise a single :class:`~neuroclamp.CalciumTransient` to a display dict.
+    """Serialize a single :class:`~neuroclamp.CalciumTransient` to a display dict.
 
     The ``decay_tau`` column carries a trailing ``*`` when the τ value came
     from the 1/e fallback rather than a converged ``curve_fit``, so the user
@@ -72,7 +72,7 @@ def _format_ca_transient_dict(
 
     Args:
         index: Display index to assign.
-        transient: The transient to serialise.
+        transient: The transient to serialize.
 
     Returns:
         A dict with pre-formatted string values for each metric column
@@ -100,13 +100,13 @@ def _format_ca_transient_dict(
     }
 
 
-def _serialise_ca_transient_summary(
+def _serialize_ca_transient_summary(
     result: "neuroclamp.CalciumTransientAnalysisResult",
 ) -> dict[str, Any]:
-    """Serialise the aggregate part of a calcium-transient analysis.
+    """Serialize the aggregate part of a calcium-transient analysis.
 
     Args:
-        result: The analysis result to summarise.
+        result: The analysis result to summarize.
 
     Returns:
         A dict with pre-formatted string values for the metrics-panel
@@ -125,7 +125,7 @@ def _serialise_ca_transient_summary(
 def _compute_ca_transient_data(
     result: "neuroclamp.SimulationResult",
 ) -> "tuple[list[dict[str, Any]], dict[str, Any]]":
-    """Compute serialised calcium-transient analysis from a single-sweep result.
+    """Compute serialized calcium-transient analysis from a single-sweep result.
 
     Returns empty ``([], {})`` when the simulation result has no ``ca_i``
     field (i.e. calcium dynamics were not active) or when no transients
@@ -146,7 +146,7 @@ def _compute_ca_transient_data(
     metrics = [
         _format_ca_transient_dict(i, t) for i, t in enumerate(analysis.transients)
     ]
-    summary = _serialise_ca_transient_summary(analysis)
+    summary = _serialize_ca_transient_summary(analysis)
     return metrics, summary
 
 
@@ -213,12 +213,12 @@ def _compute_multi_sweep_ca_transient_data(
 
 
 def _format_burst_dict(index: int, burst: "neuroclamp.BurstMetrics") -> dict[str, Any]:
-    """Serialise a single :class:`~neuroclamp.BurstMetrics` to a display dict.
+    """Serialize a single :class:`~neuroclamp.BurstMetrics` to a display dict.
 
     Args:
         index: Display index to assign.  May differ from ``burst.index`` when
             multi-sweep results are pooled.
-        burst: The burst to serialise.
+        burst: The burst to serialize.
 
     Returns:
         A dict with pre-formatted string values for each metric column
@@ -240,13 +240,13 @@ def _format_burst_dict(index: int, burst: "neuroclamp.BurstMetrics") -> dict[str
     }
 
 
-def _serialise_burst_summary(
+def _serialize_burst_summary(
     result: "neuroclamp.BurstAnalysisResult",
 ) -> dict[str, Any]:
-    """Serialise the aggregate part of a burst-analysis result.
+    """Serialize the aggregate part of a burst-analysis result.
 
     Args:
-        result: The analysis result to summarise.
+        result: The analysis result to summarize.
 
     Returns:
         A dict with pre-formatted string values for the metrics-panel
@@ -273,7 +273,7 @@ def _compute_burst_data(
     ap_result: "neuroclamp.APAnalysisResult",
     time_arr: np.ndarray,
 ) -> "tuple[list[dict[str, Any]], dict[str, Any]]":
-    """Compute serialised burst-analysis from a single-sweep AP result.
+    """Compute serialized burst-analysis from a single-sweep AP result.
 
     Returns ``([], {})`` when the spike train is too short to support any
     burst analysis (fewer than 2 spikes); otherwise always emits the
@@ -300,7 +300,7 @@ def _compute_burst_data(
         _trace_end_time_ms=float(time_arr[-1]),
     )
     metrics = [_format_burst_dict(i, b) for i, b in enumerate(analysis.bursts)]
-    summary = _serialise_burst_summary(analysis)
+    summary = _serialize_burst_summary(analysis)
     return metrics, summary
 
 
@@ -425,11 +425,11 @@ def _compute_multi_sweep_burst_data(
     return metrics, summary
 
 
-def _serialise_sfa_curve(curve: "neuroclamp.SFACurve") -> dict[str, Any]:
-    """Serialise a single :class:`~neuroclamp.SFACurve` to a plain dict.
+def _serialize_sfa_curve(curve: "neuroclamp.SFACurve") -> dict[str, Any]:
+    """Serialize a single :class:`~neuroclamp.SFACurve` to a plain dict.
 
     Args:
-        curve: The SFA curve to serialise.
+        curve: The SFA curve to serialize.
 
     Returns:
         A dict with ``spike_indices``, ``instantaneous_frequencies``,
@@ -444,7 +444,7 @@ def _serialise_sfa_curve(curve: "neuroclamp.SFACurve") -> dict[str, Any]:
 
 
 def _build_phase_plane_data(sweeps: "list[Sweep]") -> dict[str, Any]:
-    """Serialise current-clamp sweeps into phase-plane data for AnalysisState.
+    """Serialize current-clamp sweeps into phase-plane data for AnalysisState.
 
     Only sweeps that have a non-empty ``dvdt`` field are included.  Voltage
     clamp sweeps are silently skipped because their voltage is prescribed and
@@ -479,7 +479,7 @@ def _compute_impedance_data(
     end_frequency: float,
     area_cm2: "float | None",
 ) -> dict[str, Any]:
-    """Serialise a chirp current-clamp sweep into impedance data for AnalysisState.
+    """Serialize a chirp current-clamp sweep into impedance data for AnalysisState.
 
     Computes the FFT-based membrane impedance over the chirp's swept band via
     :func:`neuroclamp.analyze_impedance`, restricting the analysis to the chirp
@@ -603,10 +603,10 @@ def _compute_cc_multi_sweep_analysis(
         A 5-tuple ``(ap_metrics, ap_summary, fi_data, sfa_data, hyp_data)``
         where ``ap_metrics`` is a list of per-spike dicts (pooled and
         renumbered across all sweeps), ``ap_summary`` is an aggregate dict,
-        ``fi_data`` is a serialised :class:`~neuroclamp.FIAnalysisResult` dict
-        (empty when all steps are negative), ``sfa_data`` is a serialised SFA
+        ``fi_data`` is a serialized :class:`~neuroclamp.FIAnalysisResult` dict
+        (empty when all steps are negative), ``sfa_data`` is a serialized SFA
         dict with one curve per sweep that had at least two spikes, and
-        ``hyp_data`` is a serialised
+        ``hyp_data`` is a serialized
         :class:`~neuroclamp.HyperpolarizationAnalysisResult` dict (empty when
         any step is positive).  ``ap_metrics`` and ``ap_summary`` are empty
         when no spikes are detected.
@@ -652,7 +652,7 @@ def _compute_cc_multi_sweep_analysis(
         for ap_result, i_step in zip(per_sweep_ap, current_steps)
     ]
     sfa_data: dict[str, Any] = {
-        "curves": [_serialise_sfa_curve(c) for c in sfa_curves if c is not None]
+        "curves": [_serialize_sfa_curve(c) for c in sfa_curves if c is not None]
     }
     if not sfa_data["curves"]:
         sfa_data = {}
@@ -729,7 +729,7 @@ def _compute_iv_data(
 
     Derives voltage step values from the protocol parameters, extracts total
     current arrays from each sweep, and calls :func:`neuroclamp.analyze_iv`.
-    The serialised dict is suitable for use as a Reflex state variable; the
+    The serialized dict is suitable for use as a Reflex state variable; the
     raw :class:`~neuroclamp.IVAnalysisResult` is also returned so callers can
     derive further analyses (e.g. the g-V curve) without re-running the
     simulation.
@@ -785,11 +785,11 @@ def _compute_tau_v_data(
     pre_stimulus_duration: float,
     stimulus_duration: float,
 ) -> "dict[str, Any]":
-    """Compute serialised τ-V analysis data from multi-sweep voltage clamp results.
+    """Compute serialized τ-V analysis data from multi-sweep voltage clamp results.
 
     Derives voltage step values from the protocol parameters, extracts total
     current arrays from each sweep, and calls :func:`neuroclamp.analyze_tau_v`.
-    The serialised dict is suitable for use as a Reflex state variable.
+    The serialized dict is suitable for use as a Reflex state variable.
 
     Args:
         sweeps: Ordered list of :class:`Sweep` objects from the simulation.

@@ -12,7 +12,7 @@ Modules:
     impedance: Impedance-profile analysis from a chirp current-clamp run.
     inactivation: Steady-state inactivation (h∞) curve from a two-pulse VC run.
     iv_curve: I-V curve construction from voltage clamp multi-sweep results.
-    membrane_test: Dedicated membrane test for passive property characterisation.
+    membrane_test: Dedicated membrane test for passive property characterization.
     passive_properties: Passive membrane property extraction (R_in, τₘ, Cₘ).
     sfa: Spike-frequency adaptation curves and adaptation index.
     tau_v: Activation/inactivation time-constant fits from voltage-clamp sweeps.

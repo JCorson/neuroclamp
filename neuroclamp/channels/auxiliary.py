@@ -164,7 +164,7 @@ def make_ih_channel(
     deep hyperpolarization (~-100 mV) activates it strongly.
 
     The reversal potential is computed dynamically from the neuron's Na⁺ and
-    K⁺ concentrations using the Goldman-Hodgkin-Katz equation, parameterised by
+    K⁺ concentrations using the Goldman-Hodgkin-Katz equation, parameterized by
     the Na⁺ permeability relative to K⁺ (``p_na``).
 
     Args:

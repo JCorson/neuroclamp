@@ -423,7 +423,7 @@ def test_trn_uses_huguenard_na_factory() -> None:
     Na⁺ recovery from inactivation at LTS-plateau voltages (NaV1.6
     isoform-mix precedent; Rush et al. 2005; Hatch et al. 2017).  The
     reference factory below passes the same shift so the kinetic
-    comparison is between two correctly-parameterised TRN Na channels —
+    comparison is between two correctly-parameterized TRN Na channels —
     a regression here means the preset has drifted off the Huguenard
     factory or its h-gate shift.
     """
@@ -561,7 +561,7 @@ def test_purkinje_has_nar_channel() -> None:
     """Purkinje preset includes an INaR (resurgent Na⁺) channel.
 
     INaR enables the fast repriming and high-frequency repetitive firing
-    that characterises climbing-fiber-driven complex spikes in cerebellar
+    that characterizes climbing-fiber-driven complex spikes in cerebellar
     Purkinje cells.  Climbing-fiber input is not modeled in this
     single-compartment preset; INaR contributes here only by shaping
     intrinsic tonic spiking.

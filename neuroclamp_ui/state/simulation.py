@@ -173,7 +173,7 @@ class SimulationState(rx.State):
     # Simulation results                                                  #
     # ------------------------------------------------------------------ #
     # Backend-only: excluded from the Reflex state delta so that millions of
-    # floats are not JSON-serialised on every state flush.  Served to the
+    # floats are not JSON-serialized on every state flush.  Served to the
     # browser via /api/figure/{sim_token} (see neuroclamp_ui/api/traces.py).
     _current_sweeps: list[Sweep] = []  # Latest simulation result
     # Provenance of ``_current_sweeps`` captured when the simulation ran (the

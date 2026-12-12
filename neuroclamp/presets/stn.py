@@ -110,7 +110,7 @@ def make_stn() -> Neuron:
 
     IKv3.1 delayed rectifier:
         IKv3.1 (Erisir 1999, V½ = −12.4 mV, n², τ_floor=0.2 ms) is the sole
-        delayed rectifier.  Wigmore & Lacey (2000) directly characterised the
+        delayed rectifier.  Wigmore & Lacey (2000) directly characterized the
         dominant somatic K current in rat STN as Kv3.1-like (V½ near −13 mV,
         threshold ≈ −38 mV) and concluded it enables high-frequency spike
         trains.  The HH-style core ``"K"`` channel is omitted from the

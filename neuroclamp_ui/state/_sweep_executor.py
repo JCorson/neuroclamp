@@ -39,7 +39,7 @@ from neuroclamp_ui.state._analysis_format import (
     _compute_tau_v_data,
     _fmt_optional,
     _format_spike_dict,
-    _serialise_sfa_curve,
+    _serialize_sfa_curve,
 )
 from neuroclamp_ui.sweep import Sweep
 
@@ -417,7 +417,7 @@ def _simulate_and_analyze(
             burst_metrics=burst_metrics,
             burst_summary=burst_summary,
             sfa_data=(
-                {"curves": [_serialise_sfa_curve(sfa_curve)]}
+                {"curves": [_serialize_sfa_curve(sfa_curve)]}
                 if sfa_curve is not None
                 else {}
             ),

@@ -34,12 +34,12 @@ PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
 def make_squid_giant_axon() -> Neuron:
     """Original Hodgkin-Huxley (1952) squid giant axon (HH52).
 
-    Single-compartment model of the Loligo squid giant axon characterised
+    Single-compartment model of the Loligo squid giant axon characterized
     at room temperature (~6 °C) in Hodgkin & Huxley (1952).  All channel
     parameters are at their HH52 defaults; no additional currents are added.
 
     Passive properties:
-        area_cm2 is left as None because HH52 was characterised on a giant
+        area_cm2 is left as None because HH52 was characterized on a giant
         axon segment rather than a whole somatic cell.  Per-area density
         units (kΩ·cm², µF/cm²) remain the conventional display; absolute
         MΩ/pF values are not meaningful for this preparation.

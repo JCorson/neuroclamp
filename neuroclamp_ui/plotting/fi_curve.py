@@ -6,7 +6,7 @@ from neuroclamp_ui.plotting._layout import ANALYSIS_FIGURE_LAYOUT
 
 
 def build_fi_figure(fi_data: dict) -> go.Figure:
-    """Build a Plotly F-I curve figure from serialised F-I analysis results.
+    """Build a Plotly F-I curve figure from serialized F-I analysis results.
 
     Renders up to three traces: mean firing rate (green, solid), initial firing
     rate (orange, dashed), and steady-state firing rate (blue, dotted), plotted
@@ -20,7 +20,7 @@ def build_fi_figure(fi_data: dict) -> go.Figure:
             steps.
 
     Returns:
-        A Plotly :class:`go.Figure` ready to be serialised and sent to the UI.
+        A Plotly :class:`go.Figure` ready to be serialized and sent to the UI.
     """
     currents = fi_data["current_steps"]
     mean_rates = fi_data["mean_firing_rates"]
