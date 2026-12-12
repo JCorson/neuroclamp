@@ -79,14 +79,15 @@ activated Cav1.3 L-type calcium current, N-type and T-type calcium currents, an
 SNc-tuned persistent sodium current, an SK calcium-activated potassium current,
 and Ih, with calcium dynamics. Its calcium decays with the 124 ms time constant
 measured in SNc somata, and each spike raises it by about 0.3 µM. Fires a
-regular tonic pacemaker rhythm of about 5 Hz, keeps pacing with Cav1.3 or Ih
-blocked, and has no stable resting state at its default settings; reducing the
-persistent sodium current gives it a silent one. Strong sustained drive pushes
-it into depolarization block. Ih drives prominent sag, and Ih with the T-type
-current drives rebound spikes after hyperpolarization. Its spikes (about
-1.1 ms half-width) are narrower, and its afterhyperpolarization trough (about
-−83 mV) deeper, than in recorded neurons; fixing both needs an SNc A-type
-potassium current that the library does not provide yet.
+regular tonic pacemaker rhythm of about 5 Hz, keeps pacing regularly with Cav1.3
+or Ih blocked, and has no stable resting state at its default settings; reducing
+the persistent sodium current gives it a silent one. Strong sustained drive
+pushes it into depolarization block. Ih drives prominent sag, and Ih with the
+T-type current drives rebound spikes after hyperpolarization. Its spikes (about
+1.1 ms half-width) are narrower than in typical recordings, and its
+afterhyperpolarization trough (about −85 mV) deeper than recorded interspike
+troughs; fixing both needs an SNc A-type potassium current that the library does
+not provide yet.
 
 ### Thalamic Relay Neuron
 
