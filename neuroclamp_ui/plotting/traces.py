@@ -2,13 +2,20 @@
 
 Holds :class:`TraceVisibility`, :func:`compute_trace_visibility_map`, and
 :func:`build_figure`.  Pure functions — no Reflex dependency.
+
+The figure is built as a plain Plotly figure dict rather than from graph
+objects.  Plotly validates every property of a graph object as it is set and
+again when the figure is converted to a dict; the traces here are built from
+values this module controls, so that validation only costs time.  The layout,
+which does not depend on the traces, is built with ``make_subplots`` and cached.
 """
 
+import copy
+import functools
 from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from neuroclamp_ui.channels import CHANNELS
@@ -204,7 +211,72 @@ def compute_trace_visibility_map(
     return result
 
 
-def _stored_sweep_traces(sweep: Sweep, index: int) -> list[tuple[int, go.Scattergl]]:
+# Axis pair of each subplot row, as ``make_subplots`` names them for the fixed
+# 3-row layout.
+_ROW_AXES: dict[int, tuple[str, str]] = {
+    1: ("x", "y"),
+    2: ("x2", "y2"),
+    3: ("x3", "y3"),
+}
+
+
+def _trace_dict(
+    time_axis: dict[str, Any],
+    y: np.ndarray | list[float],
+    *,
+    name: str,
+    row: int,
+    line: dict[str, Any],
+    visible: bool,
+    showlegend: bool,
+    legend: str,
+    meta: dict[str, Any],
+    hoverinfo: str | None = None,
+) -> dict[str, Any]:
+    """Return one line trace of the figure as a Plotly ``scattergl`` dict.
+
+    Properties that would be empty are left out, as ``go.Figure.to_dict``
+    leaves them out: ``line`` when it sets nothing and ``hoverinfo`` when it
+    is ``None``.
+
+    Args:
+        time_axis: The trace's x properties, from :func:`_time_axis`.
+        y: The trace's values; stored as a ``_DISPLAY_DTYPE`` array.
+        name: Trace name shown in the legend and hover.
+        row: Subplot row number (1-based), which picks the trace's axes.
+        line: Line properties (``color``, ``dash``, ``width``).
+        visible: Whether the trace is initially visible.
+        showlegend: Whether the trace appears in the legend.
+        legend: Which Plotly legend object the trace belongs to.
+        meta: The trace's ``meta`` (sweep index and hover readout keys).
+        hoverinfo: Plotly hoverinfo value (e.g. ``"skip"``); ``None`` uses
+            the default.
+
+    Returns:
+        The trace dict, with its values as numpy arrays.
+    """
+    xaxis, yaxis = _ROW_AXES[row]
+    trace: dict[str, Any] = {
+        "type": "scattergl",
+        **time_axis,
+        "y": np.asarray(y, dtype=_DISPLAY_DTYPE),
+        "name": name,
+        "mode": "lines",
+        "visible": visible,
+        "showlegend": showlegend,
+        "legend": legend,
+        "meta": meta,
+        "xaxis": xaxis,
+        "yaxis": yaxis,
+    }
+    if line:
+        trace["line"] = line
+    if hoverinfo is not None:
+        trace["hoverinfo"] = hoverinfo
+    return trace
+
+
+def _stored_sweep_traces(sweep: Sweep, index: int) -> list[dict[str, Any]]:
     """Return the dashed reference traces for one stored sweep.
 
     A stored sweep plots its voltage (Current Clamp) or total current
@@ -219,8 +291,8 @@ def _stored_sweep_traces(sweep: Sweep, index: int) -> list[tuple[int, go.Scatter
             fallback color and label when the sweep has none.
 
     Returns:
-        ``(row, trace)`` pairs, response row first, where ``row`` is the
-        1-based subplot row the trace belongs to.
+        The response-row trace, which shows in the legend, then the
+        stimulus-row trace.
     """
     color = sweep.color or STORED_TRACE_COLORS[index % len(STORED_TRACE_COLORS)]
     label = sweep.label or f"Stored {index + 1}"
@@ -228,48 +300,33 @@ def _stored_sweep_traces(sweep: Sweep, index: int) -> list[tuple[int, go.Scatter
     response = (
         sweep.voltage if sweep.clamp_mode == CURRENT_CLAMP else sweep.total_current
     )
-
-    def _trace(y: np.ndarray | list[float], showlegend: bool) -> go.Scattergl:
-        """Build one dashed reference trace of the stored sweep.
-
-        Args:
-            y: The trace's values; plotted as ``_DISPLAY_DTYPE``.
-            showlegend: Whether the trace appears in the legend.
-
-        Returns:
-            The trace, not yet assigned to a subplot.
-        """
-        return go.Scattergl(
-            **time_axis,
-            y=np.asarray(y, dtype=_DISPLAY_DTYPE),
+    return [
+        _trace_dict(
+            time_axis,
+            y,
             name=label,
-            mode="lines",
+            row=row,
             line={"color": color, "dash": "dash"},
             visible=True,
-            showlegend=showlegend,
+            showlegend=row == 1,
             legend="legend",
             meta={"sweep": -1},
             hoverinfo="skip",
         )
-
-    return [(1, _trace(response, True)), (3, _trace(sweep.stimulus, False))]
-
-
-# Axis pair of each subplot row that stored traces occupy, as ``make_subplots``
-# names them for the fixed 3-row layout.
-_ROW_AXES: dict[int, tuple[str, str]] = {1: ("x", "y"), 3: ("x3", "y3")}
+        for row, y in ((1, response), (3, sweep.stimulus))
+    ]
 
 
 def build_stored_traces(
     stored_traces: list[Sweep], start: int = 0
-) -> list[go.Scattergl]:
+) -> list[dict[str, Any]]:
     """Build stored reference traces to add to a figure already in the browser.
 
     The traces are the ones :func:`build_figure` appends for the same stored
-    sweeps, with their subplot axes set explicitly, so ``Plotly.addTraces``
-    places them in the right rows.  Adding them after a figure's last trace,
-    together with the legend change from :func:`response_legend_state`, gives
-    the figure :func:`build_figure` would build with them included.
+    sweeps, with their subplot axes set, so ``Plotly.addTraces`` places them
+    in the right rows.  Adding them after a figure's last trace, together
+    with the legend change from :func:`response_legend_state`, gives the
+    figure :func:`build_figure` would build with them included.
 
     Args:
         stored_traces: The stored sweeps to plot.
@@ -277,15 +334,13 @@ def build_stored_traces(
             the fallback color and label of a sweep that has none.
 
     Returns:
-        Two traces per stored sweep: its response, then its stimulus.
+        Two trace dicts per stored sweep: its response, then its stimulus.
     """
-    result: list[go.Scattergl] = []
-    for i, sweep in enumerate(stored_traces, start=start):
-        for row, trace in _stored_sweep_traces(sweep, i):
-            xaxis, yaxis = _ROW_AXES[row]
-            trace.update(xaxis=xaxis, yaxis=yaxis)
-            result.append(trace)
-    return result
+    return [
+        trace
+        for i, sweep in enumerate(stored_traces, start=start)
+        for trace in _stored_sweep_traces(sweep, i)
+    ]
 
 
 def response_legend_state(
@@ -319,13 +374,74 @@ def response_legend_state(
     return indices, len(indices) + n_stored > 1
 
 
+@functools.cache
+def _base_layout(is_vc: bool, hovermode: str | bool) -> dict[str, Any]:
+    """Return the figure layout: three shared-x subplot rows, labels and legends.
+
+    The layout does not depend on the traces, so it is built once per clamp
+    mode and hover mode with ``make_subplots`` and cached.  Callers must copy
+    the result before changing it.
+
+    Args:
+        is_vc: Whether the figure is for Voltage Clamp, which swaps the
+            response-row and stimulus-row y-axis labels.
+        hovermode: The figure's ``hovermode``.
+
+    Returns:
+        The layout as a Plotly layout dict.
+    """
+    rows = len(_SUBPLOT_ROW_HEIGHTS)
+    fig = make_subplots(
+        rows=rows,
+        cols=1,
+        shared_xaxes=True,
+        row_heights=_SUBPLOT_ROW_HEIGHTS,
+        vertical_spacing=_SUBPLOT_VERT_SPACING,
+    )
+
+    # Y-axis labels.
+    if is_vc:
+        fig.update_yaxes(title_text="Current (µA/cm²)", row=1, col=1)
+        fig.update_yaxes(title_text="Voltage (mV)", row=3, col=1)
+    else:
+        fig.update_yaxes(title_text="Voltage (mV)", row=1, col=1)
+        fig.update_yaxes(title_text="Current (µA/cm²)", row=3, col=1)
+
+    fig.update_yaxes(title_text="Gating", row=2, col=1, range=[0, 1])
+    fig.update_xaxes(title_text="Time (ms)", row=3, col=1)
+
+    # Compute paper-coordinate y of the top of each subplot row so each
+    # legend can be anchored inside its own subplot.
+    _scale = (1.0 - (rows - 1) * _SUBPLOT_VERT_SPACING) / sum(_SUBPLOT_ROW_HEIGHTS)
+    _row1_top = 1.0
+    _row2_top = _row1_top - _SUBPLOT_ROW_HEIGHTS[0] * _scale - _SUBPLOT_VERT_SPACING
+
+    _legend_common = dict(
+        orientation="v",
+        x=0.99,
+        xanchor="right",
+        bgcolor="rgba(255,255,255,0.7)",
+        borderwidth=0,
+    )
+
+    fig.update_layout(
+        autosize=True,
+        margin=_PLOT_MARGIN,
+        hovermode=hovermode,
+        showlegend=True,
+        legend=dict(**_legend_common, y=_row1_top, yanchor="top"),
+        legend2=dict(**_legend_common, y=_row2_top, yanchor="top"),
+    )
+    return fig.to_dict()["layout"]
+
+
 def build_figure(
     current_sweeps: list[Sweep],
     visibility: TraceVisibility,
     clamp_mode: str,
     stored_traces: list[Sweep] | None = None,
     show_hover: bool = True,
-) -> go.Figure:
+) -> dict[str, Any]:
     """Build a Plotly figure from current sweeps and stored reference traces.
 
     Current sweeps are rendered with visibility-flag filtering applied via
@@ -358,6 +474,10 @@ def build_figure(
     time samples are sent as ``x0``/``dx`` rather than as an ``x`` array per
     trace (see :func:`_time_axis`).
 
+    The figure is returned as a plain dict, with trace values as numpy
+    arrays; :func:`neuroclamp_ui.api.traces.put` encodes it for the browser.
+    ``go.Figure(build_figure(...))`` gives the same figure as graph objects.
+
     Args:
         current_sweeps: Latest simulation result (1 sweep for standard runs,
             N sweeps for multi-sweep Step).
@@ -371,25 +491,17 @@ def build_figure(
             and the multi-sweep readout.
 
     Returns:
-        A Plotly Figure with response, gating, and stimulus subplots.
+        A Plotly figure dict (``{"data": [...], "layout": {...}}``) with
+        response, gating, and stimulus subplots.
     """
     is_vc = clamp_mode == VOLTAGE_CLAMP
     is_multi_sweep = len(current_sweeps) > 1
 
     # Both modes use a fixed 3-row layout.
-    rows = 3
-    row_heights = _SUBPLOT_ROW_HEIGHTS
     gating_row = 2
     stimulus_row = 3
 
-    vert_spacing = _SUBPLOT_VERT_SPACING if rows > 1 else 0.0
-    fig = make_subplots(
-        rows=rows,
-        cols=1,
-        shared_xaxes=True,
-        row_heights=row_heights,
-        vertical_spacing=vert_spacing,
-    )
+    data: list[dict[str, Any]] = []
 
     # legend_entries[row] accumulates trace indices for traces shown in the
     # legend.  After all traces are added we suppress the legend for any row
@@ -411,7 +523,7 @@ def build_figure(
         sweep_index: int = -1,
         column: str = "",
     ):
-        """Add a Scattergl trace to the figure.
+        """Append a scattergl trace dict to the figure's data.
 
         Args:
             time_axis: The trace's x properties, from :func:`_time_axis`.
@@ -446,27 +558,21 @@ def build_figure(
             line["dash"] = dash
         if width is not None:
             line["width"] = width
-        kwargs: dict = {}
-        if hoverinfo is not None:
-            kwargs["hoverinfo"] = hoverinfo
-        trace_idx = len(fig.data)
         if showlegend and row in legend_entries:
-            legend_entries[row].append(trace_idx)
-        fig.add_trace(
-            go.Scattergl(
-                **time_axis,
-                y=np.asarray(y, dtype=_DISPLAY_DTYPE),
+            legend_entries[row].append(len(data))
+        data.append(
+            _trace_dict(
+                time_axis,
+                y,
                 name=name,
-                mode="lines",
+                row=row,
                 line=line,
                 visible=visible,
                 showlegend=showlegend,
                 legend=legend_ref,
                 meta=meta,
-                **kwargs,
-            ),
-            row=row,
-            col=1,
+                hoverinfo=hoverinfo,
+            )
         )
 
     def _add_vc_currents(
@@ -619,54 +725,22 @@ def build_figure(
         )
 
     for i, sweep in enumerate(stored_traces or []):
-        for row, trace in _stored_sweep_traces(sweep, i):
-            if trace.showlegend and row in legend_entries:
-                legend_entries[row].append(len(fig.data))
-            fig.add_trace(trace, row=row, col=1)
+        for trace in _stored_sweep_traces(sweep, i):
+            # Only the response-row trace of a stored sweep shows in the legend.
+            if trace["showlegend"]:
+                legend_entries[1].append(len(data))
+            data.append(trace)
 
     # Suppress legend for any subplot row that has only one entry — the
     # y-axis label is sufficient in that case.
     for row_traces in legend_entries.values():
         if len(row_traces) <= 1:
             for idx in row_traces:
-                fig.data[idx].showlegend = False
-
-    # Y-axis labels.
-    if is_vc:
-        fig.update_yaxes(title_text="Current (µA/cm²)", row=1, col=1)
-        fig.update_yaxes(title_text="Voltage (mV)", row=stimulus_row, col=1)
-    else:
-        fig.update_yaxes(title_text="Voltage (mV)", row=1, col=1)
-        fig.update_yaxes(title_text="Current (µA/cm²)", row=stimulus_row, col=1)
-
-    # Gating row is always present in both modes.
-    fig.update_yaxes(title_text="Gating", row=gating_row, col=1, range=[0, 1])
-
-    fig.update_xaxes(title_text="Time (ms)", row=stimulus_row, col=1)
-
-    # Compute paper-coordinate y of the top of each subplot row so each
-    # legend can be anchored inside its own subplot.
-    _scale = (1.0 - (rows - 1) * vert_spacing) / sum(_SUBPLOT_ROW_HEIGHTS)
-    _row1_top = 1.0
-    _row2_top = _row1_top - _SUBPLOT_ROW_HEIGHTS[0] * _scale - vert_spacing
-
-    _legend_common = dict(
-        orientation="v",
-        x=0.99,
-        xanchor="right",
-        bgcolor="rgba(255,255,255,0.7)",
-        borderwidth=0,
-    )
+                data[idx]["showlegend"] = False
 
     hovermode: str | bool = (
         ("x" if is_multi_sweep else "x unified") if show_hover else False
     )
-    fig.update_layout(
-        autosize=True,
-        margin=_PLOT_MARGIN,
-        hovermode=hovermode,
-        showlegend=True,
-        legend=dict(**_legend_common, y=_row1_top, yanchor="top"),
-        legend2=dict(**_legend_common, y=_row2_top, yanchor="top"),
-    )
-    return fig
+    # Copied so that no caller or concurrent run shares the cached layout.
+    layout = copy.deepcopy(_base_layout(is_vc, hovermode))
+    return {"data": data, "layout": layout}
