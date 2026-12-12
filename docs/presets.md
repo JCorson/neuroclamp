@@ -77,9 +77,12 @@ A substantia nigra pars compacta dopaminergic neuron (Canavier/Komendantov
 kinetics). Carries dopaminergic sodium and potassium channels, a low-voltage-
 activated Cav1.3 L-type calcium current, an SNc-tuned persistent sodium current,
 an SK calcium-activated potassium current, and Ih, with calcium dynamics. Fires
-a slow, regular tonic pacemaker rhythm; Ih drives prominent sag and an Ih-
-mediated rebound spike. This single-compartment model has no T-type calcium
-current and does not reproduce depolarization block.
+a regular tonic pacemaker rhythm of about 8 Hz, at the top of the in-vitro
+range, and has no stable resting state at its default settings; reducing the
+persistent sodium current gives it a silent one. Ih drives prominent sag and an
+Ih-mediated rebound spike. This single-compartment model has no T-type calcium
+current, does not reproduce depolarization block, and clears calcium faster than
+measured neurons do.
 
 ### Thalamic Relay Neuron
 
@@ -140,10 +143,11 @@ tells you what kind of point it is:
   potential**, and a run started there with no stimulus is flat.
 - **Unstable:** the currents cancel, but any small disturbance grows, so the
   cell fires away from that voltage. Cells that fire spontaneously (the
-  Purkinje, subthalamic and thalamic reticular presets) have no resting
-  potential, only this **zero-current potential**. Starting one of them there,
-  with its Na⁺ channels inactivated at the depolarized voltage, can put it into
-  depolarization block, so keep the preset's `v_rest` for these cells.
+  Purkinje, SNc dopaminergic, subthalamic and thalamic reticular presets) have
+  no resting potential, only this **zero-current potential**. Starting one of
+  them there, with its Na⁺ channels inactivated at the depolarized voltage, can
+  put it into depolarization block, so keep the preset's `v_rest` for these
+  cells.
 
 ```python
 import dataclasses
@@ -160,5 +164,5 @@ if neuroclamp.is_stable_equilibrium(neuron, v_ss, ca_ss):
 
 For a neuron with Ca²⁺ dynamics, also set the dynamics' `ca_init` to `ca_ss`.
 `find_coupled_equilibrium` raises `ValueError` when no such voltage lies in
-its search range (−100 to −20 mV by default), and warns when its fixed-point
-search does not converge; in both cases, keep the preset's `v_rest`.
+its search range (−100 to −20 mV by default), and warns when its root search
+does not converge; in both cases, keep the preset's `v_rest`.

@@ -60,13 +60,18 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- The SNc dopaminergic preset no longer has a silent stable state near −64 mV
+  that it could fall into and stay in. Its persistent Na⁺ conductance is
+  0.03 mS/cm² instead of 0.012, so it paces from any starting state, at about
+  8 Hz instead of 7 Hz, and keeps pacing with Ih blocked. Simulation results
+  for this preset change.
 - Current-clamp runs in the app start at the cell's resting potential,
   computed from its ion concentrations and conductances, so a run with no
   stimulus is flat from the first sample, also after you change a
-  concentration or a conductance. Spontaneously firing cells (Purkinje,
-  subthalamic, thalamic reticular) have no stable resting potential and start
-  from their preset voltage as before, as does a cell for which no resting
-  potential is found, such as the SNc dopaminergic neuron. Exported CSV
+  concentration or a conductance. Spontaneously firing cells (Purkinje, SNc
+  dopaminergic, subthalamic, thalamic reticular) have no stable resting
+  potential and start from their preset voltage as before, as does a cell for
+  which no resting potential is found. Exported CSV
   metadata records the computed starting voltage as `v_rest`. In continuous
   mode, this applies to the first run and to restarts after loading a
   different neuron.
@@ -148,6 +153,10 @@ listed under **Changed** or **Removed**.
 
 ### Fixed
 
+- `find_coupled_equilibrium()` now converges for cells whose search alternated
+  between two voltages without settling, such as the SNc dopaminergic neuron.
+  The meaning of its `max_iter` argument has changed with the new method: it
+  limits the iterations of a single root search.
 - On multi-sweep plots in the app, hovering or clicking highlights the sweep
   nearest the cursor, rather than the sweep nearest a point about 60 pixels
   to its left.

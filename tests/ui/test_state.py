@@ -2744,13 +2744,13 @@ def test_zero_current_potential_display_without_a_root() -> None:
     ("preset_name", "label", "expected"),
     [
         (STN, "Zero-current potential", "-37.06 mV (unstable)"),
-        (DOPAMINERGIC, "Resting potential", "—"),
+        (DOPAMINERGIC, "Zero-current potential", "-60.99 mV (unstable)"),
     ],
 )
 def test_zero_current_potential_display_for_spontaneous_presets(
     preset_name: str, label: str, expected: str
 ) -> None:
-    """A pacemaker reads as unstable; a search that does not converge as a dash.
+    """A pacemaker's zero-current potential reads as unstable.
 
     Args:
         preset_name: Name of a spontaneously firing preset.

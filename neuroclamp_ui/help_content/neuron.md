@@ -40,12 +40,12 @@ experiment.
 
 Each current-clamp run starts at the cell's resting potential, computed from
 its current settings, so a run with no stimulus is flat from the first sample.
-Cells that fire spontaneously (Purkinje, subthalamic and thalamic reticular
-neurons) have no stable resting potential, so they start from their preset
-voltage instead. So does any cell for which no resting potential is found,
-such as the SNc dopaminergic neuron. In continuous mode, this starting point is
-used for the first run and after you load a different neuron; later runs carry
-on from where the previous one ended.
+Cells that fire spontaneously (Purkinje, SNc dopaminergic, subthalamic and
+thalamic reticular neurons) have no stable resting potential, so they start
+from their preset voltage instead. So does any cell for which no resting
+potential is found. In continuous mode, this starting point is used for the
+first run and after you load a different neuron; later runs carry on from where
+the previous one ended.
 
 ## Ion Concentrations (mM)
 
@@ -75,14 +75,14 @@ the cell would stay at that voltage:
   quiescent cells such as the squid axon and the cortical pyramidal neuron.
 - **Zero-current potential**, marked *(unstable)* — the currents cancel at
   this voltage, but any small disturbance grows, so the cell fires away from it
-  instead of resting there. Cells that fire spontaneously (Purkinje,
-  subthalamic and thalamic reticular neurons) have no resting potential, only
-  this unstable point.
+  instead of resting there. Cells that fire spontaneously (Purkinje, SNc
+  dopaminergic, subthalamic and thalamic reticular neurons) have no resting
+  potential, only this unstable point.
 
-A dash means none was found: either there is no such voltage between −100 and
-−20 mV, for example when most conductances are switched off, or the search did
-not settle on one, as for the SNc dopaminergic neuron.
+A dash means none was found between −100 and −20 mV, for example when most
+conductances are switched off.
 
 Changing a concentration or a conductance can move a cell from one case to the
 other. For example, enough extra K⁺ leak stops a pacemaker firing and gives it
-a resting potential.
+a resting potential, as does reducing the persistent Na⁺ current of the SNc
+dopaminergic neuron.

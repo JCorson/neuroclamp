@@ -82,14 +82,9 @@ def test_find_zero_current_voltage_no_bracket() -> None:
 # the simulation starting point (near the INaP threshold), not an equilibrium.
 # See test_fires_spontaneously in tests/integration/test_purkinje.py.
 #
-# DOPAMINERGIC is excluded: Canavier/Komendantov kinetics (VT=−67 mV) combined
-# with large Ih (g_max=2.0) create multiple sign changes in the default search
-# range [−100, −20] mV — one near the physiological rest (~−62.5 mV) and at
-# least one more near the Na⁺ activation threshold (~−37 mV).  Brent's method
-# finds whichever root the endpoint signs bracket; with the default endpoints it
-# converges on the non-physiological root near −37 mV rather than the resting
-# equilibrium.  Stability at v_rest is verified instead by the simulation-based
-# test_all_presets_stable_at_rest in tests/integration/test_current_clamp.py.
+# DOPAMINERGIC is excluded: it is a pacemaker, so its v_rest of −55 mV is the
+# simulation starting point, not an equilibrium.  Its unstable zero-current
+# point is covered by test_dopaminergic_zero_current_point below.
 #
 # CORTICAL_PYRAMIDAL is excluded: after the #311 fix replaced the Pospischil
 # delayed rectifier with the slow Mainen-Sejnowski Kv (closed at rest, opens
@@ -136,9 +131,7 @@ def test_find_zero_current_voltage_all_presets(preset_name: str) -> None:
 def test_find_coupled_equilibrium_warns_on_non_convergence() -> None:
     """RuntimeWarning is emitted when max_iter elapses without convergence.
 
-    Uses the THALAMIC_RELAY preset, which has window-current-driven coupling
-    between V and ca_i and therefore requires several fixed-point iterations
-    to converge.  Setting max_iter=1 ensures convergence cannot be reached.
+    One root-search iteration cannot reach the default voltage tolerance.
     """
     neuron = NEURON_PRESETS[THALAMIC_RELAY]()
     with pytest.warns(RuntimeWarning, match="did not converge"):
@@ -214,7 +207,7 @@ _RESTING_PRESET_NAMES = [
     THALAMIC_RELAY,
     CA1_PYRAMIDAL,
 ]
-_PACEMAKER_PRESET_NAMES = [PURKINJE, STN, TRN]
+_PACEMAKER_PRESET_NAMES = [PURKINJE, STN, TRN, DOPAMINERGIC]
 
 
 @pytest.mark.parametrize("preset_name", _RESTING_PRESET_NAMES)
@@ -239,6 +232,62 @@ def test_is_stable_equilibrium_false_for_pacemakers(preset_name: str) -> None:
     neuron = NEURON_PRESETS[preset_name]()
     v_eq, ca_eq = find_coupled_equilibrium(neuron)
     assert not is_stable_equilibrium(neuron, v_eq, ca_eq)
+
+
+_CALCIUM_PRESET_NAMES = [
+    p for p in NEURON_PRESET_NAMES if NEURON_PRESETS[p]().calcium_dynamics is not None
+]
+
+
+@pytest.mark.parametrize("preset_name", _CALCIUM_PRESET_NAMES)
+def test_coupled_equilibrium_satisfies_both_conditions(preset_name: str) -> None:
+    """At the returned point, the current is zero and Ca²⁺ is at rest.
+
+    Args:
+        preset_name: Name of a neuron preset with Ca²⁺ dynamics.
+    """
+    neuron = NEURON_PRESETS[preset_name]()
+    cd = neuron.calcium_dynamics
+    assert cd is not None
+    v_eq, ca_eq = find_coupled_equilibrium(neuron)
+    gates = {
+        gv.name: gv.alpha(v_eq, ca_eq) / (gv.alpha(v_eq, ca_eq) + gv.beta(v_eq, ca_eq))
+        for gv in neuron.all_gating_variables
+    }
+    i_ca = sum(
+        ch.compute_current(v_eq, gates, neuron, ca_i=ca_eq)
+        for ch in neuron.channels
+        if ch.carries_calcium
+    )
+    assert abs(_total_ionic_current(neuron, v_eq, ca_eq)) < 1e-4
+    assert ca_eq == pytest.approx(
+        cd.ca_rest - cd.alpha_ca * i_ca * cd.tau_ca, abs=1e-12
+    )
+
+
+def test_coupled_equilibrium_finds_rest_of_a_bistable_cell() -> None:
+    """A stable rest is found where Ca²⁺ and voltage depend strongly on each other.
+
+    With little persistent Na⁺ current the SNc cell has a stable rest, held by
+    SK current that turns on steeply as the voltage, and with it Ca²⁺, rises.
+    """
+    base = NEURON_PRESETS[DOPAMINERGIC]()
+    channels = tuple(
+        replace(ch, g_max=0.012) if ch.name == "NaP_SNc" else ch for ch in base.channels
+    )
+    neuron = replace(base, channels=channels)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        v_eq, ca_eq = find_coupled_equilibrium(neuron)
+    assert v_eq == pytest.approx(-63.96, abs=0.01)
+    assert ca_eq == pytest.approx(1.212e-4, abs=1e-7)
+    assert is_stable_equilibrium(neuron, v_eq, ca_eq)
+
+
+def test_dopaminergic_zero_current_point() -> None:
+    """The SNc preset's zero-current point sits in its subthreshold range."""
+    v_eq, _ = find_coupled_equilibrium(NEURON_PRESETS[DOPAMINERGIC]())
+    assert v_eq == pytest.approx(-60.99, abs=0.05)
 
 
 def test_is_stable_equilibrium_follows_leak_conductance() -> None:

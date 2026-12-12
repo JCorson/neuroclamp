@@ -43,8 +43,8 @@ from neuroclamp.presets import (
 # recordings).  The HP92 rebound-burst phenotype is exercised by
 # ``test_trn_step_release_produces_hp92_rebound_burst``.
 #
-# DOPAMINERGIC is excluded after issue #304 — the post-fix preset is a tonic
-# pacemaker (~4 Hz at zero current, Putzier+Drion Cav1.3 + INaP_SNc + SK
+# DOPAMINERGIC is excluded: the preset is a tonic
+# pacemaker (~8 Hz at zero current, Putzier+Drion Cav1.3 + INaP_SNc + SK
 # mechanism).  The autonomous-firing phenotype is exercised by
 # ``test_da_spontaneous_pacemaking`` in tests/integration/test_dopaminergic.py.
 #
