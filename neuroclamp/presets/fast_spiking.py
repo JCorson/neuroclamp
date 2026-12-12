@@ -59,10 +59,10 @@ def make_fast_spiking_interneuron() -> Neuron:
 
     Na/K kinetics:
         Pospischil et al. (2008) Traub-Miles kinetics replace the HH52
-        defaults.  HH52 kinetics were characterised at room temperature and
+        defaults.  HH52 kinetics were characterized at room temperature and
         over-accelerate Na⁺ inactivation at mammalian temperature (Q10=3.0,
         22→37 °C, factor ~5.2×), causing depolarization block after the first
-        AP in a fast-spiking cell.  Pospischil kinetics were characterised at
+        AP in a fast-spiking cell.  Pospischil kinetics were characterized at
         34 °C; T_ref=307.15 K limits the runtime Q10 correction to ~1.4×,
         preserving the published non-adapting phenotype.
 

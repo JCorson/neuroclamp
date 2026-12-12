@@ -53,7 +53,7 @@ pospischil_beta_n = _POSPISCHIL_RATES.beta_n
 
 # ---------------------------------------------------------------------------
 # Pospischil-base fast Na⁺ slow voltage-dependent inactivation gates,
-# parameterised per Nav isoform.
+# parameterized per Nav isoform.
 # ---------------------------------------------------------------------------
 #
 # The Pospischil 2008 / Traub-Miles fast Na⁺ kinetics retain a small but

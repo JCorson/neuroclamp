@@ -2,7 +2,7 @@
 
 Computes normalized peak conductance (G/G_max) at each voltage step from an
 existing :class:`~neuroclamp.analysis.iv_curve.IVAnalysisResult` and fits a
-two-parameter Boltzmann sigmoid to characterise voltage-dependent activation.
+two-parameter Boltzmann sigmoid to characterize voltage-dependent activation.
 
 Data classes:
     GVPoint: Per-step conductance record.

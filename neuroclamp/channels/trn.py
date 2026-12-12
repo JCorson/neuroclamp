@@ -8,7 +8,7 @@ Primary sources:
   Destexhe, A. et al. (1994) A model of spindle rhythmicity in the isolated
   thalamic reticular nucleus. J. Neurophysiol. 72:803–818.
 
-Parameterisation:
+Parameterization:
   Pospischil, M. et al. (2008) Minimal Hodgkin-Huxley type models for
   different classes of cortical and thalamic neurons.
   Biol. Cybern. 99:427–441, Table 2 (RE cell, VT = −67 mV).
@@ -67,7 +67,7 @@ trn_beta_n = _TRN_RATES.beta_n
 def make_trn_na_channel(g_max: float, h_v_half_shift: float = 0.0) -> IonChannel:
     """Create the TRN fast sodium channel (Na⁺).
 
-    Uses Traub-Miles kinetics with VT = −67 mV, parameterised for the
+    Uses Traub-Miles kinetics with VT = −67 mV, parameterized for the
     thalamic reticular nucleus (RE) cell model of Pospischil et al. (2008).
     Rate-equation half-points match Huguenard & Prince (1992) recordings
     of rat TRN cells at 36 °C.
@@ -130,7 +130,7 @@ def make_trn_na_channel(g_max: float, h_v_half_shift: float = 0.0) -> IonChannel
 def make_trn_k_channel(g_max: float) -> IonChannel:
     """Create the TRN delayed-rectifier potassium channel (K⁺).
 
-    Uses Traub-Miles kinetics with VT = −67 mV, parameterised for the
+    Uses Traub-Miles kinetics with VT = −67 mV, parameterized for the
     thalamic reticular nucleus (RE) cell model of Pospischil et al. (2008).
     Rate-equation half-points match Huguenard & Prince (1992) recordings
     of rat TRN cells at 36 °C.

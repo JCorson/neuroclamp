@@ -6,7 +6,7 @@ from neuroclamp_ui.plotting._layout import ANALYSIS_FIGURE_LAYOUT
 
 
 def build_hyperpolarization_figure(hyp_data: dict) -> go.Figure:
-    """Build a Plotly sag/rebound figure from serialised hyperpolarization results.
+    """Build a Plotly sag/rebound figure from serialized hyperpolarization results.
 
     Renders sag amplitude (mV, left y-axis, teal) and rebound spike count
     (right y-axis, orange) plotted against injected current (µA/cm²).  Steps
@@ -17,7 +17,7 @@ def build_hyperpolarization_figure(hyp_data: dict) -> go.Figure:
             ``rebound_spike_counts``, each a list aligned by index.
 
     Returns:
-        A Plotly :class:`go.Figure` ready to be serialised and sent to the UI.
+        A Plotly :class:`go.Figure` ready to be serialized and sent to the UI.
     """
     currents = hyp_data["current_steps"]
     sag_amps = hyp_data["sag_amplitudes"]

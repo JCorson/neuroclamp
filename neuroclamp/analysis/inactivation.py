@@ -5,7 +5,7 @@ existing :class:`~neuroclamp.analysis.iv_curve.IVAnalysisResult` (whose stimulus
 window is the fixed test pulse of a two-pulse protocol, so each
 :class:`~neuroclamp.analysis.iv_curve.IVPoint` carries the test-pulse peak inward
 current at one conditioning prepulse voltage) and fits a *decreasing*
-two-parameter Boltzmann sigmoid to characterise voltage-dependent inactivation.
+two-parameter Boltzmann sigmoid to characterize voltage-dependent inactivation.
 The Boltzmann math (:func:`~neuroclamp.analysis.gv_curve.boltzmann`) and the
 fitted-parameter container (:class:`~neuroclamp.analysis.gv_curve.BoltzmannFit`)
 are shared with the activation g-V curve analysis.

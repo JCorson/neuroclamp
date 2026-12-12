@@ -4,7 +4,7 @@ Source: McCormick, D.A. & Huguenard, J.R. (1992) A model of the
 electrophysiological properties of thalamocortical relay neurons.
 J. Neurophysiol. 68:1384–1400.
 
-Parameterisation: Pospischil, M. et al. (2008) Minimal Hodgkin-Huxley type
+Parameterization: Pospischil, M. et al. (2008) Minimal Hodgkin-Huxley type
 models for different classes of cortical and thalamic neurons.
 Biol. Cybern. 99:427–441, Table 2 (TC cell).
 """
@@ -60,7 +60,7 @@ thalamic_relay_beta_n = _THALAMIC_RELAY_RATES.beta_n
 def make_thalamic_relay_na_channel(g_max: float) -> IonChannel:
     """Create the thalamic relay fast sodium channel (Na⁺).
 
-    Uses Traub-Miles kinetics with VT = −52 mV, parameterised for the
+    Uses Traub-Miles kinetics with VT = −52 mV, parameterized for the
     thalamocortical relay (TC) cell model of Pospischil et al. (2008).
     Rate-equation half-points match McCormick & Huguenard (1992) recordings
     of guinea-pig dorsal LGN relay neurons at 36 °C.
@@ -105,7 +105,7 @@ def make_thalamic_relay_na_channel(g_max: float) -> IonChannel:
 def make_thalamic_relay_k_channel(g_max: float) -> IonChannel:
     """Create the thalamic relay delayed-rectifier potassium channel (K⁺).
 
-    Uses Traub-Miles kinetics with VT = −52 mV, parameterised for the
+    Uses Traub-Miles kinetics with VT = −52 mV, parameterized for the
     thalamocortical relay (TC) cell model of Pospischil et al. (2008).
     Rate-equation half-points match McCormick & Huguenard (1992) recordings
     of guinea-pig dorsal LGN relay neurons at 36 °C.
