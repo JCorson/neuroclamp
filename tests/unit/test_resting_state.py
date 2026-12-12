@@ -88,3 +88,11 @@ def test_starting_point_reports_unstable_zero_current_potential() -> None:
     assert point.zero_current_v is not None
     assert point.zero_current_v == pytest.approx(-40.6, abs=0.1)
     assert not point.stable
+
+
+def test_starting_point_reports_snc_zero_current_potential() -> None:
+    """The SNc cell's zero-current potential is found and reported unstable."""
+    point = find_starting_point(NEURON_PRESETS[DOPAMINERGIC]())
+    assert point.zero_current_v is not None
+    assert point.zero_current_v == pytest.approx(-61.0, abs=0.1)
+    assert not point.stable

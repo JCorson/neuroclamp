@@ -8,6 +8,7 @@ steady-state gating variables.
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -21,12 +22,30 @@ if TYPE_CHECKING:
     from .neuron import Neuron
 
 
+def _steady_state_gating(neuron: "Neuron", V: float, ca_i: float) -> dict[str, float]:
+    """Compute every gating variable's steady-state value.
+
+    Args:
+        neuron: The conductance-based neuron model.
+        V: Membrane voltage in mV.
+        ca_i: Intracellular Ca²⁺ concentration in mM.
+
+    Returns:
+        ``alpha / (alpha + beta)`` for each gating variable, keyed by name.
+    """
+    gating_state: dict[str, float] = {}
+    for gv in neuron.all_gating_variables:
+        a = gv.alpha(V, ca_i)
+        b = gv.beta(V, ca_i)
+        gating_state[gv.name] = a / (a + b)
+    return gating_state
+
+
 def _total_ionic_current(neuron: "Neuron", V: float, ca_i: float) -> float:
     """Compute the total ionic current at voltage V with steady-state gating.
 
-    For each gating variable, the steady-state value is computed as
-    ``alpha(V) / (alpha(V) + beta(V))``.  The current is then the sum of
-    ``ch.compute_current(V, gating_state, neuron)`` across all channels.
+    The current is the sum of ``ch.compute_current(V, gating_state, neuron)``
+    across all channels, with every gating variable at its steady state.
 
     Args:
         neuron: The conductance-based neuron model.
@@ -37,14 +56,84 @@ def _total_ionic_current(neuron: "Neuron", V: float, ca_i: float) -> float:
     Returns:
         Total ionic current in µA/cm².
     """
-    gating_state: dict[str, float] = {}
-    for gv in neuron.all_gating_variables:
-        a = gv.alpha(V, ca_i)
-        b = gv.beta(V, ca_i)
-        gating_state[gv.name] = a / (a + b)
+    gating_state = _steady_state_gating(neuron, V, ca_i)
     return sum(
         ch.compute_current(V, gating_state, neuron, ca_i=ca_i) for ch in neuron.channels
     )
+
+
+def _steady_state_calcium(neuron: "Neuron", V: float) -> float:
+    """Find the intracellular Ca²⁺ at which the calcium ODE rests at voltage V.
+
+    Solves ``ca_i = ca_rest − α_ca · I_Ca(V, ca_i) · τ_ca``, floored at the
+    lowest concentration the Nernst potential accepts.  More Ca²⁺ inside
+    lowers E_Ca and so reduces the inward current that loads the cell, which
+    makes the right-hand side fall as ``ca_i`` rises and the solution unique.
+
+    Args:
+        neuron: A conductance-based neuron model with Ca²⁺ dynamics.
+        V: Membrane voltage in mV.
+
+    Returns:
+        The steady-state Ca²⁺ concentration in mM.
+    """
+    cd = neuron.calcium_dynamics
+    assert cd is not None
+
+    def excess(ca_i: float) -> float:
+        """Return how far ca_i lies above the level its own current sustains.
+
+        Args:
+            ca_i: Trial intracellular Ca²⁺ concentration in mM.
+
+        Returns:
+            ``ca_i`` minus the right-hand side of the balance, in mM.
+        """
+        gating_state = _steady_state_gating(neuron, V, ca_i)
+        i_ca = sum(
+            ch.compute_current(V, gating_state, neuron, ca_i=ca_i)
+            for ch in neuron.channels
+            if ch.carries_calcium
+        )
+        return ca_i - max(cd.ca_rest - cd.alpha_ca * i_ca * cd.tau_ca, _CA_NERNST_FLOOR)
+
+    low = _CA_NERNST_FLOOR
+    high = low - excess(low)
+    if high <= low:
+        return low
+    # A Ca²⁺-activated gate on a Ca²⁺ channel can raise the right-hand side
+    # with ca_i, so widen the bracket until it holds the solution.
+    while excess(high) < 0.0:
+        high *= 2.0
+    return brentq(excess, low, high, xtol=1e-15, rtol=1e-12)
+
+
+def _check_bracket(
+    current: Callable[[float], float], v_min: float, v_max: float
+) -> None:
+    """Check that a voltage range brackets a zero of the current.
+
+    Args:
+        current: Total ionic current in µA/cm² as a function of voltage in mV.
+        v_min: Lower bound of the range in mV.
+        v_max: Upper bound of the range in mV.
+
+    Raises:
+        ValueError: If *v_min* >= *v_max*, or the current has the same sign at
+            both ends.
+    """
+    if v_min >= v_max:
+        raise ValueError(f"v_min ({v_min}) must be less than v_max ({v_max}).")
+
+    f_min = current(v_min)
+    f_max = current(v_max)
+
+    if f_min * f_max > 0:
+        raise ValueError(
+            f"v_min={v_min} mV (I={f_min:.4f}) and v_max={v_max} mV "
+            f"(I={f_max:.4f}) do not bracket a root.  Adjust the search "
+            "range or verify that the neuron has a stable resting point."
+        )
 
 
 def find_zero_current_voltage(
@@ -88,9 +177,6 @@ def find_zero_current_voltage(
         ValueError: If *v_min* and *v_max* do not bracket a sign change in
             the ionic-current function, or if *v_min* >= *v_max*.
     """
-    if v_min >= v_max:
-        raise ValueError(f"v_min ({v_min}) must be less than v_max ({v_max}).")
-
     _ca_i: float = (
         ca_i
         if ca_i is not None
@@ -101,22 +187,19 @@ def find_zero_current_voltage(
         )
     )
 
-    f_min = _total_ionic_current(neuron, v_min, _ca_i)
-    f_max = _total_ionic_current(neuron, v_max, _ca_i)
+    def current(V: float) -> float:
+        """Return the total ionic current at V with Ca²⁺ held fixed.
 
-    if f_min * f_max > 0:
-        raise ValueError(
-            f"v_min={v_min} mV (I={f_min:.4f}) and v_max={v_max} mV "
-            f"(I={f_max:.4f}) do not bracket a root.  Adjust the search "
-            "range or verify that the neuron has a stable resting point."
-        )
+        Args:
+            V: Membrane voltage in mV.
 
-    return brentq(
-        lambda V: _total_ionic_current(neuron, V, _ca_i),
-        v_min,
-        v_max,
-        xtol=tol,
-    )
+        Returns:
+            Total ionic current in µA/cm².
+        """
+        return _total_ionic_current(neuron, V, _ca_i)
+
+    _check_bracket(current, v_min, v_max)
+    return brentq(current, v_min, v_max, xtol=tol)
 
 
 def find_coupled_equilibrium(
@@ -132,8 +215,9 @@ def find_coupled_equilibrium(
     so this is :func:`find_zero_current_voltage` at that concentration and
     returns ``(V_ss, neuron.Ca_in)``.
 
-    For neurons *with* calcium dynamics, uses fixed-point iteration to
-    simultaneously satisfy:
+    For neurons *with* calcium dynamics, finds the voltage at which the total
+    ionic current is zero with Ca²⁺ at its own steady state for that voltage,
+    which satisfies both conditions at once:
 
     * **Voltage equilibrium**: total ionic current is zero at *V_ss* (with
       gating variables at their steady-state values for that voltage and
@@ -141,11 +225,11 @@ def find_coupled_equilibrium(
     * **Calcium equilibrium**: the calcium ODE is at rest —
       ``ca_i_ss = ca_rest − α_ca · I_Ca(V_ss, ca_i_ss) · τ_ca``.
 
-    Because the Ca²⁺ reversal potential depends on ``ca_i`` (dynamic E_Ca),
-    the two equilibrium conditions are coupled: the resting ``ca_i`` shifts
-    E_Ca, which shifts the zero-current voltage, which changes the Ca²⁺
-    window current, which shifts ``ca_i`` again.  Iteration typically
-    converges in fewer than ten steps for physiological parameters.
+    The conditions are coupled because the Ca²⁺ reversal potential depends on
+    ``ca_i`` (dynamic E_Ca) and Ca²⁺-activated currents depend on it too.
+    When the range holds several equilibria, one of them is returned; use
+    :func:`is_stable_equilibrium` to tell a resting potential from an unstable
+    point.
 
     The returned ``(V_ss, ca_i_ss)`` pair is the correct starting point for
     :func:`~neuroclamp.simulate_current_clamp` so that the simulation does
@@ -155,9 +239,8 @@ def find_coupled_equilibrium(
         neuron: The conductance-based neuron model.
         v_min: Lower bound for the voltage root search in mV.
         v_max: Upper bound for the voltage root search in mV.
-        tol: Convergence tolerance: iteration stops when both
-            ``|V_new − V_old| < tol`` and ``|ca_i_new − ca_i_old| < 1e-10``.
-        max_iter: Maximum number of fixed-point iterations before giving up.
+        tol: Convergence tolerance of the voltage root search in mV.
+        max_iter: Maximum number of root-search iterations before giving up.
             If reached without satisfying *tol*, a :class:`RuntimeWarning` is
             emitted and the last iterate is returned — calibrating preset
             constants against a non-converged value will produce silent drift,
@@ -168,8 +251,8 @@ def find_coupled_equilibrium(
         equilibrium intracellular Ca²⁺ concentration in mM.
 
     Raises:
-        ValueError: Propagated from :func:`find_zero_current_voltage` if the
-            search range does not bracket a root.
+        ValueError: If *v_min* and *v_max* do not bracket a root, or if
+            *v_min* >= *v_max*.
 
     Warns:
         RuntimeWarning: If *max_iter* iterations elapse without convergence.
@@ -178,10 +261,7 @@ def find_coupled_equilibrium(
     if not solution.converged:
         warnings.warn(
             f"find_coupled_equilibrium did not converge after {max_iter} "
-            f"iterations (last step: ΔV={solution.last_dv:.2e} mV, "
-            f"Δca_i={solution.last_dca:.2e} mM); returning the last iterate.  "
-            "Increase max_iter or investigate whether the neuron has a stable "
-            "resting point.",
+            "iterations; returning the last iterate.  Increase max_iter.",
             RuntimeWarning,
             stacklevel=2,
         )
@@ -190,21 +270,17 @@ def find_coupled_equilibrium(
 
 @dataclass(frozen=True)
 class _CoupledSolution:
-    """Result of the coupled (V, Ca²⁺) fixed-point search.
+    """Result of the coupled (V, Ca²⁺) equilibrium search.
 
     Attributes:
-        v: Last voltage iterate in mV.
-        ca_i: Last intracellular Ca²⁺ iterate in mM.
-        converged: Whether both iterates settled within tolerance.
-        last_dv: Size of the last voltage step in mV.
-        last_dca: Size of the last Ca²⁺ step in mM.
+        v: Equilibrium voltage in mV, or the last iterate if not converged.
+        ca_i: Intracellular Ca²⁺ in mM at that voltage.
+        converged: Whether the voltage search settled within tolerance.
     """
 
     v: float
     ca_i: float
     converged: bool
-    last_dv: float
-    last_dca: float
 
 
 def _solve_coupled_equilibrium(
@@ -214,7 +290,7 @@ def _solve_coupled_equilibrium(
     tol: float = 1e-6,
     max_iter: int = 50,
 ) -> _CoupledSolution:
-    """Run the coupled (V, Ca²⁺) fixed-point search without warning.
+    """Run the coupled (V, Ca²⁺) equilibrium search without warning.
 
     The search behind :func:`find_coupled_equilibrium`, which reports
     non-convergence in the result instead of as a warning, so that a caller
@@ -225,48 +301,42 @@ def _solve_coupled_equilibrium(
         v_min: Lower bound for the voltage root search in mV.
         v_max: Upper bound for the voltage root search in mV.
         tol: Voltage convergence tolerance in mV.
-        max_iter: Maximum number of fixed-point iterations.
+        max_iter: Maximum number of root-search iterations.
 
     Returns:
-        The last iterate and whether it converged.
+        The equilibrium and whether the search converged.
 
     Raises:
-        ValueError: Propagated from :func:`find_zero_current_voltage` if the
-            search range does not bracket a root.
+        ValueError: If *v_min* and *v_max* do not bracket a root, or if
+            *v_min* >= *v_max*.
     """
     if neuron.calcium_dynamics is None:
         ca_i_fixed = neuron.Ca_in
         V_fixed = find_zero_current_voltage(neuron, v_min, v_max, tol, ca_i=ca_i_fixed)
-        return _CoupledSolution(V_fixed, ca_i_fixed, True, 0.0, 0.0)
-    cd = neuron.calcium_dynamics
-    ca_i: float = cd.ca_rest
-    V_ss: float = find_zero_current_voltage(neuron, v_min, v_max, tol, ca_i=ca_i)
-    dV: float = float("inf")
-    dca: float = float("inf")
+        return _CoupledSolution(V_fixed, ca_i_fixed, True)
 
-    for _ in range(max_iter):
-        gating_state: dict[str, float] = {}
-        for gv in neuron.all_gating_variables:
-            a = gv.alpha(V_ss, ca_i)
-            b = gv.beta(V_ss, ca_i)
-            gating_state[gv.name] = a / (a + b)
+    def current(V: float) -> float:
+        """Return the total ionic current at V with Ca²⁺ at steady state.
 
-        i_ca: float = sum(
-            ch.compute_current(V_ss, gating_state, neuron, ca_i=ca_i)
-            for ch in neuron.channels
-            if ch.carries_calcium
-        )
-        ca_i_new = max(cd.ca_rest - cd.alpha_ca * i_ca * cd.tau_ca, _CA_NERNST_FLOOR)
-        V_ss_new = find_zero_current_voltage(neuron, v_min, v_max, tol, ca_i=ca_i_new)
+        Args:
+            V: Membrane voltage in mV.
 
-        dV = abs(V_ss_new - V_ss)
-        dca = abs(ca_i_new - ca_i)
-        if dV < tol and dca < 1e-10:
-            return _CoupledSolution(V_ss_new, ca_i_new, True, dV, dca)
+        Returns:
+            Total ionic current in µA/cm².
+        """
+        return _total_ionic_current(neuron, V, _steady_state_calcium(neuron, V))
 
-        V_ss, ca_i = V_ss_new, ca_i_new
-
-    return _CoupledSolution(V_ss, ca_i, False, dV, dca)
+    _check_bracket(current, v_min, v_max)
+    v, result = brentq(
+        current,
+        v_min,
+        v_max,
+        xtol=tol,
+        maxiter=max_iter,
+        full_output=True,
+        disp=False,
+    )
+    return _CoupledSolution(v, _steady_state_calcium(neuron, v), result.converged)
 
 
 def is_stable_equilibrium(neuron: "Neuron", v: float, ca_i: float) -> bool:

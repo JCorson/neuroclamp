@@ -153,6 +153,9 @@ listed under **Changed** or **Removed**.
 
 ### Fixed
 
+- `find_coupled_equilibrium()` now converges for cells whose search alternated
+  between two voltages without settling, such as the SNc dopaminergic neuron.
+  Its `max_iter` argument now limits the iterations of a single root search.
 - On multi-sweep plots in the app, hovering or clicking highlights the sweep
   nearest the cursor, rather than the sweep nearest a point about 60 pixels
   to its left.
