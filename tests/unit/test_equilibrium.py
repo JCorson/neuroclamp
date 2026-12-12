@@ -82,8 +82,8 @@ def test_find_zero_current_voltage_no_bracket() -> None:
 # the simulation starting point (near the INaP threshold), not an equilibrium.
 # See test_fires_spontaneously in tests/integration/test_purkinje.py.
 #
-# DOPAMINERGIC is excluded: it is a pacemaker, so its v_rest of −55 mV is the
-# simulation starting point, not an equilibrium.  Its unstable zero-current
+# DOPAMINERGIC is excluded: it is a pacemaker, so its v_rest of −67.5 mV sits at
+# an unstable zero-current point rather than a resting equilibrium.  That
 # point is covered by test_dopaminergic_zero_current_point below.
 #
 # CORTICAL_PYRAMIDAL is excluded: after the #311 fix replaced the Pospischil
@@ -279,15 +279,15 @@ def test_coupled_equilibrium_finds_rest_of_a_bistable_cell() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
         v_eq, ca_eq = find_coupled_equilibrium(neuron)
-    assert v_eq == pytest.approx(-63.96, abs=0.01)
-    assert ca_eq == pytest.approx(1.212e-4, abs=1e-7)
+    assert v_eq == pytest.approx(-69.03, abs=0.01)
+    assert ca_eq == pytest.approx(2.322e-4, abs=1e-7)
     assert is_stable_equilibrium(neuron, v_eq, ca_eq)
 
 
 def test_dopaminergic_zero_current_point() -> None:
     """The SNc preset's zero-current point sits in its subthreshold range."""
     v_eq, _ = find_coupled_equilibrium(NEURON_PRESETS[DOPAMINERGIC]())
-    assert v_eq == pytest.approx(-60.99, abs=0.05)
+    assert v_eq == pytest.approx(-67.53, abs=0.05)
 
 
 def test_is_stable_equilibrium_follows_leak_conductance() -> None:
