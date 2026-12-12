@@ -142,48 +142,6 @@ def _make_sweep(label: str = "test", color: str = "#000000") -> Sweep:
 
 
 # ---------------------------------------------------------------------------
-# ProtocolState._set_float
-# ---------------------------------------------------------------------------
-
-
-def test_set_float_accepts_plain_float() -> None:
-    """_set_float stores a plain float value as-is."""
-    ps = _make_protocol_state()
-    ps._set_float("stimulus_duration", 99.5)
-    assert ps.stimulus_duration == pytest.approx(99.5)
-
-
-def test_set_float_accepts_string() -> None:
-    """_set_float parses a string to float and stores it."""
-    ps = _make_protocol_state()
-    ps._set_float("stimulus_duration", "77.25")
-    assert ps.stimulus_duration == pytest.approx(77.25)
-
-
-def test_set_float_accepts_list_uses_first_element() -> None:
-    """_set_float uses the first element when given a list (slider events)."""
-    ps = _make_protocol_state()
-    ps._set_float("stimulus_duration", [42.0, 50.0])
-    assert ps.stimulus_duration == pytest.approx(42.0)
-
-
-def test_set_float_ignores_unparseable_string() -> None:
-    """_set_float silently ignores values that cannot be converted to float."""
-    ps = _make_protocol_state()
-    original = ps.stimulus_duration
-    ps._set_float("stimulus_duration", "not_a_number")
-    assert ps.stimulus_duration == pytest.approx(original)
-
-
-def test_set_float_ignores_none() -> None:
-    """_set_float silently ignores None without raising."""
-    ps = _make_protocol_state()
-    original = ps.stimulus_duration
-    ps._set_float("stimulus_duration", None)
-    assert ps.stimulus_duration == pytest.approx(original)
-
-
-# ---------------------------------------------------------------------------
 # Generated float setter
 # ---------------------------------------------------------------------------
 
@@ -207,6 +165,22 @@ def test_generated_float_setter_accepts_list() -> None:
     ps = _make_protocol_state()
     ps.set_stimulus_duration([25.0, 50.0])
     assert ps.stimulus_duration == pytest.approx(25.0)
+
+
+def test_generated_float_setter_ignores_unparseable_string() -> None:
+    """A value that is not a number leaves the field unchanged."""
+    ps = _make_protocol_state()
+    original = ps.stimulus_duration
+    ps.set_stimulus_duration("not_a_number")
+    assert ps.stimulus_duration == pytest.approx(original)
+
+
+def test_generated_float_setter_ignores_none() -> None:
+    """``None`` (a cleared input) leaves the field unchanged."""
+    ps = _make_protocol_state()
+    original = ps.stimulus_duration
+    ps.set_stimulus_duration(None)
+    assert ps.stimulus_duration == pytest.approx(original)
 
 
 # ---------------------------------------------------------------------------
