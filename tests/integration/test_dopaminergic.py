@@ -33,7 +33,7 @@ from tests.integration._ap_shape import assert_ap_shape
 # Shared fixtures
 # ---------------------------------------------------------------------------
 
-# 5 s zero-current trace gives ~10 spikes at the preset's pacing rate, enough
+# 5 s zero-current trace gives ~40 spikes at the preset's pacing rate, enough
 # for stable AP-shape statistics.
 _DA_SPONT_DURATION_MS = 5000.0
 # Modest depolarizing step verifying sustained driven firing within the
@@ -139,8 +139,9 @@ def test_da_keeps_pacing_with_ih_blocked(da_neuron: Neuron) -> None:
     Args:
         da_neuron: The SNc dopaminergic neuron.
     """
+    assert "h" in [ch.name for ch in da_neuron.channels]
     channels = tuple(
-        replace(ch, g_max=0.0) if ch.name == "Ih" else ch for ch in da_neuron.channels
+        replace(ch, g_max=0.0) if ch.name == "h" else ch for ch in da_neuron.channels
     )
     result = simulate_current_clamp(
         replace(da_neuron, channels=channels),

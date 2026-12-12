@@ -26,7 +26,7 @@ from neuroclamp.presets import (
 # exercised by ``test_trn_step_release_produces_hp92_rebound_burst`` in
 # tests/integration/test_burst_metrics_simulation.py.
 #
-# DOPAMINERGIC is excluded after issue #304 — the post-fix preset is a tonic
+# DOPAMINERGIC is excluded: the preset is a tonic
 # pacemaker (~8 Hz at zero current driven by the Cav1.3 + INaP_SNc subthreshold
 # ramp and SK-shaped AHP) with no stable zero-current equilibrium.  Pacemaking
 # and AP shape are pinned by ``test_da_spontaneous_pacemaking`` in
