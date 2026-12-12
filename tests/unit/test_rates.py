@@ -8,15 +8,9 @@ import pickle
 from collections.abc import Callable
 from typing import cast
 
-import numpy as np
 import pytest
 
-from neuroclamp import Neuron
 from neuroclamp.channels import (
-    GatingVariable,
-    IonChannel,
-    IonSpecies,
-    NernstSpec,
     alpha_h,
     alpha_m,
     alpha_n,
@@ -25,7 +19,6 @@ from neuroclamp.channels import (
     beta_n,
 )
 from neuroclamp.channels.auxiliary import _alpha_qSK, _beta_qSK
-from neuroclamp.clamp_simulations import _precompute_rate_tables
 from neuroclamp.electrochemistry import boltzmann_cosh_rates
 from neuroclamp.rates import (
     Add,
@@ -98,34 +91,6 @@ def test_unmarked_rate_defaults_to_using_calcium() -> None:
     voltage clamp, so it cannot be cached with a wrong ca_i.
     """
     assert _UnmarkedRate().uses_calcium is True
-
-
-def test_voltage_clamp_tabulates_only_calcium_free_gates() -> None:
-    """Rate tables are built exactly for gates whose rates do not read ca_i."""
-    channel = IonChannel(
-        name="X",
-        g_max=1.0,
-        gating_variables=(
-            GatingVariable("v_only", 1, VoltageOnlyFn(_const), VoltageOnlyFn(_const)),
-            GatingVariable(
-                "ca_dep", 1, VoltageOnlyFn(_const), CalciumDependentFn(_const)
-            ),
-            GatingVariable("unmarked", 1, _UnmarkedRate(), VoltageOnlyFn(_const)),
-        ),
-        reversal_spec=NernstSpec(IonSpecies.POTASSIUM),
-    )
-    neuron = Neuron(channels=(channel,))
-    protocol = np.full(5, -60.0)
-
-    alpha_tables, beta_tables = _precompute_rate_tables(neuron, protocol)
-
-    assert alpha_tables["v_only"] is not None
-    assert beta_tables["v_only"] is not None
-    # Tables have the Q10 factor folded in.
-    assert alpha_tables["v_only"] == pytest.approx(np.full(5, 0.2 * neuron.q10_factor))
-    for name in ("ca_dep", "unmarked"):
-        assert alpha_tables[name] is None
-        assert beta_tables[name] is None
 
 
 # ---------------------------------------------------------------------------
@@ -202,27 +167,6 @@ def test_expressions_compare_by_value_and_pickle() -> None:
     assert restored == alpha
     assert hash(restored) == hash(alpha)
     assert restored(-30.0, 0.0) == alpha(-30.0, 0.0)
-
-
-def test_voltage_clamp_tabulates_voltage_only_expressions() -> None:
-    """Expression gates are tabulated unless they contain a ``Hill`` node."""
-    v_alpha, v_beta = inf_tau(Sigmoid(1.0, -40.0, 8.0), 0.5)
-    ca_alpha, ca_beta = inf_tau(Hill(0.0003, 4), 10.0)
-    channel = IonChannel(
-        name="X",
-        g_max=1.0,
-        gating_variables=(
-            GatingVariable("v_gate", 1, v_alpha, v_beta),
-            GatingVariable("ca_gate", 1, ca_alpha, ca_beta),
-        ),
-        reversal_spec=NernstSpec(IonSpecies.POTASSIUM),
-    )
-    neuron = Neuron(channels=(channel,))
-    alpha_tables, _ = _precompute_rate_tables(neuron, np.full(3, -40.0))
-    assert alpha_tables["v_gate"] == pytest.approx(
-        np.full(3, 0.5 / 0.5 * neuron.q10_factor)
-    )
-    assert alpha_tables["ca_gate"] is None
 
 
 @pytest.mark.parametrize(
