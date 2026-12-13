@@ -49,7 +49,8 @@ class Neuron:
             settles to the zero-current potential fixed by its
             conductances and reversal potentials (see
             :func:`~neuroclamp.find_coupled_equilibrium`).  Voltage-clamp
-            runs start from the first command voltage instead.
+            runs start from the first command voltage instead, with the
+            gates and any Ca²⁺ dynamics at steady state there.
         Na_out: Extracellular sodium concentration in mM.
         Na_in: Intracellular sodium concentration in mM.
         K_out: Extracellular potassium concentration in mM.

@@ -168,15 +168,15 @@ def simulate_voltage_clamp_batch_rust(
     neuron: Neuron,
     protocols: Sequence[np.ndarray],
     initial_gating_states: Sequence[dict[str, float]],
-    initial_ca_i: float,
+    initial_ca_is: Sequence[float],
     num_threads: int | None = None,
 ) -> list[SimulationResult]:
     """Run voltage-clamp sweeps in parallel on the Rust core.
 
-    Each sweep has its own initial gate values, because a fresh voltage-clamp
-    run starts at steady state at its protocol's first voltage.  The sweeps
-    run on a thread pool inside one call, so the neuron is lowered and
-    compiled once.
+    Each sweep has its own initial gate values and Ca²⁺, because a fresh
+    voltage-clamp run starts at steady state at its protocol's first
+    voltage.  The sweeps run on a thread pool inside one call, so the neuron
+    is lowered and compiled once.
 
     Args:
         neuron: The neuron to simulate.  Every gate must be built from the
@@ -186,7 +186,7 @@ def simulate_voltage_clamp_batch_rust(
             differ in length.
         initial_gating_states: Initial gate values keyed by gate name, one
             dict per sweep.
-        initial_ca_i: Initial intracellular Ca²⁺ in mM, shared by every sweep.
+        initial_ca_is: Initial intracellular Ca²⁺ in mM, one per sweep.
         num_threads: Number of threads to run the sweeps on.  ``None``
             (default) uses one per CPU core.
 
@@ -204,7 +204,7 @@ def simulate_voltage_clamp_batch_rust(
     blocks = model.simulate_voltage_clamp_batch(
         [np.ascontiguousarray(p, dtype=np.float64) for p in protocols],
         gates0,
-        [float(initial_ca_i)] * len(protocols),
+        [float(ca_i) for ca_i in initial_ca_is],
         _DT_MS,
         num_threads,
     )

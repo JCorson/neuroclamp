@@ -142,7 +142,7 @@ def test_current_clamp_ca_varies_with_calcium_channel() -> None:
 
 
 def test_voltage_clamp_ca_varies_with_calcium_channel() -> None:
-    """ca_i column is present and changes from ca_rest in voltage clamp."""
+    """ca_i column is present and changes during a voltage-clamp step."""
     cd = CalciumDynamics(alpha_ca=1e-3, tau_ca=500.0, ca_rest=1e-4)
     neuron = _hh_with(_MOCK_CALCIUM_CHANNEL, calcium_dynamics=cd)
     protocol = step_voltage(
@@ -155,7 +155,8 @@ def test_voltage_clamp_ca_varies_with_calcium_channel() -> None:
     df = simulate_voltage_clamp(neuron, protocol)
     assert df.dtype.names is not None
     assert "ca_i" in df.dtype.names
-    assert not np.allclose(np.asarray(df["ca_i"]), cd.ca_rest, rtol=1e-6)
+    ca_i = np.asarray(df["ca_i"])
+    assert not np.allclose(ca_i, ca_i[0], rtol=1e-6)
 
 
 # ---------------------------------------------------------------------------

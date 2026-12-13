@@ -37,7 +37,8 @@ class CalciumDynamics:
             persistent window currents at the resting potential (i.e. the
             coupled (V, Ca2+) equilibrium has ca_i > ca_rest).  Use
             :func:`~neuroclamp.find_coupled_equilibrium` to compute the
-            correct value.
+            correct value.  Voltage-clamp runs do not use it: they start
+            Ca2+ where these dynamics rest at the first command voltage.
 
     Raises:
         ValueError: If ``alpha_ca <= 0``, ``tau_ca <= 0``, ``ca_rest < 0``,

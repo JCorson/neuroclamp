@@ -14,7 +14,9 @@ from concurrent.futures import ProcessPoolExecutor
 from typing import TYPE_CHECKING, Literal, cast
 
 import numpy as np
+from scipy.optimize import brentq
 
+from .channels.base import _CA_NERNST_FLOOR
 from .constants import SIM_SAMPLING_FREQ
 
 if TYPE_CHECKING:
@@ -212,12 +214,14 @@ def _advance_state(
 
 
 def _default_initial_ca_i(neuron: "Neuron", *, use_ca_init: bool) -> float:
-    """Return the starting intracellular Ca²⁺ for a run with no explicit value.
+    """Return the default intracellular Ca²⁺ when none is given.
 
-    With Ca²⁺ dynamics, a run starts at the dynamics' resting level (or at
-    ``ca_init`` when requested and set).  Without dynamics, Ca²⁺ is held at
-    the neuron's ``Ca_in``, the same concentration its equilibrium and static
-    reversal potentials use, so Ca²⁺ channels see a physiological E_Ca.
+    With Ca²⁺ dynamics this is the dynamics' ``ca_rest``, or ``ca_init`` when
+    requested and set, as current-clamp runs do.  Without dynamics, Ca²⁺ is
+    held at the neuron's ``Ca_in``, the same concentration its equilibrium
+    and static reversal potentials use, so Ca²⁺ channels see a physiological
+    E_Ca.  Voltage-clamp runs use :func:`_voltage_clamp_initial_ca_i`
+    instead.
 
     Args:
         neuron: The conductance-based neuron model.
@@ -233,6 +237,80 @@ def _default_initial_ca_i(neuron: "Neuron", *, use_ca_init: bool) -> float:
     if use_ca_init and cd.ca_init is not None:
         return cd.ca_init
     return cd.ca_rest
+
+
+def _steady_state_calcium(neuron: "Neuron", V: float) -> float:
+    """Find the intracellular Ca²⁺ at which the calcium ODE rests at voltage V.
+
+    Solves ``ca_i = ca_rest − α_ca · I_Ca(V, ca_i) · τ_ca``, floored at the
+    lowest concentration the Nernst potential accepts.  More Ca²⁺ inside
+    lowers E_Ca and so reduces the inward current that loads the cell.  Unless
+    a Ca²⁺ channel has a Ca²⁺-dependent gate, the right-hand side therefore
+    falls as ``ca_i`` rises and the solution is unique.
+
+    Args:
+        neuron: A conductance-based neuron model with Ca²⁺ dynamics.
+        V: Membrane voltage in mV.
+
+    Returns:
+        The steady-state Ca²⁺ concentration in mM.
+    """
+    cd = neuron.calcium_dynamics
+    assert cd is not None
+
+    def excess(ca_i: float) -> float:
+        """Return how far ca_i lies above the level its own current sustains.
+
+        Args:
+            ca_i: Trial intracellular Ca²⁺ concentration in mM.
+
+        Returns:
+            ``ca_i`` minus the right-hand side of the balance, in mM.
+        """
+        gating_state = _initialize_gating_variables(neuron, V, ca_i)
+        i_ca = sum(
+            ch.compute_current(V, gating_state, neuron, ca_i=ca_i)
+            for ch in neuron.channels
+            if ch.carries_calcium
+        )
+        return ca_i - max(cd.ca_rest - cd.alpha_ca * i_ca * cd.tau_ca, _CA_NERNST_FLOOR)
+
+    low = _CA_NERNST_FLOOR
+    high = low - excess(low)
+    if high <= low:
+        return low
+    # A Ca²⁺-activated gate on a Ca²⁺ channel can raise the right-hand side
+    # with ca_i, so widen the bracket until it holds the solution.
+    while excess(high) < 0.0:
+        high *= 2.0
+    return brentq(excess, low, high, xtol=1e-15, rtol=1e-12)
+
+
+def _voltage_clamp_initial_ca_i(neuron: "Neuron", v_command: float) -> float:
+    """Return the starting intracellular Ca²⁺ for a voltage-clamp run.
+
+    A voltage-clamp run starts as if the cell had been held at its first
+    command voltage long enough to settle: the gates sit at steady state
+    there, and so does Ca²⁺, at the fixed point of the Ca²⁺ ODE with the
+    voltage held.  Gates and Ca²⁺ then start together at rest and the holding
+    segment is flat.  ``calcium_dynamics.ca_init`` describes the cell at
+    ``v_rest`` in current clamp and does not apply here.
+
+    Args:
+        neuron: The conductance-based neuron model.
+        v_command: The first command voltage in mV.
+
+    Returns:
+        Intracellular Ca²⁺ concentration in mM: the fixed point at
+        ``v_command``, ``calcium_dynamics.ca_rest`` when no channel carries
+        Ca²⁺, or ``neuron.Ca_in`` without Ca²⁺ dynamics.
+    """
+    cd = neuron.calcium_dynamics
+    if cd is None:
+        return neuron.Ca_in
+    if not any(ch.carries_calcium for ch in neuron.channels):
+        return cd.ca_rest
+    return _steady_state_calcium(neuron, v_command)
 
 
 def _clip_state(state: dict[str, float]) -> dict[str, float]:
@@ -746,6 +824,13 @@ def simulate_voltage_clamp(
     When the neuron has ``calcium_dynamics`` configured, a ``ca_i`` field
     containing intracellular Ca²⁺ concentration in mM is included.
 
+    The run starts as if the cell had been held at the first command voltage
+    long enough to settle: every gating variable starts at its steady state
+    there, and intracellular Ca²⁺ starts at the level where its dynamics rest
+    with the voltage held, so the holding segment is flat.  Without Ca²⁺
+    dynamics, Ca²⁺ is held at ``neuron.Ca_in``.  ``calcium_dynamics.ca_init``
+    applies to current clamp only.
+
     Args:
         neuron: The conductance-based neuron model to simulate.
         voltage_protocol: Voltage values in mV to clamp the membrane at for each
@@ -772,8 +857,9 @@ def simulate_voltage_clamp(
     """
     _check_voltage_protocol(voltage_protocol)
     engine = resolve_backend(neuron, backend)
-    ca_i = _default_initial_ca_i(neuron, use_ca_init=False)
-    gating_state = _initialize_gating_variables(neuron, voltage_protocol[0], ca_i)
+    v0 = float(voltage_protocol[0])
+    ca_i = _voltage_clamp_initial_ca_i(neuron, v0)
+    gating_state = _initialize_gating_variables(neuron, v0, ca_i)
     return _run_voltage_clamp(neuron, voltage_protocol, gating_state, ca_i, engine)
 
 
@@ -1002,7 +1088,8 @@ def simulate_voltage_clamp_from_state(
             keyed by variable name (e.g. ``{"m": 0.05, "h": 0.6, "n": 0.3}``).
         initial_ca_i: Initial intracellular Ca²⁺ concentration in mM.  When
             ``None``, the value :func:`simulate_voltage_clamp` starts from:
-            ``calcium_dynamics.ca_rest``, or ``neuron.Ca_in`` without dynamics.
+            the level where the Ca²⁺ dynamics rest at the first command
+            voltage, or ``neuron.Ca_in`` without dynamics.
         backend: ``"auto"`` (default), ``"rust"`` or ``"python"``; see
             :func:`simulate_voltage_clamp`.
 
@@ -1028,7 +1115,7 @@ def simulate_voltage_clamp_from_state(
         len(neuron.channels),
     )
     if initial_ca_i is None:
-        initial_ca_i = _default_initial_ca_i(neuron, use_ca_init=False)
+        initial_ca_i = _voltage_clamp_initial_ca_i(neuron, float(voltage_protocol[0]))
     result = _run_voltage_clamp(
         neuron, voltage_protocol, dict(initial_gating_state), initial_ca_i, engine
     )
@@ -1221,7 +1308,8 @@ def simulate_voltage_clamp_batch(
 ) -> Iterator[SimulationResult]:
     """Run a voltage-clamp protocol family, one sweep per protocol.
 
-    Each sweep starts at steady state at its own first voltage, exactly as
+    Each sweep starts at steady state at its own first voltage, gates and
+    intracellular Ca²⁺ alike, exactly as
     ``simulate_voltage_clamp(neuron, protocol, backend=backend)`` would, and
     the results are yielded in protocol order.
 
@@ -1352,7 +1440,8 @@ def _voltage_clamp_batch_rust(
 ) -> Iterator[SimulationResult]:
     """Run a voltage-clamp family on the Rust core.
 
-    Each sweep starts at steady state at its own first voltage.
+    Each sweep starts at steady state at its own first voltage, gates and
+    intracellular Ca²⁺ alike.
 
     Args:
         neuron: The conductance-based neuron model to simulate.
@@ -1373,11 +1462,15 @@ def _voltage_clamp_batch_rust(
 
     for protocol in protocols:
         _check_voltage_protocol(protocol)
-    ca_i = _default_initial_ca_i(neuron, use_ca_init=False)
+    # Sweeps of a family often share their first voltage, so solve the
+    # starting Ca²⁺ once per distinct voltage.
+    first_voltages = [float(protocol[0]) for protocol in protocols]
+    ca_by_v = {v: _voltage_clamp_initial_ca_i(neuron, v) for v in set(first_voltages)}
+    ca_is = [ca_by_v[v] for v in first_voltages]
     gating_states = [
-        _initialize_gating_variables(neuron, protocol[0], ca_i)
-        for protocol in protocols
+        _initialize_gating_variables(neuron, v, ca_i)
+        for v, ca_i in zip(first_voltages, ca_is, strict=True)
     ]
     yield from simulate_voltage_clamp_batch_rust(
-        neuron, protocols, gating_states, ca_i, max_workers
+        neuron, protocols, gating_states, ca_is, max_workers
     )

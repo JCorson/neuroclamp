@@ -47,6 +47,15 @@ potential is found. In continuous mode, this starting point is used for the
 first run and after you load a different neuron; later runs carry on from where
 the previous one ended.
 
+Each voltage-clamp run starts as if the cell had been held at the protocol's
+first voltage long enough to settle: the channel gates and, in cells with
+Ca²⁺ dynamics, intracellular Ca²⁺ start at their steady state for that
+voltage, so the holding current is flat until the first step. In continuous
+mode this applies to the first run and after you load a different neuron,
+protocol or clamp mode; later runs carry on from where the previous one
+ended, so a run that starts at a different voltage from where the last one
+ended does not begin flat.
+
 ## Ion Concentrations (mM)
 
 Expand **Ion Concentrations** to set the intra- and extracellular concentrations
