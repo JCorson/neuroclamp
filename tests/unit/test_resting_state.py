@@ -5,7 +5,7 @@ import logging
 
 import pytest
 
-from neuroclamp import find_coupled_equilibrium
+from neuroclamp import find_resting_equilibrium
 from neuroclamp.constants import (
     CA1_PYRAMIDAL,
     CORTICAL_PYRAMIDAL,
@@ -17,6 +17,7 @@ from neuroclamp.constants import (
     THALAMIC_RELAY,
     TRN,
 )
+from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS
 from neuroclamp_ui.resting_state import find_starting_point, start_at_rest
 
@@ -31,19 +32,19 @@ _SPONTANEOUS = [PURKINJE, STN, TRN, DOPAMINERGIC]
 
 
 @pytest.mark.parametrize("preset_name", _QUIESCENT)
-def test_quiescent_preset_starts_at_its_coupled_equilibrium(preset_name: str) -> None:
+def test_quiescent_preset_starts_at_its_resting_equilibrium(preset_name: str) -> None:
     """A cell with a stable rest starts at its zero-current (V, Ca²⁺) point.
 
     Args:
         preset_name: Name of a quiescent neuron preset.
     """
     neuron = NEURON_PRESETS[preset_name]()
-    v_eq, ca_eq = find_coupled_equilibrium(neuron)
+    eq = find_resting_equilibrium(neuron)
     started = start_at_rest(neuron)
-    assert started.v_rest == pytest.approx(v_eq, abs=1e-6)
+    assert started.v_rest == pytest.approx(eq.v, abs=1e-6)
     if neuron.calcium_dynamics is not None:
         assert started.calcium_dynamics is not None
-        assert started.calcium_dynamics.ca_init == pytest.approx(ca_eq)
+        assert started.calcium_dynamics.ca_init == pytest.approx(eq.ca_i)
 
 
 @pytest.mark.parametrize("preset_name", _SPONTANEOUS)
@@ -96,3 +97,56 @@ def test_starting_point_reports_snc_zero_current_potential() -> None:
     assert point.zero_current_v is not None
     assert point.zero_current_v == pytest.approx(-67.45, abs=0.1)
     assert not point.stable
+
+
+def _stn_with_scaled_k_leak(scale: float) -> Neuron:
+    """Return the STN preset with its K⁺ leak conductance scaled.
+
+    Args:
+        scale: Factor applied to the KL channel's ``g_max``.
+
+    Returns:
+        The modified neuron.
+    """
+    base = NEURON_PRESETS[STN]()
+    channels = tuple(
+        dataclasses.replace(ch, g_max=ch.g_max * scale) if ch.name == "KL" else ch
+        for ch in base.channels
+    )
+    return dataclasses.replace(base, channels=channels)
+
+
+def test_bistable_cell_starts_at_its_stable_rest() -> None:
+    """With several zero-current points, the run starts at the stable one.
+
+    At K_out = 4 mM, the cortical pyramidal cell rests near −68.6 mV and has
+    unstable zero-current points nearer −20 mV, where a search that returns a
+    single root lands.
+    """
+    neuron = dataclasses.replace(NEURON_PRESETS[CORTICAL_PYRAMIDAL](), K_out=4.0)
+    point = find_starting_point(neuron)
+    assert point.stable
+    assert point.v == pytest.approx(-68.57, abs=0.01)
+    assert point.zero_current_v == point.v
+
+
+def test_bistable_calcium_cell_starts_at_its_stable_rest() -> None:
+    """A cell with Ca²⁺ dynamics also starts at its stable rest, with its Ca²⁺.
+
+    Doubling the STN cell's K⁺ leak gives it a stable rest near −67.6 mV
+    below two unstable zero-current points.
+    """
+    neuron = _stn_with_scaled_k_leak(2.0)
+    started = start_at_rest(neuron)
+    assert started.v_rest == pytest.approx(-67.58, abs=0.01)
+    eq = find_resting_equilibrium(neuron)
+    assert started.calcium_dynamics is not None
+    assert started.calcium_dynamics.ca_init == pytest.approx(eq.ca_i)
+
+
+def test_stn_reports_the_zero_current_potential_nearest_its_preset_voltage() -> None:
+    """With no stable point, the unstable one nearest ``v_rest`` is reported."""
+    point = find_starting_point(NEURON_PRESETS[STN]())
+    assert not point.stable
+    assert point.zero_current_v == pytest.approx(-60.38, abs=0.01)
+    assert point.v == NEURON_PRESETS[STN]().v_rest
