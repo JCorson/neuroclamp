@@ -20,7 +20,7 @@ import logging
 from collections.abc import Callable
 
 import numpy as np
-from scipy.optimize import curve_fit
+from scipy.optimize import curve_fit, least_squares
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 # orders of magnitude above double-precision round-off on an O(1) basis.
 _PROJECTION_RCOND: float = 1e-12
 
-# Minimum number of samples required in a fit window before curve_fit is
+# Minimum number of samples required in a fit window before a fit is
 # attempted; below this the τ is reported as None instead of risking spurious
 # convergence on too few data points.
 _MIN_FIT_POINTS: int = 5
@@ -47,11 +47,11 @@ _INACTIVATION_PEAK_FRACTION: float = 0.85
 
 # Fits whose τ converges within this fraction of either bound are treated
 # as "pinned to the bound" and rejected — typically symptoms of an
-# under-constrained or noise-only window where curve_fit drifts to the
+# under-constrained or noise-only window where the solver drifts to the
 # corner of the search space rather than locating a real time constant.
 _TAU_BOUND_REJECT_FRACTION: float = 0.05
 
-# Lower bound on τ (ms) for fits.  Protects curve_fit from collapsing onto
+# Lower bound on τ (ms) for fits.  Protects the solvers from collapsing onto
 # values that produce numerical underflow in ``exp(-t/tau)``.
 _TAU_FLOOR_MS: float = 1e-3
 
@@ -70,8 +70,9 @@ _DOUBLE_TAU_RATIO: float = 3.0
 # to be preferred.
 _DOUBLE_FIT_IMPROVEMENT: float = 0.10
 
-# Maximum iterations passed to scipy.optimize.curve_fit; matches the value
-# used in :mod:`~neuroclamp.analysis.gv_curve`.
+# Maximum function evaluations for each fit (``maxfev`` for curve_fit,
+# ``max_nfev`` for least_squares); matches the value used in
+# :mod:`~neuroclamp.analysis.gv_curve`.
 _MAXFEV: int = 2000
 
 # Minimum fraction of the global ``|I|`` maximum that a local peak must
@@ -109,8 +110,7 @@ class DoubleExponentialFit:
     """Fitted parameters for the two-exponential decay model.
 
     The model is ``A_fast * exp(-t/τ_fast) + A_slow * exp(-t/τ_slow) + C``,
-    with the convention ``τ_fast <= τ_slow`` enforced by
-    :func:`compute_tau_v_point` after fitting.
+    with the convention ``τ_fast <= τ_slow``.
 
     Attributes:
         amplitude_fast: Fast component pre-exponential.
@@ -118,7 +118,8 @@ class DoubleExponentialFit:
         amplitude_slow: Slow component pre-exponential.
         tau_slow_ms: Slower of the two time constants (ms).
         offset: Baseline / asymptote ``C`` (µA/cm²).
-        converged: ``True`` when ``scipy.optimize.curve_fit`` succeeded.
+        converged: ``True`` when the fit converged with amplitudes and
+            offset inside their limits.
         rss: Residual sum of squares of the fit.
     """
 
@@ -277,11 +278,13 @@ def double_exp_decay(
     return A1 * np.exp(-t / tau1) + A2 * np.exp(-t / tau2) + C
 
 
-# The Jacobians below give curve_fit exact derivatives in place of finite
-# differences, which saves one model evaluation per parameter on every solver
-# step.  They are finite for every point the fits evaluate: t >= 0 and the
-# bounded solver keeps tau >= _TAU_FLOOR_MS > 0, so exp(-t / tau) lies in
-# (0, 1] and can only underflow to zero, while t / tau**2 stays finite.
+# The single-exponential Jacobians below give curve_fit exact derivatives in
+# place of finite differences, which saves one model evaluation per parameter
+# on every solver step.  They, and the projected Jacobian of the
+# double-exponential fit, are finite for every point the fits evaluate:
+# t >= 0 and the bounded solvers keep tau >= _TAU_FLOOR_MS > 0, so
+# exp(-t / tau) lies in (0, 1] and can only underflow to zero, while
+# t / tau**2 stays finite.
 
 
 def _single_exp_rise_jac(
@@ -335,40 +338,6 @@ def _single_exp_decay_jac(
     jac[:, 0] = e
     jac[:, 1] = A * e * t / (tau * tau)
     jac[:, 2] = 1.0
-    return jac
-
-
-def _double_exp_decay_jac(
-    t: np.ndarray,
-    A1: float,
-    tau1: float,
-    A2: float,
-    tau2: float,
-    C: float,
-) -> np.ndarray:
-    """Evaluate the Jacobian of :func:`double_exp_decay` with respect to its parameters.
-
-    Args:
-        t: Time in ms (1-D array, ``t >= 0``).
-        A1: First component amplitude.
-        tau1: First component time constant (ms), ``tau1 > 0``.
-        A2: Second component amplitude.
-        tau2: Second component time constant (ms), ``tau2 > 0``.
-        C: Asymptote; unused, present to match the model signature that
-            ``curve_fit`` passes to the Jacobian.
-
-    Returns:
-        An array of shape ``(t.size, 5)`` holding the partial derivatives
-        with respect to ``[A1, tau1, A2, tau2, C]`` at each time point.
-    """
-    e1 = np.exp(-t / tau1)
-    e2 = np.exp(-t / tau2)
-    jac = np.empty((t.size, 5))
-    jac[:, 0] = e1
-    jac[:, 1] = A1 * e1 * t / (tau1 * tau1)
-    jac[:, 2] = e2
-    jac[:, 3] = A2 * e2 * t / (tau2 * tau2)
-    jac[:, 4] = 1.0
     return jac
 
 
@@ -587,57 +556,119 @@ def _fit_single_exp(
     )
 
 
+def _failed_double_fit() -> DoubleExponentialFit:
+    """Return the result reported when the double-exponential fit fails.
+
+    Returns:
+        A :class:`DoubleExponentialFit` with ``converged=False`` and
+        ``rss=inf``.
+    """
+    return DoubleExponentialFit(
+        amplitude_fast=0.0,
+        tau_fast_ms=0.0,
+        amplitude_slow=0.0,
+        tau_slow_ms=0.0,
+        offset=0.0,
+        converged=False,
+        rss=float("inf"),
+    )
+
+
 def _fit_double_exp_decay(
     t: np.ndarray,
     y: np.ndarray,
-    p0: list[float],
-    bounds: tuple[list[float], list[float]],
+    tau_seed: tuple[float, float],
+    tau_bounds: tuple[float, float],
+    amplitude_limit: float,
+    offset_bounds: tuple[float, float],
 ) -> DoubleExponentialFit:
-    """Fit the double-exponential decay model and return ordered components.
+    """Fit the double-exponential decay model by variable projection.
 
-    On success, the returned :class:`DoubleExponentialFit` has
-    ``tau_fast_ms <= tau_slow_ms`` (and the matching amplitudes swapped
-    accordingly).  On failure ``converged`` is ``False``.
+    The model is linear in its amplitudes and offset, so for any pair of τ
+    values those follow from a linear least-squares solve
+    (:func:`_project_double_exp`).  The bounded trust-region solver then
+    minimizes the projected residual over ``(τ1, τ2)`` alone, starting from
+    ``tau_seed``.  Searching two parameters instead of five takes far fewer
+    model evaluations and avoids the solver drifting onto τ1 ≈ τ2 with large
+    cancelling amplitudes.
+
+    The fit fails (``converged=False``, ``rss=inf``) when the solver errors or
+    stops without converging, when the result is not finite, or when an
+    amplitude exceeds ``amplitude_limit`` in magnitude or the offset leaves
+    ``offset_bounds``; those limits keep the solution physically plausible
+    for the window.  On success ``tau_fast_ms <= tau_slow_ms``, with the
+    amplitudes ordered to match.
 
     Args:
         t: Independent variable (ms) starting at zero.
         y: Dependent variable (current samples).
-        p0: Initial guesses for ``[A1, tau1, A2, tau2, C]``.
-        bounds: Bounds for ``[A1, tau1, A2, tau2, C]``.
+        tau_seed: Initial ``(τ1, τ2)`` in ms; clipped inside ``tau_bounds``.
+        tau_bounds: ``(lower, upper)`` bound applied to both τ (ms).
+        amplitude_limit: Largest accepted ``|a1|`` and ``|a2|``.
+        offset_bounds: ``(lower, upper)`` range accepted for the offset.
 
     Returns:
         A :class:`DoubleExponentialFit`.
     """
+    tau_lo, tau_hi = tau_bounds
+    # Keep the seed strictly inside the bounds, as the trust-region solver
+    # requires.
+    margin = 1e-9 * (tau_hi - tau_lo)
+    x0 = np.clip(np.asarray(tau_seed, dtype=float), tau_lo + margin, tau_hi - margin)
+
+    # least_squares evaluates the residual and then the Jacobian at the same
+    # point; caching the last projection shares one SVD between the two calls.
+    cache: dict[bytes, _DoubleExpProjection] = {}
+
+    def _projection(x: np.ndarray) -> _DoubleExpProjection:
+        """Return the projection at ``x``, reusing the last one when unchanged."""
+        key = x.tobytes()
+        if key not in cache:
+            cache.clear()
+            cache[key] = _project_double_exp(t, y, float(x[0]), float(x[1]))
+        return cache[key]
+
+    def _residual(x: np.ndarray) -> np.ndarray:
+        """Return the projected residual at ``x``."""
+        return _projection(x).residual
+
+    def _jacobian(x: np.ndarray) -> np.ndarray:
+        """Return the projected Jacobian at ``x``."""
+        return _projected_jacobian(t, _projection(x), float(x[0]), float(x[1]))
+
     try:
-        popt, _ = curve_fit(
-            double_exp_decay,
-            t,
-            y,
-            p0=p0,
-            bounds=bounds,
-            jac=_double_exp_decay_jac,
-            maxfev=_MAXFEV,
+        result = least_squares(
+            _residual,
+            x0,
+            jac=_jacobian,
+            bounds=([tau_lo, tau_lo], [tau_hi, tau_hi]),
+            method="trf",
+            max_nfev=_MAXFEV,
         )
-    except (RuntimeError, ValueError, TypeError) as exc:
+        if result.status <= 0:
+            logger.debug("double-exp fit did not converge: %s", result.message)
+            return _failed_double_fit()
+        tau1, tau2 = (float(x) for x in result.x)
+        projection = _project_double_exp(t, y, tau1, tau2)
+    except (ValueError, np.linalg.LinAlgError, FloatingPointError) as exc:
         logger.debug("double-exp fit failed: %s", exc)
-        return DoubleExponentialFit(
-            amplitude_fast=0.0,
-            tau_fast_ms=0.0,
-            amplitude_slow=0.0,
-            tau_slow_ms=0.0,
-            offset=0.0,
-            converged=False,
-            rss=float("inf"),
-        )
-    a1, tau1, a2, tau2, c = (float(p) for p in popt)
+        return _failed_double_fit()
+
+    a1, a2, c = (float(v) for v in projection.coefficients)
+    rss = float(projection.residual @ projection.residual)
+    offset_lo, offset_hi = offset_bounds
+    if (
+        not np.isfinite([tau1, tau2, a1, a2, c, rss]).all()
+        or abs(a1) > amplitude_limit
+        or abs(a2) > amplitude_limit
+        or not offset_lo <= c <= offset_hi
+    ):
+        return _failed_double_fit()
+
     if tau1 <= tau2:
-        amp_fast, tau_fast = a1, tau1
-        amp_slow, tau_slow = a2, tau2
+        amp_fast, tau_fast, amp_slow, tau_slow = a1, tau1, a2, tau2
     else:
-        amp_fast, tau_fast = a2, tau2
-        amp_slow, tau_slow = a1, tau1
-    residuals = y - double_exp_decay(t, *popt)
-    rss = float(np.sum(residuals * residuals))
+        amp_fast, tau_fast, amp_slow, tau_slow = a2, tau2, a1, tau1
     return DoubleExponentialFit(
         amplitude_fast=amp_fast,
         tau_fast_ms=tau_fast,
@@ -711,7 +742,7 @@ def compute_tau_v_point(
     i_inact = i_win[peak_idx:]
 
     tau_max = stim_duration * _TAU_CEILING_FRACTION
-    # τ values that converge near a bound are typically curve_fit hitting
+    # τ values that converge near a bound are typically the solver hitting
     # the corner of the search space rather than locating a real time
     # constant; treat them as failed fits.
     tau_lo_reject = _TAU_FLOOR_MS * (1.0 + _TAU_BOUND_REJECT_FRACTION)
@@ -783,18 +814,14 @@ def compute_tau_v_point(
                 tau_slow_seed = min(tau_max / 2.0, single_fit.tau_ms * 3.0)
                 if tau_slow_seed <= tau_fast_seed:
                     tau_slow_seed = min(tau_max / 2.0, tau_fast_seed * 3.0)
-                p0_d = [
-                    amp_seed * 0.5,
-                    tau_fast_seed,
-                    amp_seed * 0.5,
-                    tau_slow_seed,
-                    offset_seed,
-                ]
-                bounds_d = (
-                    [a_lo, _TAU_FLOOR_MS, a_lo, _TAU_FLOOR_MS, c_lo],
-                    [a_hi, tau_max, a_hi, tau_max, c_hi],
+                double_fit = _fit_double_exp_decay(
+                    t_inact,
+                    i_inact,
+                    tau_seed=(tau_fast_seed, tau_slow_seed),
+                    tau_bounds=(_TAU_FLOOR_MS, tau_max),
+                    amplitude_limit=a_hi,
+                    offset_bounds=(c_lo, c_hi),
                 )
-                double_fit = _fit_double_exp_decay(t_inact, i_inact, p0_d, bounds_d)
                 if double_fit.converged and single_fit.rss > 0.0:
                     rss_drop = (single_fit.rss - double_fit.rss) / single_fit.rss
                     tau_fast = double_fit.tau_fast_ms

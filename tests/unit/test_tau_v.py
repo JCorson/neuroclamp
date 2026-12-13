@@ -15,7 +15,7 @@ from scipy.optimize import curve_fit
 from neuroclamp.analysis.tau_v import (
     _MAXFEV,
     _TAU_FLOOR_MS,
-    _double_exp_decay_jac,
+    DoubleExponentialFit,
     _fit_double_exp_decay,
     _fit_single_exp,
     _project_double_exp,
@@ -176,13 +176,6 @@ _JACOBIAN_CASES = [
     (single_exp_rise, _single_exp_rise_jac, (5.0, 0.01, -1.0), (1,)),
     (single_exp_decay, _single_exp_decay_jac, (-3.0, 2.5, 0.4), (1,)),
     (single_exp_decay, _single_exp_decay_jac, (5.0, 0.01, -1.0), (1,)),
-    (double_exp_decay, _double_exp_decay_jac, (1.0, 0.8, -0.5, 12.0, 0.1), (1, 3)),
-    (
-        double_exp_decay,
-        _double_exp_decay_jac,
-        (-4.0, 0.02, 2.0, 40.0, -0.3),
-        (1, 3),
-    ),
 ]
 _CASE_NAMES = ("model", "jac", "params", "tau_indices")
 
@@ -256,8 +249,35 @@ def test_single_exp_fits_match_finite_difference_fit():
         assert fit.offset == pytest.approx(reference[2], rel=1e-5, abs=1e-8)
 
 
-def test_double_exp_fit_matches_finite_difference_fit():
-    """The double-exp fit with the analytic Jacobian matches a finite-difference fit."""
+def _fit_double(
+    t: np.ndarray,
+    y: np.ndarray,
+    tau_seed: tuple[float, float],
+    amplitude_limit: float = 100.0,
+) -> DoubleExponentialFit:
+    """Run the double-exponential fit with wide bounds.
+
+    Args:
+        t: Time points (ms).
+        y: Samples to fit.
+        tau_seed: Initial ``(tau1, tau2)`` (ms).
+        amplitude_limit: Largest accepted amplitude magnitude.
+
+    Returns:
+        The fit result.
+    """
+    return _fit_double_exp_decay(
+        t,
+        y,
+        tau_seed=tau_seed,
+        tau_bounds=(_TAU_FLOOR_MS, 200.0),
+        amplitude_limit=amplitude_limit,
+        offset_bounds=(-100.0, 100.0),
+    )
+
+
+def test_double_exp_fit_matches_full_parameter_curve_fit():
+    """On noisy two-component data the fit matches a five-parameter curve_fit."""
     rng = np.random.default_rng(2)
     t = np.linspace(0.0, 100.0, 2001)
     y = np.asarray(double_exp_decay(t, -6.0, 2.0, -3.0, 25.0, -0.5))
@@ -274,13 +294,70 @@ def test_double_exp_fit_matches_finite_difference_fit():
         [(reference[0], reference[1]), (reference[2], reference[3])],
         key=lambda component: component[1],
     )
-    fit = _fit_double_exp_decay(t, y, p0, bounds)
+    fit = _fit_double(t, y, tau_seed=(1.0, 20.0))
     assert fit.converged is True
     assert fit.tau_fast_ms == pytest.approx(tau_fast, rel=1e-5)
     assert fit.tau_slow_ms == pytest.approx(tau_slow, rel=1e-5)
     assert fit.amplitude_fast == pytest.approx(amp_fast, rel=1e-5)
     assert fit.amplitude_slow == pytest.approx(amp_slow, rel=1e-5)
     assert fit.offset == pytest.approx(reference[4], rel=1e-5, abs=1e-8)
+    residuals = y - double_exp_decay(t, *reference)
+    assert fit.rss == pytest.approx(float(residuals @ residuals), rel=1e-8)
+
+
+def test_double_exp_fit_resolves_closely_spaced_taus():
+    """Components a factor of 3 apart (3 and 9 ms) are recovered from clean data."""
+    t = np.linspace(0.0, 40.0, 1601)
+    y = np.asarray(double_exp_decay(t, -5.0, 3.0, -4.0, 9.0, 0.2))
+    fit = _fit_double(t, y, tau_seed=(1.5, 13.0))
+    assert fit.converged is True
+    assert fit.tau_fast_ms == pytest.approx(3.0, rel=1e-4)
+    assert fit.tau_slow_ms == pytest.approx(9.0, rel=1e-4)
+    assert fit.amplitude_fast == pytest.approx(-5.0, rel=1e-4)
+    assert fit.amplitude_slow == pytest.approx(-4.0, rel=1e-4)
+    assert fit.offset == pytest.approx(0.2, abs=1e-4)
+
+
+def test_double_exp_fit_orders_components_when_seeds_are_reversed():
+    """Seeding the slow τ first still reports the fast component as fast."""
+    t = np.linspace(0.0, 60.0, 1201)
+    y = np.asarray(double_exp_decay(t, -7.0, 1.0, -2.0, 15.0, 0.0))
+    fit = _fit_double(t, y, tau_seed=(20.0, 0.5))
+    assert fit.converged is True
+    assert fit.tau_fast_ms == pytest.approx(1.0, rel=1e-4)
+    assert fit.tau_slow_ms == pytest.approx(15.0, rel=1e-4)
+    assert fit.amplitude_fast == pytest.approx(-7.0, rel=1e-4)
+    assert fit.amplitude_slow == pytest.approx(-2.0, rel=1e-4)
+
+
+def test_double_exp_fit_on_flat_window_does_not_raise():
+    """A constant window either fails cleanly or fits it exactly; it never raises."""
+    t = np.linspace(0.0, 10.0, 201)
+    y = np.full_like(t, -3.0)
+    fit = _fit_double(t, y, tau_seed=(1.0, 5.0))
+    if fit.converged:
+        assert fit.rss == pytest.approx(0.0, abs=1e-12)
+    else:
+        assert fit.rss == float("inf")
+
+
+def test_double_exp_fit_with_non_finite_samples_fails():
+    """NaN samples make the fit report failure instead of raising."""
+    t = np.linspace(0.0, 10.0, 201)
+    y = np.asarray(single_exp_decay(t, -3.0, 2.0, 0.0))
+    y[50] = np.nan
+    fit = _fit_double(t, y, tau_seed=(1.0, 5.0))
+    assert fit.converged is False
+    assert fit.rss == float("inf")
+
+
+def test_double_exp_fit_rejects_amplitudes_beyond_the_limit():
+    """A fit whose amplitudes exceed ``amplitude_limit`` is reported as failed."""
+    t = np.linspace(0.0, 60.0, 1201)
+    y = np.asarray(double_exp_decay(t, -7.0, 1.0, -2.0, 15.0, 0.0))
+    fit = _fit_double(t, y, tau_seed=(0.5, 20.0), amplitude_limit=5.0)
+    assert fit.converged is False
+    assert fit.rss == float("inf")
 
 
 # ---------------------------------------------------------------------------
