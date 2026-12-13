@@ -50,15 +50,17 @@ def _total_ionic_current(neuron: "Neuron", V: float, ca_i: float) -> float:
 
 
 def _check_range(v_min: float, v_max: float) -> None:
-    """Check that a voltage range is not empty.
+    """Check that a voltage range is finite and not empty.
 
     Args:
         v_min: Lower bound of the range in mV.
         v_max: Upper bound of the range in mV.
 
     Raises:
-        ValueError: If *v_min* >= *v_max*.
+        ValueError: If either bound is not finite, or *v_min* >= *v_max*.
     """
+    if not (math.isfinite(v_min) and math.isfinite(v_max)):
+        raise ValueError(f"v_min ({v_min}) and v_max ({v_max}) must be finite.")
     if v_min >= v_max:
         raise ValueError(f"v_min ({v_min}) must be less than v_max ({v_max}).")
 
@@ -74,8 +76,8 @@ def _check_bracket(
         v_max: Upper bound of the range in mV.
 
     Raises:
-        ValueError: If *v_min* >= *v_max*, or the current has the same sign at
-            both ends.
+        ValueError: If either bound is not finite, if *v_min* >= *v_max*, or
+            if the current has the same sign at both ends.
     """
     _check_range(v_min, v_max)
 
@@ -389,7 +391,9 @@ def find_equilibria(
         does not change sign in the range.
 
     Raises:
-        ValueError: If *v_min* >= *v_max*, or *step* is not positive.
+        ValueError: If *v_min* or *v_max* is not finite, if *v_min* >= *v_max*,
+            or if *step* is not positive.
+        RuntimeError: If the root search in an interval does not converge.
 
     Example:
         ```python
@@ -410,14 +414,25 @@ def find_equilibria(
     for i, f_lo in enumerate(values):
         if f_lo == 0.0:
             roots.append(float(grid[i]))
-        elif i < n_intervals and f_lo * values[i + 1] < 0.0:
+            continue
+        if i == n_intervals:
+            break
+        f_hi = values[i + 1]
+        # Compare signs rather than the product, which can underflow to -0.0.
+        # An exact zero at the upper end is recorded as the next grid point.
+        if (
+            math.isfinite(f_lo)
+            and math.isfinite(f_hi)
+            and f_hi != 0.0
+            and (f_lo < 0.0) != (f_hi < 0.0)
+        ):
             roots.append(
                 float(brentq(current, float(grid[i]), float(grid[i + 1]), xtol=tol))
             )
 
     equilibria = []
     for v in roots:
-        ca_i = _equilibrium_ca_i(neuron, v)
+        ca_i = float(_equilibrium_ca_i(neuron, v))
         equilibria.append(Equilibrium(v, ca_i, is_stable_equilibrium(neuron, v, ca_i)))
     return tuple(equilibria)
 
@@ -450,8 +465,10 @@ def find_resting_equilibrium(
         The chosen equilibrium.
 
     Raises:
-        ValueError: If the range holds no equilibrium, if *v_min* >= *v_max*,
-            or if *step* is not positive.
+        ValueError: If the range holds no equilibrium, if *v_min* or *v_max*
+            is not finite, if *v_min* >= *v_max*, or if *step* is not
+            positive.
+        RuntimeError: If the root search in an interval does not converge.
 
     Example:
         ```python

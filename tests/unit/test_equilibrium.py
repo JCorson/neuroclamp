@@ -1,11 +1,15 @@
 """Tests for the equilibrium module."""
 
+import math
 import warnings
+from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
 
 from neuroclamp import (
+    Equilibrium,
+    equilibrium,
     find_coupled_equilibrium,
     find_equilibria,
     find_resting_equilibrium,
@@ -459,3 +463,83 @@ def test_find_resting_equilibrium_raises_without_a_point() -> None:
     neuron = replace(NEURON_PRESETS[CORTICAL_PYRAMIDAL](), K_out=50.0)
     with pytest.raises(ValueError, match="no zero-current"):
         find_resting_equilibrium(neuron)
+
+
+def _use_current(
+    monkeypatch: pytest.MonkeyPatch, current: Callable[[float], float]
+) -> None:
+    """Make the equilibrium scan see *current* in place of the neuron's.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        current: Total ionic current in µA/cm² as a function of voltage in mV.
+    """
+    monkeypatch.setattr(equilibrium, "_coupled_current", lambda neuron: current)
+
+
+def test_find_equilibria_reports_a_zero_on_a_grid_point_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A zero that falls exactly on grid points, the ends included, is found once.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    _use_current(monkeypatch, lambda v: (v + 100.0) * (v + 60.0) * (v + 20.0))
+    equilibria = find_equilibria(Neuron())
+    assert [eq.v for eq in equilibria] == [-100.0, -60.0, -20.0]
+
+
+def test_find_equilibria_skips_an_infinite_current(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A jump through infinity is not a zero of the current.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    _use_current(monkeypatch, lambda v: math.inf if v < -50.0 else -math.inf)
+    assert find_equilibria(Neuron()) == ()
+
+
+def test_find_equilibria_finds_a_zero_of_a_tiny_current(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sign change is found even where the product of the ends underflows.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    _use_current(monkeypatch, lambda v: 1e-200 * (v + 50.5))
+    (eq,) = find_equilibria(Neuron())
+    assert eq.v == pytest.approx(-50.5, abs=1e-6)
+
+
+def test_find_resting_equilibrium_breaks_a_tie_toward_hyperpolarized(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Of two stable points equally near v_rest, the lower voltage is chosen.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    lower = Equilibrium(-70.0, 1e-4, True)
+    upper = Equilibrium(-50.0, 1e-4, True)
+    monkeypatch.setattr(
+        equilibrium, "find_equilibria", lambda *args, **kwargs: (lower, upper)
+    )
+    neuron = replace(Neuron(), v_rest=-60.0)
+    assert find_resting_equilibrium(neuron) == lower
+
+
+@pytest.mark.parametrize("bounds", [(math.nan, -20.0), (-100.0, math.inf)])
+def test_find_equilibria_rejects_a_non_finite_range(
+    bounds: tuple[float, float],
+) -> None:
+    """ValueError is raised when a bound of the range is not finite.
+
+    Args:
+        bounds: The (v_min, v_max) range to search.
+    """
+    with pytest.raises(ValueError, match="finite"):
+        find_equilibria(Neuron(), *bounds)
