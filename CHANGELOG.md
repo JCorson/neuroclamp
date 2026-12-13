@@ -14,6 +14,12 @@ listed under **Changed** or **Removed**.
 
 ### Added
 
+- `make_snc_kv4_channel()`, the Kv4.3 A-type potassium current of substantia
+  nigra dopaminergic neurons, with the inactivation midpoint (−68.9 mV) and
+  time constant (30.9 ms) measured by Haddjeri-Hopkins et al. (2021) and a
+  default conductance that reproduces their measured peak current. The SNc
+  Dopaminergic preset does not include it: in that single-compartment model
+  it speeds pacing instead of slowing it, as it does in real neurons.
 - Support for Python 3.14. On Linux, Python 3.14 starts worker processes
   differently, so a script that runs a process pool (`simulate_batch()`, or a
   batch function on the Python backend) needs an

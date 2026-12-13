@@ -10,6 +10,7 @@ import dataclasses
 from typing import Any
 
 import numpy as np
+import pytest
 
 from neuroclamp.calcium import CalciumDynamics
 from neuroclamp.channels import (
@@ -28,10 +29,12 @@ from neuroclamp.channels import (
     make_im_channel,
     make_inap_channel,
     make_inar_channel,
+    make_snc_kv4_channel,
 )
 from neuroclamp.clamp_simulations import simulate_current_clamp, simulate_voltage_clamp
+from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
-from neuroclamp.presets import make_squid_giant_axon
+from neuroclamp.presets import make_dopaminergic, make_squid_giant_axon
 from neuroclamp.protocols import step_current, step_voltage
 from neuroclamp.rates import CalciumDependentFn, VoltageOnlyFn
 
@@ -854,3 +857,38 @@ def test_voltage_clamp_with_ican_extra_columns():
     assert "ICaN" in result.dtype.names
     assert "dn" in result.dtype.names
     assert "fn" in result.dtype.names
+
+
+@pytest.mark.parametrize("backend", ["python", "rust"])
+def test_snc_kv4_step_matches_snc_a_current(backend):
+    """A −100 → −40 mV step reproduces the SNc A-current of Haddjeri-Hopkins 2021.
+
+    Haddjeri-Hopkins et al. (2021) evoke I_A in mouse SNc DA neurons with a
+    500 ms prestep to −100 mV and a step to −40 mV.  The current peaks at
+    about 2.1 nA in neurons of about 130 pF (16.5 pA/pF) and decays with a
+    30.9 ms time constant.  The channel is added to the SNc dopaminergic
+    preset, whose rates are held at their 35 °C reference (Q10 = 1).
+
+    Args:
+        backend: Simulation backend.
+    """
+    base = make_dopaminergic()
+    neuron = dataclasses.replace(
+        base, channels=(*base.channels, make_snc_kv4_channel())
+    )
+    protocol = step_voltage(
+        duration=1000.0,
+        voltage_amplitude=-40.0,
+        step_start=500.0,
+        holding_voltage=-100.0,
+    )
+    result = simulate_voltage_clamp(neuron, protocol, backend=backend)
+    per_ms = int(SIM_SAMPLING_FREQ / 1000)
+    current = np.asarray(result["IKv4"])[500 * per_ms :]
+    peak = int(np.argmax(current))
+    assert current[peak] == pytest.approx(16.5, rel=0.03)
+
+    t_ms = np.arange(len(current)) / per_ms
+    decay = slice(peak + 2 * per_ms, peak + 150 * per_ms)
+    slope = np.polyfit(t_ms[decay], np.log(current[decay] - current[-1]), 1)[0]
+    assert -1.0 / slope == pytest.approx(30.9, rel=0.02)
