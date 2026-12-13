@@ -408,27 +408,26 @@ def find_equilibria(
     current = _coupled_current(neuron)
     n_intervals = max(1, math.ceil((v_max - v_min) / step))
     grid = np.linspace(v_min, v_max, n_intervals + 1)
-    values = [current(float(v)) for v in grid]
+    values = np.array([current(float(v)) for v in grid])
 
-    roots: list[float] = []
-    for i, f_lo in enumerate(values):
-        if f_lo == 0.0:
-            roots.append(float(grid[i]))
-            continue
-        if i == n_intervals:
-            break
-        f_hi = values[i + 1]
-        # Compare signs rather than the product, which can underflow to -0.0.
-        # An exact zero at the upper end is recorded as the next grid point.
-        if (
-            math.isfinite(f_lo)
-            and math.isfinite(f_hi)
-            and f_hi != 0.0
-            and (f_lo < 0.0) != (f_hi < 0.0)
-        ):
-            roots.append(
-                float(brentq(current, float(grid[i]), float(grid[i + 1]), xtol=tol))
-            )
+    # A grid point where the current is exactly zero is a root in its own
+    # right, so the intervals it bounds are not solved again.  Signs are
+    # compared directly rather than through the product of the ends, which
+    # can underflow to -0.0; an interval with a non-finite end is skipped.
+    lo, hi = values[:-1], values[1:]
+    crossing = (
+        np.isfinite(lo)
+        & np.isfinite(hi)
+        & (lo != 0.0)
+        & (hi != 0.0)
+        & (np.signbit(lo) != np.signbit(hi))
+    )
+    on_grid = [float(v) for v in grid[values == 0.0]]
+    solved = [
+        float(brentq(current, float(grid[i]), float(grid[i + 1]), xtol=tol))
+        for i in np.flatnonzero(crossing)
+    ]
+    roots = sorted(on_grid + solved)
 
     equilibria = []
     for v in roots:
