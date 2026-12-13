@@ -400,15 +400,13 @@ def test_hyperpolarization_in_fast_spiking_interneuron(
 def test_rebound_in_dopaminergic(
     _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
 ) -> None:
-    """Dopaminergic neuron fires a rebound spike driven by Ih.
+    """Dopaminergic neuron fires rebound spikes after hyperpolarization.
 
-    The dopaminergic preset has a high HCN conductance (g_Ih = 2.0 mS/cm²) but
-    no ICaT.  Even at shallow hyperpolarization depths (−69 to −62 mV), Ih
-    activates substantially during the 300 ms step.  On release, this inward
-    current continues to depolarize the membrane above its resting state, and in
-    a cell with low firing threshold (pacemaker) the transient overshoot is
-    sufficient to trigger a spike.  Rebound appears for steps of −15 µA/cm² and
-    above.
+    Steps of −4 to −2 µA/cm² take the cell to about −94 to −108 mV, where Ih
+    (g_Ih = 0.20 mS/cm²) activates and the T-type Ca²⁺ current recovers from
+    inactivation.  On release both drive the membrane above threshold, and
+    the cell fires two rebound spikes before resuming its pacemaker
+    ramp.
 
     Args:
         _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.

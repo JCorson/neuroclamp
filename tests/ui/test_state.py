@@ -2620,7 +2620,7 @@ def test_zero_current_potential_display_without_a_root() -> None:
     ("preset_name", "label", "expected"),
     [
         (STN, "Zero-current potential", "-37.06 mV (unstable)"),
-        (DOPAMINERGIC, "Zero-current potential", "-60.99 mV (unstable)"),
+        (DOPAMINERGIC, "Zero-current potential", "-67.45 mV (unstable)"),
     ],
 )
 def test_zero_current_potential_display_for_spontaneous_presets(
