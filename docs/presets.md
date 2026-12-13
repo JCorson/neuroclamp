@@ -154,6 +154,14 @@ tells you what kind of point it is:
   put it into depolarization block, so keep the preset's `v_rest` for these
   cells.
 
+A cell can have more than one point where the currents cancel. The cortical
+pyramidal and thalamic relay presets each have three between −100 and −20 mV,
+and only the most hyperpolarized one is stable. `find_coupled_equilibrium`
+returns whichever one its search lands on, which depends on the search range.
+`find_equilibria` lists them all, each with its Ca²⁺ and its stability, and
+`find_resting_equilibrium` picks the stable one nearest the neuron's `v_rest`
+(or, when none is stable, the unstable one nearest it):
+
 ```python
 import dataclasses
 
@@ -162,14 +170,14 @@ import neuroclamp
 neuron = dataclasses.replace(
     neuroclamp.NEURON_PRESETS["Squid Giant Axon (Classic HH)"](), K_out=8.0
 )
-v_ss, ca_ss = neuroclamp.find_coupled_equilibrium(neuron)
-if neuroclamp.is_stable_equilibrium(neuron, v_ss, ca_ss):
-    neuron = dataclasses.replace(neuron, v_rest=v_ss)
+eq = neuroclamp.find_resting_equilibrium(neuron)
+if eq.stable:
+    neuron = dataclasses.replace(neuron, v_rest=eq.v)
 ```
 
-For a neuron with Ca²⁺ dynamics, also set the dynamics' `ca_init` to `ca_ss`.
+For a neuron with Ca²⁺ dynamics, also set the dynamics' `ca_init` to `eq.ca_i`.
 `ca_init` applies to current clamp only: a voltage-clamp run starts Ca²⁺,
 like the gates, at steady state at its first command voltage.
-`find_coupled_equilibrium` raises `ValueError` when no such voltage lies in
-its search range (−100 to −20 mV by default), and warns when its root search
-does not converge; in both cases, keep the preset's `v_rest`.
+`find_resting_equilibrium` raises `ValueError` when the currents do not cancel
+anywhere in its search range (−100 to −20 mV by default); in that case, keep
+the preset's `v_rest`.

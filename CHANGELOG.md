@@ -57,6 +57,14 @@ listed under **Changed** or **Removed**.
   such as the one `find_coupled_equilibrium()` returns, is stable: a true
   resting potential that the cell stays at, rather than the zero-current
   point of a spontaneously firing cell.
+- `find_equilibria(neuron)` lists every zero-current equilibrium in a voltage
+  range (−100 to −20 mV by default), each with its Ca²⁺ and whether it is
+  stable, as an `Equilibrium` record. `find_resting_equilibrium(neuron)` picks
+  the stable one nearest the neuron's `v_rest`, or the unstable one nearest it
+  when none is stable. Unlike `find_coupled_equilibrium()`, whose answer
+  depends on the search range when a cell has several zero-current points (the
+  cortical pyramidal and thalamic relay presets have three each), these find
+  the resting potential wherever the range ends.
 
 ### Changed
 

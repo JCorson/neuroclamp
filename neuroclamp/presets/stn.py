@@ -141,9 +141,10 @@ def make_stn() -> Neuron:
            for the metabolically gated Kir6.x channel.  Subthreshold
            availability is < 2 %, so autonomous pacemaking is unaffected.
 
-    Known limitations:
-        - ``find_zero_current_voltage_all_presets`` excludes this preset —
-          autonomous oscillator with no static zero-current rest.
+    Zero-current points:
+        The steady-state current is zero at three voltages in [−100, −20] mV
+        (near −65.9, −60.4 and −37.1 mV), and all three are unstable: the
+        cell is an autonomous oscillator with no resting potential.
 
     References:
         - Otsuka et al. (2004), J. Neurophysiol. 92:255 (Na kinetics)
