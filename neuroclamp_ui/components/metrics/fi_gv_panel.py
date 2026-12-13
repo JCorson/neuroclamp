@@ -7,6 +7,7 @@ The :func:`_iv_curve_tab` composer also reuses the calcium-transient summary
 when calcium dynamics were active.
 """
 
+import plotly.graph_objects as go
 import reflex as rx
 
 from neuroclamp_ui.components.metrics.calcium_panel import _ca_transient_summary
@@ -23,7 +24,7 @@ def _ap_fi_plot() -> rx.Component:
     """
     return rx.flex(
         rx.plotly(
-            data=AnalysisState.fi_figure,
+            data=AnalysisState.fi_figure.to(go.Figure),
             width="100%",
         ),
         direction="column",
@@ -42,7 +43,7 @@ def _gv_plot() -> rx.Component:
     """
     return rx.flex(
         rx.plotly(
-            data=AnalysisState.gv_figure,
+            data=AnalysisState.gv_figure.to(go.Figure),
             width="100%",
         ),
         direction="column",
@@ -64,7 +65,7 @@ def _inactivation_plot() -> rx.Component:
     """
     return rx.flex(
         rx.plotly(
-            data=AnalysisState.inactivation_figure,
+            data=AnalysisState.inactivation_figure.to(go.Figure),
             width="100%",
         ),
         direction="column",
@@ -84,7 +85,7 @@ def _tau_v_plot() -> rx.Component:
     """
     return rx.flex(
         rx.plotly(
-            data=AnalysisState.tau_v_figure,
+            data=AnalysisState.tau_v_figure.to(go.Figure),
             width="100%",
         ),
         direction="column",
@@ -123,7 +124,7 @@ def _iv_curve_tab() -> rx.Component:
                 rx.cond(
                     AnalysisState.has_iv_data,
                     rx.plotly(
-                        data=AnalysisState.iv_figure,
+                        data=AnalysisState.iv_figure.to(go.Figure),
                         width="100%",
                     ),
                     rx.box(),

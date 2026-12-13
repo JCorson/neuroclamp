@@ -4,6 +4,7 @@ Shown in the analysis sidebar in place of the AP-metrics panel when the
 active current-clamp protocol is a chirp (Frequency Response).
 """
 
+import plotly.graph_objects as go
 import reflex as rx
 
 from neuroclamp_ui.state.analysis import AnalysisState
@@ -63,7 +64,7 @@ def _impedance_plot() -> rx.Component:
             rx.fragment(),
         ),
         rx.plotly(
-            data=AnalysisState.impedance_figure,
+            data=AnalysisState.impedance_figure.to(go.Figure),
             width="100%",
         ),
         direction="column",

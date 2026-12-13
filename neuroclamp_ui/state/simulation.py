@@ -726,6 +726,16 @@ class SimulationState(rx.State):
         analysis_st.hyperpolarization_data = result.hyperpolarization_data
         analysis_st.phase_plane_data = result.phase_plane_data
         analysis_st.impedance_data = result.impedance_data
+        figures = result.analysis_figures
+        analysis_st.fi_figure = figures.fi
+        analysis_st.iv_figure = figures.iv
+        analysis_st.gv_figure = figures.gv
+        analysis_st.inactivation_figure = figures.inactivation
+        analysis_st.tau_v_figure = figures.tau_v
+        analysis_st.hyperpolarization_figure = figures.hyperpolarization
+        analysis_st.sfa_figure = figures.sfa
+        analysis_st.phase_plane_figure = figures.phase_plane
+        analysis_st.impedance_figure = figures.impedance
 
     # ------------------------------------------------------------------ #
     # Continuous simulation mode                                        #
