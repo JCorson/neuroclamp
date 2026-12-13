@@ -12,11 +12,14 @@ Kinetic basis:
   neurons: a computational approach. J. Comput. Neurosci. 6:49–69.
 
 Includes SNc-specific INaP (Drion et al. 2011) and Cav1.3 (Putzier et al.
-2009) factories that are cell-type-specific to the SNc Dopaminergic preset.
+2009) factories that are cell-type-specific to the SNc Dopaminergic preset,
+and an SNc Kv4.3 A-type K⁺ factory (Haddjeri-Hopkins et al. 2021) that no
+preset uses.
 """
 
-from ..constants import DEFAULT_G_CAV13, DEFAULT_G_NAP_SNC
+from ..constants import DEFAULT_G_CAV13, DEFAULT_G_KV4_SNC, DEFAULT_G_NAP_SNC
 from ..electrochemistry import boltzmann_cosh_rates
+from ..rates import Sigmoid, inf_tau
 from ._traub_miles import traub_miles_rates
 from .base import GatingVariable, IonChannel, IonSpecies, NernstSpec
 
@@ -32,6 +35,7 @@ __all__ = [
     "make_dopaminergic_k_channel",
     "make_snc_inap_channel",
     "make_cav13_channel",
+    "make_snc_kv4_channel",
 ]
 
 #: Voltage threshold parameter (mV) for midbrain dopaminergic (SNc/VTA) cells.
@@ -337,7 +341,6 @@ def make_snc_inap_channel(
 #       drives SNc pacemaking; dynamic-clamp Boltzmann fit V½ = -31.1 mV,
 #       k = 5.35 mV
 #   Xu & Lipscombe (2001), J. Neurosci. 21:5944 — Cav1.3 vs Cav1.2 kinetics
-#   Wolfart et al. (2001), J. Neurosci. 21:3443 — SNc Cav1.3/SK pairing
 _alpha_dL13, _beta_dL13 = boltzmann_cosh_rates(
     half=-31.1, slope=5.35, tau_scale=2.0, tau_floor=0.5
 )
@@ -390,4 +393,92 @@ def make_cav13_channel(
         gating_variables=(d_var, f_var),
         reversal_spec=NernstSpec(IonSpecies.CALCIUM),
         carries_calcium=True,
+    )
+
+
+# SNc Kv4.3 A-type K⁺ current (Kv4.3/KChIP3; Liss et al. 2001).
+#
+# Inactivation uses the central values (Table 2) measured in mouse SNc DA
+# neurons at 30–32 °C by Haddjeri-Hopkins et al. (2021): V½ = −68.9 mV and
+# τ = 30.9 ms (decay at −40 mV after a −100 mV prestep).  The slope (7 mV), the
+# activation V½ set 50 mV above the inactivation V½, the activation 50 times
+# faster than the inactivation, and the voltage-independent time constants
+# follow the Haddjeri-Hopkins et al. (2021) multicompartment model, which
+# couples the gates this way for simplicity; activation was not measured there.
+#
+# References:
+#   Liss, Franz, Sewing et al. (2001), EMBO J. 20:5715 — Kv4.3L/KChIP3.1
+#       A-type channel density sets SNc pacemaker frequency
+#   Haddjeri-Hopkins, Tapia, Ramirez-Franco et al. (2021), eNeuro
+#       8:ENEURO.0207-21.2021 — Kv4.3 carries SNc I_A; inactivation V½,
+#       τ and amplitude; model kinetics (Table 1)
+_KV4_SNC_INACT_HALF: float = -68.9
+_KV4_SNC_SLOPE: float = 7.0
+_KV4_SNC_TAU_INACT: float = 30.9
+_alpha_aKv4, _beta_aKv4 = inf_tau(
+    Sigmoid(1.0, _KV4_SNC_INACT_HALF + 50.0, _KV4_SNC_SLOPE),
+    _KV4_SNC_TAU_INACT / 50.0,
+)
+_alpha_bKv4, _beta_bKv4 = inf_tau(
+    Sigmoid(1.0, _KV4_SNC_INACT_HALF, -_KV4_SNC_SLOPE),
+    _KV4_SNC_TAU_INACT,
+)
+
+
+def make_snc_kv4_channel(
+    g_max: float = DEFAULT_G_KV4_SNC,
+) -> IonChannel:
+    """Create an SNc Kv4.3 A-type K⁺ ion channel.
+
+    The transient A-type current of substantia nigra pars compacta
+    dopaminergic neurons is carried by Kv4.3 channels with KChIP3 subunits
+    (Liss et al. 2001; Haddjeri-Hopkins et al. 2021).  Its density and
+    inactivation time constant set the pacemaker frequency and the rebound
+    delay after inhibition in those cells.
+
+    Inactivation follows the central values (Table 2) measured in mouse SNc
+    DA neurons at 30–32 °C by Haddjeri-Hopkins et al. (2021):
+    half-inactivation at −68.9 mV and a 30.9 ms time constant at −40 mV.
+    Activation and the slope factor follow the same study's model, which
+    places half-activation 50 mV above half-inactivation (−18.9 mV) and makes
+    activation 50 times faster than inactivation, both voltage-independent.
+    The time constants hold at the neuron's reference temperature; in a
+    neuron with Q10 ≠ 1 they scale with temperature like every other gate.
+
+    The default conductance gives a peak of about 16.5 µA/cm² on a step from
+    −100 to −40 mV.  That density is derived from the study's reported
+    values: a 2.1 nA peak, and a membrane capacitance of about 130 pF given
+    by the ratio of its reported I_A charge to charge density.
+
+    Two gating variables: ``aKv4`` (activation, power 1) and ``bKv4``
+    (inactivation, power 1).
+
+    No preset includes this channel.  Added to the single-compartment SNc
+    dopaminergic preset at the default conductance, it acts mainly during
+    the spike and truncates it severely: spikes peak near 0 mV instead of
+    the recorded +20 mV or so, the half-width falls from 1.1 to 0.6 ms
+    (Kv4.3 knockout neurons widen it only from 1.29 to 1.40 ms), and pacing
+    speeds up from 5.0 to about 6.5 Hz, whereas knockout neurons fire about
+    twice as fast as wild type.  The recorded slowing of pacing may need the
+    dendritic geometry of the multicompartment model these kinetics come
+    from (#472).
+
+    The reversal potential is computed dynamically from the neuron's K⁺
+    concentrations using the Nernst equation.
+
+    Args:
+        g_max: Maximum conductance in mS/cm². Must be non-negative.
+            Defaults to :data:`~neuroclamp.constants.DEFAULT_G_KV4_SNC`.
+
+    Returns:
+        An :class:`~neuroclamp.channels.IonChannel` representing the SNc
+        Kv4.3 current.
+    """
+    a_var = GatingVariable(name="aKv4", power=1, alpha=_alpha_aKv4, beta=_beta_aKv4)
+    b_var = GatingVariable(name="bKv4", power=1, alpha=_alpha_bKv4, beta=_beta_bKv4)
+    return IonChannel(
+        name="Kv4",
+        g_max=g_max,
+        gating_variables=(a_var, b_var),
+        reversal_spec=NernstSpec(IonSpecies.POTASSIUM),
     )

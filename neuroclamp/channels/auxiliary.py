@@ -733,21 +733,23 @@ def make_ican_channel(
 # ---------------------------------------------------------------------------
 # SK channels are Ca²⁺-gated with no voltage dependence: a Hill function on
 # intracellular [Ca²⁺] sets the open probability.  In SNc DA neurons SK
-# (mainly SK3) couples to Cav1.3 Ca²⁺ entry and shapes the medium AHP that
-# follows each pacemaker spike — gating the inter-spike interval and pinning
-# the firing regularity that distinguishes tonic SNc DA pacemaking from the
-# bursting seen when SK is blocked with apamin (Wolfart et al. 2001).
+# (mainly SK3) is activated by T-type Ca²⁺ entry (Wolfart & Roeper 2002) and
+# shapes the AHP that follows each pacemaker spike — gating the inter-spike
+# interval and keeping the pacemaker precise; apamin block makes SNc firing
+# irregular (Wolfart et al. 2001).
 #
 # Half-activation [Ca²⁺]_i = 0.3 µM (3e-4 mM) with Hill coefficient n = 4.
 # Drion et al. 2011 use this K_d in the reconciled SNc DA model; it sits
 # between the high-affinity SK2 fit of Hirschberg et al. 1998 (~0.3 µM) and
 # the SK3 fit of Bond et al. 2004 (~0.5 µM), and is the value that gives the
-# tightest ISI regularity in the Cav1.3↔SK loop.  The kinetics are fast
+# tightest ISI regularity in the SNc pacemaker.  The kinetics are fast
 # (τ ≈ 10 ms) — fast enough to follow each AP's Ca²⁺ transient and shape
 # the medium AHP that immediately follows.
 #
 # References:
 #   Wolfart et al. (2001), J. Neurosci. 21:3443 — SK gates SNc tonic firing
+#   Wolfart & Roeper (2002), J. Neurosci. 22:3404 — T-type Ca²⁺ activates
+#       SK in SNc DA neurons
 #   Hirschberg et al. (1998), J. Gen. Physiol. 111:565 — SK2 Ca²⁺ K_d
 #   Bond et al. (2004), J. Neurosci. 24:5301 — SK2/SK3 Ca²⁺ sensitivity
 #   Drion et al. (2011), PLOS Comp Biol 7:e1002050 — SNc K_d = 0.3 µM
@@ -772,11 +774,13 @@ def make_sk_channel(
     The kinetics are fast (τ ≈ 10 ms), so the channel follows each AP's Ca²⁺
     transient and shapes the medium afterhyperpolarization.
 
-    In SNc DA neurons SK couples tightly to Cav1.3 Ca²⁺ entry: each spike
-    loads Ca²⁺, SK opens to produce the medium AHP, the AHP closes Cav1.3,
-    Ca²⁺ is buffered and SK closes — and the Cav1.3 sub-threshold window
-    current then ramps the cell back to threshold.  This Cav1.3↔SK loop is
-    the Putzier 2009 mechanism for tonic SNc pacemaking.
+    In SNc DA neurons SK3 channels carry the Ca²⁺-dependent AHP and set the
+    rate and precision of pacemaking (Wolfart et al. 2001).  There SK is
+    activated mainly by T-type Ca²⁺ entry: T-type blockers remove 85–94 % of
+    the AHP current, N-type block about a quarter, and L-type or P/Q-type
+    block none (Wolfart & Roeper 2002).  The library has a single Ca²⁺ pool, so
+    this channel reads Ca²⁺ from every Ca²⁺-carrying channel of the neuron
+    and cannot reproduce that selectivity.
 
     Note: SK is calcium-*activated* but carries K⁺, not Ca²⁺;
     ``carries_calcium`` is therefore ``False``.

@@ -90,6 +90,7 @@ from .snc import (
     make_dopaminergic_k_channel,
     make_dopaminergic_na_channel,
     make_snc_inap_channel,
+    make_snc_kv4_channel,
 )
 from .stn import (
     make_stn_na_channel,
@@ -223,4 +224,5 @@ __all__ = [
     "make_dopaminergic_k_channel",
     "make_dopaminergic_na_channel",
     "make_snc_inap_channel",
+    "make_snc_kv4_channel",
 ]

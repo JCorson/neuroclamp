@@ -73,6 +73,7 @@ from neuroclamp.channels import (
     make_purkinje_k_channel,
     make_purkinje_na_channel,
     make_snc_inap_channel,
+    make_snc_kv4_channel,
     make_stn_na_channel,
     make_trn_icat_channel,
     make_trn_na_channel,
@@ -169,6 +170,8 @@ _INAP_SNAP = _gate(make_inap_channel(), "sNaP")
 _IKCA_Q = _gate(make_ikca_channel(), "q")
 _IH_R = _gate(make_ih_channel(), "r")
 _SNC_INAP_SNAP = _gate(make_snc_inap_channel(), "sNaP_snc")
+_SNC_KV4_A = _gate(make_snc_kv4_channel(), "aKv4")
+_SNC_KV4_B = _gate(make_snc_kv4_channel(), "bKv4")
 _IM_W = _gate(make_im_channel(), "w")
 _IKV31_NK = _gate(make_ikv31_channel(), "nk")
 _NAV11_SNA = _gate(make_nav11_channel(g_max=1.0), "sNa11")
@@ -840,6 +843,73 @@ def test_make_snc_inap_channel_custom_params():
     """make_snc_inap_channel accepts custom g_max."""
     ch = make_snc_inap_channel(g_max=0.05)
     assert ch.g_max == pytest.approx(0.05)
+
+
+# ---------------------------------------------------------------------------
+# make_snc_kv4_channel
+# ---------------------------------------------------------------------------
+
+
+def _tau(gate: GatingVariable, V: float) -> float:
+    """Return a gate's time constant ``1 / (alpha + beta)`` in ms.
+
+    Args:
+        gate: The gating variable.
+        V: Membrane voltage in mV.
+
+    Returns:
+        The time constant in ms.
+    """
+    return 1.0 / (gate.alpha(V, 0.0) + gate.beta(V, 0.0))
+
+
+def test_make_snc_kv4_channel_defaults():
+    """make_snc_kv4_channel() is a K⁺ channel with aKv4 and bKv4 gates."""
+    from neuroclamp.constants import DEFAULT_G_KV4_SNC
+
+    ch = make_snc_kv4_channel()
+    assert ch.name == "Kv4"
+    assert ch.g_max == pytest.approx(DEFAULT_G_KV4_SNC)
+    assert isinstance(ch.reversal_spec, NernstSpec)
+    assert ch.reversal_spec.species is IonSpecies.POTASSIUM
+    assert not ch.carries_calcium
+    assert [(gv.name, gv.power) for gv in ch.gating_variables] == [
+        ("aKv4", 1),
+        ("bKv4", 1),
+    ]
+
+
+def test_make_snc_kv4_channel_custom_params():
+    """make_snc_kv4_channel accepts custom g_max."""
+    assert make_snc_kv4_channel(g_max=2.5).g_max == pytest.approx(2.5)
+
+
+def test_snc_kv4_inactivation_half_voltage():
+    """bKv4 is half-inactivated at the −68.9 mV measured in SNc DA neurons."""
+    assert _steady_state(_SNC_KV4_B, -68.9) == pytest.approx(0.5)
+
+
+def test_snc_kv4_inactivation_spans_interspike_range():
+    """bKv4 is available at −100 mV and inactivated at −40 mV."""
+    assert _steady_state(_SNC_KV4_B, -100.0) > 0.98
+    assert _steady_state(_SNC_KV4_B, -40.0) < 0.02
+
+
+def test_snc_kv4_activation_half_voltage():
+    """aKv4 is half-activated 50 mV above the inactivation half-point."""
+    assert _steady_state(_SNC_KV4_A, -18.9) == pytest.approx(0.5)
+
+
+def test_snc_kv4_inactivation_tau_matches_recordings():
+    """bKv4 inactivates with the measured 30.9 ms τ at every voltage."""
+    for V in (-100.0, -70.0, -40.0, 0.0):
+        assert _tau(_SNC_KV4_B, V) == pytest.approx(30.9)
+
+
+def test_snc_kv4_activation_is_fifty_times_faster():
+    """aKv4 activates 50 times faster than bKv4 inactivates."""
+    for V in (-70.0, -40.0):
+        assert _tau(_SNC_KV4_A, V) == pytest.approx(_tau(_SNC_KV4_B, V) / 50.0)
 
 
 # ---------------------------------------------------------------------------

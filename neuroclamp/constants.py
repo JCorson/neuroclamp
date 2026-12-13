@@ -27,6 +27,8 @@ DEFAULT_G_MSKV: float = 1.8  # Mainen-Sejnowski Kv max conductance, mS/cm² (#31
 DEFAULT_G_NAP: float = 0.5  # Persistent Na+ maximum conductance in mS/cm²
 # SNc-specific INaP (Drion 2011 V½=-65 mV); see make_snc_inap_channel.
 DEFAULT_G_NAP_SNC: float = 0.04
+# SNc Kv4.3 A-type K+ (Haddjeri-Hopkins 2021); see make_snc_kv4_channel.
+DEFAULT_G_KV4_SNC: float = 7.1
 DEFAULT_G_NAR: float = 0.3  # Resurgent Na+ maximum conductance in mS/cm²
 DEFAULT_G_IM: float = 0.5  # Muscarinic K+ maximum conductance in mS/cm²
 DEFAULT_G_IKIR: float = 0.2  # Inward rectifier K+ maximum conductance in mS/cm²
