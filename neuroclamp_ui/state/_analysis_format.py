@@ -3,10 +3,9 @@
 Each helper takes ``neuroclamp`` analysis dataclasses or :class:`Sweep` lists
 and returns display dicts: JSON-serializable ones ready for AnalysisState,
 and, from :func:`_build_phase_plane_data`, the traces the phase-plane figure
-is built from.  None
-of these functions touches Reflex state; they are extracted here so the
-sweep executor and ``SimulationState`` itself can remain focused on flow
-control rather than display formatting.
+is built from.  None of these functions touches Reflex state; they are
+extracted here so the sweep executor and ``SimulationState`` itself can
+remain focused on flow control rather than display formatting.
 """
 
 import logging
