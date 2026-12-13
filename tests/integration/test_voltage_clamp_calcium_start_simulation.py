@@ -29,18 +29,22 @@ CALCIUM_PRESETS = [THALAMIC_RELAY, CA1_PYRAMIDAL, DOPAMINERGIC, STN, TRN, PURKIN
 
 
 @pytest.mark.parametrize("backend", ["python", "rust"])
+@pytest.mark.parametrize("v_hold", [-70.0, -50.0])
 @pytest.mark.parametrize("preset_name", CALCIUM_PRESETS)
-def test_holding_segment_is_flat(preset_name: str, backend: Backend) -> None:
+def test_holding_segment_is_flat(
+    preset_name: str, v_hold: float, backend: Backend
+) -> None:
     """Holding at the first command voltage leaves Ca²⁺ and current unchanged.
 
     Args:
         preset_name: Neuron preset with Ca²⁺ dynamics.
+        v_hold: Holding voltage in mV; at -50 mV the Ca²⁺ channels conduct
+            more and the starting Ca²⁺ lies further from ``ca_rest``.
         backend: Simulation backend.
     """
     neuron = nc.NEURON_PRESETS[preset_name]()
-    result = nc.simulate_voltage_clamp(
-        neuron, np.full(2001, -70.0), backend=backend
-    )  # 50 ms
+    protocol = np.full(2001, v_hold)  # 50 ms
+    result = nc.simulate_voltage_clamp(neuron, protocol, backend=backend)
     ca_i = np.asarray(result["ca_i"])
     i_total = np.asarray(result["Itotal"])
     assert np.max(np.abs(ca_i - ca_i[0])) < 1e-12
