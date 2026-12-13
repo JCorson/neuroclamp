@@ -809,7 +809,14 @@ def compute_tau_v_point(
                 inactivation_converged = True
 
                 # Try double-exp; accept only if it clearly improves the fit
-                # and the two τ values are distinct.
+                # and the two τ values are distinct.  Neither τ may be shorter
+                # than one sample interval: a component that decays within a
+                # single sample fits only the first point of the window (the
+                # tail of the capacitive or gating transient at the peak) and
+                # is not channel kinetics.
+                sample_interval = float(t_inact[1] - t_inact[0])
+                double_floor = max(_TAU_FLOOR_MS, sample_interval)
+                double_lo_reject = double_floor * (1.0 + _TAU_BOUND_REJECT_FRACTION)
                 tau_fast_seed = max(_TAU_FLOOR_MS * 10.0, single_fit.tau_ms / 3.0)
                 tau_slow_seed = min(tau_max / 2.0, single_fit.tau_ms * 3.0)
                 if tau_slow_seed <= tau_fast_seed:
@@ -818,7 +825,7 @@ def compute_tau_v_point(
                     t_inact,
                     i_inact,
                     tau_seed=(tau_fast_seed, tau_slow_seed),
-                    tau_bounds=(_TAU_FLOOR_MS, tau_max),
+                    tau_bounds=(double_floor, tau_max),
                     amplitude_limit=a_hi,
                     offset_bounds=(c_lo, c_hi),
                 )
@@ -828,9 +835,8 @@ def compute_tau_v_point(
                     tau_slow = double_fit.tau_slow_ms
                     if (
                         rss_drop >= _DOUBLE_FIT_IMPROVEMENT
-                        and not _tau_is_bound_pinned(tau_fast)
+                        and tau_fast > double_lo_reject
                         and not _tau_is_bound_pinned(tau_slow)
-                        and tau_fast > 0.0
                         and tau_slow / tau_fast >= _DOUBLE_TAU_RATIO
                     ):
                         tau_inact = tau_fast

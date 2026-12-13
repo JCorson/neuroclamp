@@ -330,15 +330,30 @@ def test_double_exp_fit_orders_components_when_seeds_are_reversed():
     assert fit.amplitude_slow == pytest.approx(-2.0, rel=1e-4)
 
 
-def test_double_exp_fit_on_flat_window_does_not_raise():
-    """A constant window either fails cleanly or fits it exactly; it never raises."""
+def test_double_exp_fit_on_flat_window_fits_the_offset_exactly():
+    """A constant window is fit exactly by the offset, with no amplitude."""
     t = np.linspace(0.0, 10.0, 201)
     y = np.full_like(t, -3.0)
     fit = _fit_double(t, y, tau_seed=(1.0, 5.0))
-    if fit.converged:
-        assert fit.rss == pytest.approx(0.0, abs=1e-12)
-    else:
-        assert fit.rss == float("inf")
+    assert fit.converged is True
+    assert fit.rss == pytest.approx(0.0, abs=1e-12)
+    assert fit.offset + fit.amplitude_fast + fit.amplitude_slow == pytest.approx(-3.0)
+
+
+def test_double_exp_fit_rejects_offset_outside_its_bounds():
+    """A fit whose offset leaves ``offset_bounds`` is reported as failed."""
+    t = np.linspace(0.0, 60.0, 1201)
+    y = np.asarray(double_exp_decay(t, -7.0, 1.0, -2.0, 15.0, 4.0))
+    fit = _fit_double_exp_decay(
+        t,
+        y,
+        tau_seed=(0.5, 20.0),
+        tau_bounds=(_TAU_FLOOR_MS, 200.0),
+        amplitude_limit=100.0,
+        offset_bounds=(-1.0, 1.0),
+    )
+    assert fit.converged is False
+    assert fit.rss == float("inf")
 
 
 def test_double_exp_fit_with_non_finite_samples_fails():
@@ -645,6 +660,46 @@ def test_compute_tau_v_point_double_exp_accepted_when_clearly_biexponential():
     assert pt.tau_inactivation_slow_ms is not None
     assert pt.tau_inactivation_ms == pytest.approx(2.0, rel=0.10)
     assert pt.tau_inactivation_slow_ms == pytest.approx(30.0, rel=0.10)
+
+
+def test_compute_tau_v_point_resolves_a_fast_component_hidden_in_a_slow_decay():
+    """A decay with components at 1.65 and 14.3 ms is reported as double-exponential."""
+    t, i = _make_biexp_sweep(
+        a_fast=-4.0,
+        tau_fast=1.65,
+        a_slow=-6.0,
+        tau_slow=14.3,
+        stim_end=105.0,
+    )
+    pt = compute_tau_v_point(t, i, -40.0, 5.0, 105.0)
+    assert pt.inactivation_is_double is True
+    assert pt.tau_inactivation_ms == pytest.approx(1.65, rel=0.02)
+    assert pt.tau_inactivation_slow_ms == pytest.approx(14.3, rel=0.02)
+
+
+def test_compute_tau_v_point_never_reports_a_sub_sample_time_constant():
+    """A component faster than one sample interval is not reported as a τ.
+
+    The decay is a 0.15 ms inactivation plus a 0.012 ms component, sampled
+    every 0.025 ms, so the fast component only shapes the first sample after
+    the peak.  A double-exponential fit captures it exactly, but the point
+    reports the single-exponential τ instead.
+    """
+    sample_interval = 0.025
+    t, i = _make_biexp_sweep(
+        a_fast=-30.0,
+        tau_fast=0.012,
+        a_slow=-160.0,
+        tau_slow=0.15,
+        stim_end=25.0,
+        sample_freq_khz=1.0 / sample_interval,
+    )
+    pt = compute_tau_v_point(t, i, 40.0, 5.0, 25.0)
+    assert pt.inactivation_converged is True
+    assert pt.tau_inactivation_ms is not None
+    assert pt.inactivation_is_double is False
+    assert pt.tau_inactivation_ms > sample_interval
+    assert pt.tau_inactivation_ms == pytest.approx(0.15, rel=0.15)
 
 
 def test_compute_tau_v_point_double_exp_rejected_when_marginal():

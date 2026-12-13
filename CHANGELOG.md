@@ -159,12 +159,16 @@ listed under **Changed** or **Removed**.
   times faster across the voltage-clamp presets, and about 11 times faster on
   the slowest case, the Squid Giant Axon Na⁺ activation protocol. The
   two-exponential inactivation fit now finds two-component decays it used to
-  miss, so a few steps report a fast and slow τ_inactivation where they
-  reported one τ, each with a much closer fit to the trace: Cortical Pyramidal
-  I-V at −40 mV, Thalamic Relay and Thalamic Reticular I-V at −60 mV, and
-  Subthalamic Nucleus Na⁺ activation at −40 mV. Purkinje Na⁺ activation
-  changes at 10, 40, 50 and 60 mV. Other fitted time constants change by
-  less than 0.1%.
+  miss, so a few steps report a fast and a slow τ_inactivation where they
+  reported one τ, with a residual 48–99% smaller: Cortical
+  Pyramidal I-V at −40 mV, Thalamic Relay and Thalamic Reticular I-V at
+  −60 mV, Squid Giant Axon I-V at −20 mV, Subthalamic Nucleus Na⁺ activation
+  at −40 mV, and Purkinje Na⁺ activation at 50 and 60 mV. Neither component
+  of a two-exponential fit can now be faster than one sample interval, since
+  such a component describes only the first sample after the peak; Purkinje
+  Na⁺ activation at 10 mV therefore reports a single τ_inactivation of
+  0.159 ms in place of 0.156 ms plus a small 32 ms component. Other fitted
+  time constants change by less than 0.1%.
 - The app prepares the trace plot after a run faster, most of all for
   multi-sweep protocols: about 1.9 times faster for the Hippocampal CA1
   Steady-State Inactivation protocol (2.0 s down to 1.1 s on the server).
