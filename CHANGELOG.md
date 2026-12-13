@@ -52,11 +52,22 @@ listed under **Changed** or **Removed**.
   computed from the current settings. It is labeled **Resting potential**
   when that voltage is stable, and **Zero-current potential**, marked
   "(unstable)", for a cell that fires spontaneously and so has no resting
-  potential. It shows "—" when no such voltage is found.
+  potential. It shows "—" when no such voltage is found. When there are
+  several such voltages it shows the stable one nearest the preset voltage,
+  or, if none is stable, the unstable one nearest it.
 - `is_stable_equilibrium(neuron, v, ca_i)` reports whether an equilibrium,
   such as the one `find_coupled_equilibrium()` returns, is stable: a true
   resting potential that the cell stays at, rather than the zero-current
   point of a spontaneously firing cell.
+- `find_equilibria(neuron)` lists every zero-current equilibrium in a voltage
+  range (−100 to −20 mV by default), each with its Ca²⁺ and whether it is
+  stable, as an `Equilibrium` record. `find_resting_equilibrium(neuron)` picks
+  the stable one nearest the neuron's `v_rest`, or the unstable one nearest it
+  when none is stable. Unlike `find_coupled_equilibrium()`, whose answer
+  depends on the search range when a cell has several zero-current points (the
+  cortical pyramidal and thalamic relay presets have three each), these find
+  the resting potential wherever the range ends, as long as it contains the
+  resting potential.
 
 ### Changed
 
@@ -90,7 +101,10 @@ listed under **Changed** or **Removed**.
   concentration or a conductance. Spontaneously firing cells (Purkinje, SNc
   dopaminergic, subthalamic, thalamic reticular) have no stable resting
   potential and start from their preset voltage as before, as does a cell for
-  which no resting potential is found. Exported CSV
+  which no resting potential is found. When the currents cancel at more than
+  one voltage, as in the cortical pyramidal cell at 4 mM K_out or the
+  subthalamic cell with doubled K⁺ leak, the run starts at the stable one
+  nearest the preset voltage. Exported CSV
   metadata records the computed starting voltage as `v_rest`. In continuous
   mode, this applies to the first run and to restarts after loading a
   different neuron.

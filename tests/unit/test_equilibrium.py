@@ -1,12 +1,18 @@
 """Tests for the equilibrium module."""
 
+import math
 import warnings
+from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
 
 from neuroclamp import (
+    Equilibrium,
+    equilibrium,
     find_coupled_equilibrium,
+    find_equilibria,
+    find_resting_equilibrium,
     find_zero_current_voltage,
     is_stable_equilibrium,
 )
@@ -66,42 +72,33 @@ def test_find_zero_current_voltage_no_bracket() -> None:
 
 
 # TRN is excluded: Huguenard & Prince kinetics (VT=−67 mV) + ICaT window
-# current create an I_total(V) profile that approaches zero near −80 mV but
-# without a sign change detectable by Brent's method in the default search
-# range (−100 to −20 mV).  The only clear sign change in [−100, −20] is the
-# Na/K balance at −37 mV, not the physiological rest at −80 mV.
-# The resting potential is maintained dynamically (ICaT window current balanced
-# by mixed Na⁺/K⁺ leak), but does not manifest as a Brent-findable zero
-# crossing in the default search range.  See test_all_presets_stable_at_rest
-# in test_current_clamp.py for the 50 ms stability verification.
+# current bring I_total(V) close to zero near −80 mV without crossing it (the
+# closest approach is about −0.15 µA/cm² near −75 mV).  The only zero-current
+# point in [−100, −20] is the Na/K balance at −34.8 mV, which is unstable: the
+# cell is a pacemaker.  See test_all_presets_stable_at_rest in
+# test_current_clamp.py for the 50 ms stability verification.
 #
-# PURKINJE is excluded: with Ih added the cell is an autonomous oscillator
-# with NO stable zero-current equilibrium anywhere in the physiological range.
+# PURKINJE is excluded: with Ih added the cell is an autonomous oscillator.
 # Ih (half-activation ≈ −82 mV) provides a large inward current at all
-# subthreshold voltages, so I_total has no sign change.  v_rest = −65 mV is
-# the simulation starting point (near the INaP threshold), not an equilibrium.
-# See test_fires_spontaneously in tests/integration/test_purkinje.py.
+# subthreshold voltages, so the only zero-current point in [−100, −20] is an
+# unstable one near −40.6 mV.  v_rest = −65 mV is the simulation starting
+# point (near the INaP threshold), not an equilibrium.  See
+# test_fires_spontaneously in tests/integration/test_purkinje.py.
 #
 # DOPAMINERGIC is excluded: it is a pacemaker, so its v_rest of −67.5 mV sits at
 # an unstable zero-current point rather than a resting equilibrium.  That
 # point is covered by test_dopaminergic_zero_current_point below.
 #
-# CORTICAL_PYRAMIDAL is excluded: after the #311 fix replaced the Pospischil
-# delayed rectifier with the slow Mainen-Sejnowski Kv (closed at rest, opens
-# only above ~0 mV) as the sole K conductance, the cell has no active outward
-# current at depolarized voltages.  Pospischil Na's window current drives
-# I_total(V=-20 mV) negative, so the default bracket [-100, -20] no longer
-# spans a sign change at the resting equilibrium near -70 mV (additional
-# zero crossings appear between -65 and -50 mV).  The cell rests stably at
-# -70 mV in simulation, verified by test_no_spontaneous_firing in
-# tests/integration/test_cortical_pyramidal.py and test_all_presets_stable_at_rest.
+# CORTICAL_PYRAMIDAL is excluded: it has three zero-current points in
+# [−100, −20] (−70.03 mV stable, −57.67 and −27.82 mV unstable), and which one
+# find_coupled_equilibrium returns depends on the search range.  Its stable
+# rest is covered by test_find_resting_equilibrium_quiescent_presets.
 #
-# STN is excluded post-#305: the autonomous-pacemaker preset uses INaP and Ih
-# to destabilize rest near −60 mV, and the Mainen-Sejnowski Kv replaces the
-# Otsuka K factory as the sole delayed rectifier (closed at rest).  I_total
-# has no Brent-findable root in the default [−100, −20] mV bracket — the cell
-# fires spontaneously from v_rest = −60 mV.  See test_stn_spontaneous_pacemaking
-# in tests/integration/test_stn.py and test_all_presets_stable_at_rest.
+# STN is excluded: it is an autonomous pacemaker, with INaP and Ih
+# destabilizing rest.  Its three zero-current points in [−100, −20] (−65.93,
+# −60.38 and −37.06 mV) are all unstable, and the cell fires spontaneously
+# from v_rest = −60 mV.  See test_stn_spontaneous_pacemaking in
+# tests/integration/test_stn.py.
 _EQUILIBRIUM_PRESET_NAMES = [
     p
     for p in NEURON_PRESET_NAMES
@@ -311,3 +308,238 @@ def test_is_stable_equilibrium_accepts_zero_calcium() -> None:
     neuron = NEURON_PRESETS[CA1_PYRAMIDAL]()
     assert neuron.calcium_dynamics is not None
     assert isinstance(is_stable_equilibrium(neuron, -65.0, 0.0), bool)
+
+
+_MULTI_ROOT_CASES = [
+    (CORTICAL_PYRAMIDAL, [(-70.033, True), (-57.674, False), (-27.824, False)]),
+    (THALAMIC_RELAY, [(-69.255, True), (-39.719, False), (-23.436, False)]),
+    (STN, [(-65.928, False), (-60.376, False), (-37.056, False)]),
+]
+
+
+@pytest.mark.parametrize(("preset_name", "expected"), _MULTI_ROOT_CASES)
+def test_find_equilibria_lists_every_zero_current_point(
+    preset_name: str, expected: list[tuple[float, bool]]
+) -> None:
+    """Every zero-current point in the range is found, in voltage order.
+
+    Args:
+        preset_name: Name of a preset with several zero-current points.
+        expected: Voltage in mV and stability of each point.
+    """
+    equilibria = find_equilibria(NEURON_PRESETS[preset_name]())
+    assert [eq.v for eq in equilibria] == pytest.approx(
+        [v for v, _ in expected], abs=0.01
+    )
+    assert [eq.stable for eq in equilibria] == [stable for _, stable in expected]
+
+
+@pytest.mark.parametrize("preset_name", NEURON_PRESET_NAMES)
+def test_find_equilibria_points_have_zero_current(preset_name: str) -> None:
+    """The current vanishes at every point found, with Ca²⁺ at the point's value.
+
+    Args:
+        preset_name: Name of a neuron preset.
+    """
+    neuron = NEURON_PRESETS[preset_name]()
+    equilibria = find_equilibria(neuron)
+    assert equilibria
+    for eq in equilibria:
+        assert abs(_total_ionic_current(neuron, eq.v, eq.ca_i)) < 1e-4
+
+
+_SINGLE_ROOT_PRESET_NAMES = [
+    SQUID_GIANT_AXON,
+    FAST_SPIKING_INTERNEURON,
+    CA1_PYRAMIDAL,
+    PURKINJE,
+    DOPAMINERGIC,
+    TRN,
+]
+
+
+@pytest.mark.parametrize("preset_name", _SINGLE_ROOT_PRESET_NAMES)
+def test_find_equilibria_agrees_with_coupled_equilibrium_on_a_single_root(
+    preset_name: str,
+) -> None:
+    """With one zero-current point, both searches find the same point.
+
+    Args:
+        preset_name: Name of a preset with one zero-current point in range.
+    """
+    neuron = NEURON_PRESETS[preset_name]()
+    v_eq, ca_eq = find_coupled_equilibrium(neuron)
+    (eq,) = find_equilibria(neuron)
+    assert eq.v == pytest.approx(v_eq, abs=1e-6)
+    assert eq.ca_i == pytest.approx(ca_eq, rel=1e-6)
+    assert eq.stable == is_stable_equilibrium(neuron, v_eq, ca_eq)
+
+
+def test_find_equilibria_does_not_depend_on_the_range() -> None:
+    """A wider range finds the same points, where Brent's method lands elsewhere.
+
+    Over −120 to +40 mV, Brent's method returns the cortical pyramidal cell's
+    unstable point near −28 mV instead of its rest near −70 mV.
+    """
+    neuron = NEURON_PRESETS[CORTICAL_PYRAMIDAL]()
+    assert find_zero_current_voltage(neuron, -120.0, 40.0) == pytest.approx(
+        -27.82, abs=0.01
+    )
+    narrow = find_equilibria(neuron)
+    wide = find_equilibria(neuron, -120.0, 40.0)
+    assert [eq.v for eq in wide] == pytest.approx([eq.v for eq in narrow], abs=1e-6)
+    assert find_resting_equilibrium(neuron, -120.0, 40.0).v == pytest.approx(
+        -70.03, abs=0.01
+    )
+
+
+def test_find_equilibria_empty_without_a_zero_current_point() -> None:
+    """A cell whose current never changes sign in the range has no equilibria."""
+    neuron = replace(NEURON_PRESETS[CORTICAL_PYRAMIDAL](), K_out=50.0)
+    assert find_equilibria(neuron) == ()
+
+
+def test_find_equilibria_invalid_range() -> None:
+    """ValueError is raised when v_min >= v_max."""
+    with pytest.raises(ValueError, match="v_min"):
+        find_equilibria(Neuron(), v_min=-50.0, v_max=-80.0)
+
+
+@pytest.mark.parametrize("step", [0.0, -1.0, float("nan")])
+def test_find_equilibria_invalid_step(step: float) -> None:
+    """ValueError is raised when the grid step is not positive.
+
+    Args:
+        step: An invalid grid spacing in mV.
+    """
+    with pytest.raises(ValueError, match="step"):
+        find_equilibria(Neuron(), step=step)
+
+
+def test_find_equilibria_step_wider_than_the_range() -> None:
+    """A step wider than the range scans the range as a single interval."""
+    neuron = NEURON_PRESETS[SQUID_GIANT_AXON]()
+    (eq,) = find_equilibria(neuron, step=1000.0)
+    assert eq.v == pytest.approx(find_equilibria(neuron)[0].v, abs=1e-6)
+
+
+@pytest.mark.parametrize("preset_name", _RESTING_PRESET_NAMES)
+def test_find_resting_equilibrium_quiescent_presets(preset_name: str) -> None:
+    """A quiescent preset's resting equilibrium is stable and at its v_rest.
+
+    Args:
+        preset_name: Name of a quiescent neuron preset.
+    """
+    neuron = NEURON_PRESETS[preset_name]()
+    eq = find_resting_equilibrium(neuron)
+    assert eq.stable
+    assert eq.v == pytest.approx(neuron.v_rest, abs=0.5)
+
+
+def test_find_resting_equilibrium_prefers_a_stable_point() -> None:
+    """A stable point is chosen over an unstable one nearer the search's end.
+
+    At K_out = 4 mM, Brent's method over the default range lands on the
+    cortical pyramidal cell's unstable point near −27.5 mV, while the cell
+    rests near −68.6 mV.
+    """
+    neuron = replace(NEURON_PRESETS[CORTICAL_PYRAMIDAL](), K_out=4.0)
+    v_brent, _ = find_coupled_equilibrium(neuron)
+    assert v_brent == pytest.approx(-27.52, abs=0.01)
+    eq = find_resting_equilibrium(neuron)
+    assert eq.stable
+    assert eq.v == pytest.approx(-68.57, abs=0.01)
+
+
+def test_find_resting_equilibrium_without_a_stable_point() -> None:
+    """With no stable point, the unstable point nearest v_rest is chosen."""
+    eq = find_resting_equilibrium(NEURON_PRESETS[STN]())
+    assert not eq.stable
+    assert eq.v == pytest.approx(-60.38, abs=0.01)
+
+
+def test_find_resting_equilibrium_raises_without_a_point() -> None:
+    """ValueError is raised when the range holds no zero-current point."""
+    neuron = replace(NEURON_PRESETS[CORTICAL_PYRAMIDAL](), K_out=50.0)
+    with pytest.raises(ValueError, match="no zero-current"):
+        find_resting_equilibrium(neuron)
+
+
+def _use_current(
+    monkeypatch: pytest.MonkeyPatch, current: Callable[[float], float]
+) -> None:
+    """Make the equilibrium scan see *current* in place of the neuron's.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        current: Total ionic current in µA/cm² as a function of voltage in mV.
+    """
+    monkeypatch.setattr(equilibrium, "_coupled_current", lambda neuron: current)
+
+
+def test_find_equilibria_reports_a_zero_on_a_grid_point_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A zero that falls exactly on grid points, the ends included, is found once.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    _use_current(monkeypatch, lambda v: (v + 100.0) * (v + 60.0) * (v + 20.0))
+    equilibria = find_equilibria(Neuron())
+    assert [eq.v for eq in equilibria] == [-100.0, -60.0, -20.0]
+
+
+def test_find_equilibria_skips_an_infinite_current(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A jump through infinity is not a zero of the current.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    _use_current(monkeypatch, lambda v: math.inf if v < -50.0 else -math.inf)
+    assert find_equilibria(Neuron()) == ()
+
+
+def test_find_equilibria_finds_a_zero_of_a_tiny_current(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sign change is found even where the product of the ends underflows.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    _use_current(monkeypatch, lambda v: 1e-200 * (v + 50.5))
+    (eq,) = find_equilibria(Neuron())
+    assert eq.v == pytest.approx(-50.5, abs=1e-6)
+
+
+def test_find_resting_equilibrium_breaks_a_tie_toward_hyperpolarized(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Of two stable points equally near v_rest, the lower voltage is chosen.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    lower = Equilibrium(-70.0, 1e-4, True)
+    upper = Equilibrium(-50.0, 1e-4, True)
+    monkeypatch.setattr(
+        equilibrium, "find_equilibria", lambda *args, **kwargs: (lower, upper)
+    )
+    neuron = replace(Neuron(), v_rest=-60.0)
+    assert find_resting_equilibrium(neuron) == lower
+
+
+@pytest.mark.parametrize("bounds", [(math.nan, -20.0), (-100.0, math.inf)])
+def test_find_equilibria_rejects_a_non_finite_range(
+    bounds: tuple[float, float],
+) -> None:
+    """ValueError is raised when a bound of the range is not finite.
+
+    Args:
+        bounds: The (v_min, v_max) range to search.
+    """
+    with pytest.raises(ValueError, match="finite"):
+        find_equilibria(Neuron(), *bounds)

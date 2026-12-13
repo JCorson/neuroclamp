@@ -91,6 +91,12 @@ the cell would stay at that voltage:
 A dash means none was found between −100 and −20 mV, for example when most
 conductances are switched off.
 
+The currents can cancel at more than one voltage. The cortical pyramidal and
+thalamic relay neurons, for example, each have a stable resting potential and
+two unstable points at more depolarized voltages. The row then shows the stable
+voltage nearest the preset's voltage, and runs start there. When none is
+stable, it shows the unstable voltage nearest the preset's voltage.
+
 Changing a concentration or a conductance can move a cell from one case to the
 other. For example, enough extra K⁺ leak stops a pacemaker firing and gives it
 a resting potential, as does reducing the persistent Na⁺ current of the SNc

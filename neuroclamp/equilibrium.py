@@ -7,6 +7,7 @@ steady-state gating variables.
 
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -48,6 +49,22 @@ def _total_ionic_current(neuron: "Neuron", V: float, ca_i: float) -> float:
     )
 
 
+def _check_range(v_min: float, v_max: float) -> None:
+    """Check that a voltage range is finite and not empty.
+
+    Args:
+        v_min: Lower bound of the range in mV.
+        v_max: Upper bound of the range in mV.
+
+    Raises:
+        ValueError: If either bound is not finite, or *v_min* >= *v_max*.
+    """
+    if not (math.isfinite(v_min) and math.isfinite(v_max)):
+        raise ValueError(f"v_min ({v_min}) and v_max ({v_max}) must be finite.")
+    if v_min >= v_max:
+        raise ValueError(f"v_min ({v_min}) must be less than v_max ({v_max}).")
+
+
 def _check_bracket(
     current: Callable[[float], float], v_min: float, v_max: float
 ) -> None:
@@ -59,11 +76,10 @@ def _check_bracket(
         v_max: Upper bound of the range in mV.
 
     Raises:
-        ValueError: If *v_min* >= *v_max*, or the current has the same sign at
-            both ends.
+        ValueError: If either bound is not finite, if *v_min* >= *v_max*, or
+            if the current has the same sign at both ends.
     """
-    if v_min >= v_max:
-        raise ValueError(f"v_min ({v_min}) must be less than v_max ({v_max}).")
+    _check_range(v_min, v_max)
 
     f_min = current(v_min)
     f_max = current(v_max)
@@ -99,6 +115,11 @@ def find_zero_current_voltage(
     Pass an explicit value (e.g. from
     :func:`find_coupled_equilibrium`) when you need to evaluate the
     zero-current voltage at a specific Ca²⁺ concentration.
+
+    When the range holds several zero-current voltages, Brent's method
+    returns one of them, and which one depends on the range.  Use
+    :func:`find_equilibria` to list them all, or
+    :func:`find_resting_equilibrium` to pick the resting potential.
 
     Args:
         neuron: The conductance-based neuron model.
@@ -162,9 +183,10 @@ def find_coupled_equilibrium(
 
     The conditions are coupled because the Ca²⁺ reversal potential depends on
     ``ca_i`` (dynamic E_Ca) and Ca²⁺-activated currents depend on it too.
-    When the range holds several equilibria, one of them is returned; use
-    :func:`is_stable_equilibrium` to tell a resting potential from an unstable
-    point.
+    When the range holds several equilibria, one of them is returned, and
+    which one depends on the range.  Use :func:`find_equilibria` to list them
+    all, or :func:`find_resting_equilibrium` to pick the stable one nearest
+    ``neuron.v_rest``.
 
     The returned ``(V_ss, ca_i_ss)`` pair is the correct starting point for
     :func:`~neuroclamp.simulate_current_clamp` so that the simulation does
@@ -251,17 +273,7 @@ def _solve_coupled_equilibrium(
         V_fixed = find_zero_current_voltage(neuron, v_min, v_max, tol, ca_i=ca_i_fixed)
         return _CoupledSolution(V_fixed, ca_i_fixed, True)
 
-    def current(V: float) -> float:
-        """Return the total ionic current at V with Ca²⁺ at steady state.
-
-        Args:
-            V: Membrane voltage in mV.
-
-        Returns:
-            Total ionic current in µA/cm².
-        """
-        return _total_ionic_current(neuron, V, _steady_state_calcium(neuron, V))
-
+    current = _coupled_current(neuron)
     _check_bracket(current, v_min, v_max)
     v, result = brentq(
         current,
@@ -273,6 +285,207 @@ def _solve_coupled_equilibrium(
         disp=False,
     )
     return _CoupledSolution(v, _steady_state_calcium(neuron, v), result.converged)
+
+
+def _equilibrium_ca_i(neuron: "Neuron", v: float) -> float:
+    """Return the intracellular Ca²⁺ at rest at a voltage.
+
+    Args:
+        neuron: The conductance-based neuron model.
+        v: Membrane voltage in mV.
+
+    Returns:
+        The steady-state Ca²⁺ at *v* in mM with Ca²⁺ dynamics, otherwise
+        ``neuron.Ca_in``, which is held fixed.
+    """
+    if neuron.calcium_dynamics is None:
+        return neuron.Ca_in
+    return _steady_state_calcium(neuron, v)
+
+
+def _coupled_current(neuron: "Neuron") -> Callable[[float], float]:
+    """Return the total ionic current with Ca²⁺ at rest, as a function of V.
+
+    A voltage where this current is zero is an equilibrium of the whole
+    current-clamp system: every gate and, with Ca²⁺ dynamics, Ca²⁺ itself
+    sit at their steady state for that voltage.
+
+    Args:
+        neuron: The conductance-based neuron model.
+
+    Returns:
+        A function from membrane voltage in mV to total ionic current in
+        µA/cm².
+    """
+
+    def current(V: float) -> float:
+        """Return the total ionic current at V with Ca²⁺ at rest.
+
+        Args:
+            V: Membrane voltage in mV.
+
+        Returns:
+            Total ionic current in µA/cm².
+        """
+        return _total_ionic_current(neuron, V, _equilibrium_ca_i(neuron, V))
+
+    return current
+
+
+@dataclass(frozen=True)
+class Equilibrium:
+    """A zero-current equilibrium of the current-clamp system.
+
+    Attributes:
+        v: Membrane voltage in mV at which the total ionic current is zero.
+        ca_i: Intracellular Ca²⁺ in mM at rest at *v*: the Ca²⁺ steady state
+            with Ca²⁺ dynamics, otherwise ``neuron.Ca_in``.
+        stable: Whether the equilibrium is stable, as reported by
+            :func:`is_stable_equilibrium`.  A stable equilibrium is a
+            resting potential; an unstable one is a point the cell moves
+            away from, such as the zero-current point of a pacemaker.
+    """
+
+    v: float
+    ca_i: float
+    stable: bool
+
+
+def find_equilibria(
+    neuron: "Neuron",
+    v_min: float = -100.0,
+    v_max: float = -20.0,
+    tol: float = 1e-6,
+    step: float = 1.0,
+) -> tuple[Equilibrium, ...]:
+    """Find every zero-current equilibrium of a neuron in a voltage range.
+
+    The total ionic current, with every gate and Ca²⁺ at its steady state
+    (as in :func:`find_coupled_equilibrium`), is sampled on a grid spanning
+    the range with a spacing of at most *step*.  Each grid interval over
+    which the current changes sign is solved with Brent's method, and each
+    root is checked with :func:`is_stable_equilibrium`.
+
+    A cell can have several equilibria: the cortical pyramidal and thalamic
+    relay presets each have three in the default range, of which only the
+    most hyperpolarized one is stable.  Unlike
+    :func:`find_coupled_equilibrium`, the result does not depend on where the
+    range ends, as long as the range holds the equilibria.
+
+    The scan finds a root only where the current changes sign between grid
+    points.  It misses a root where the current touches zero without
+    crossing it, and a pair of roots closer together than *step* (which
+    occurs near the voltage where two equilibria merge as a parameter
+    changes).  Reduce *step* to resolve such roots.  Intervals where the
+    current is not finite are skipped.
+
+    Args:
+        neuron: The conductance-based neuron model.
+        v_min: Lower bound of the voltage range in mV.
+        v_max: Upper bound of the voltage range in mV.
+        tol: Convergence tolerance of each root in mV.
+        step: Largest spacing of the scan grid in mV.
+
+    Returns:
+        The equilibria in order of increasing voltage; empty if the current
+        does not change sign in the range.
+
+    Raises:
+        ValueError: If *v_min* or *v_max* is not finite, if *v_min* >= *v_max*,
+            or if *step* is not positive.
+        RuntimeError: If the root search in an interval does not converge.
+
+    Example:
+        ```python
+        for eq in find_equilibria(neuron):
+            print(f"{eq.v:.2f} mV", "stable" if eq.stable else "unstable")
+        ```
+    """
+    _check_range(v_min, v_max)
+    if not step > 0.0:
+        raise ValueError(f"step ({step}) must be positive.")
+
+    current = _coupled_current(neuron)
+    n_intervals = max(1, math.ceil((v_max - v_min) / step))
+    grid = np.linspace(v_min, v_max, n_intervals + 1)
+    values = np.array([current(float(v)) for v in grid])
+
+    # A grid point where the current is exactly zero is a root in its own
+    # right, so the intervals it bounds are not solved again.  Signs are
+    # compared directly rather than through the product of the ends, which
+    # can underflow to -0.0; an interval with a non-finite end is skipped.
+    lo, hi = values[:-1], values[1:]
+    crossing = (
+        np.isfinite(lo)
+        & np.isfinite(hi)
+        & (lo != 0.0)
+        & (hi != 0.0)
+        & (np.signbit(lo) != np.signbit(hi))
+    )
+    on_grid = [float(v) for v in grid[values == 0.0]]
+    solved = [
+        float(brentq(current, float(grid[i]), float(grid[i + 1]), xtol=tol))
+        for i in np.flatnonzero(crossing)
+    ]
+    roots = sorted(on_grid + solved)
+
+    equilibria = []
+    for v in roots:
+        ca_i = float(_equilibrium_ca_i(neuron, v))
+        equilibria.append(Equilibrium(v, ca_i, is_stable_equilibrium(neuron, v, ca_i)))
+    return tuple(equilibria)
+
+
+def find_resting_equilibrium(
+    neuron: "Neuron",
+    v_min: float = -100.0,
+    v_max: float = -20.0,
+    tol: float = 1e-6,
+    step: float = 1.0,
+) -> Equilibrium:
+    """Find the zero-current equilibrium that is the neuron's resting state.
+
+    Lists the equilibria with :func:`find_equilibria` and picks the one
+    nearest ``neuron.v_rest`` among the stable ones.  When none is stable, as
+    for a pacemaker, it picks the one nearest ``neuron.v_rest`` among all of
+    them, so the result can be unstable: check :attr:`Equilibrium.stable`
+    before starting a simulation there.  When two are equally near, the more
+    hyperpolarized one is picked.
+
+    Args:
+        neuron: The conductance-based neuron model.
+        v_min: Lower bound of the voltage range in mV.
+        v_max: Upper bound of the voltage range in mV.
+        tol: Convergence tolerance of each root in mV.
+        step: Largest spacing of the scan grid in mV; see
+            :func:`find_equilibria`.
+
+    Returns:
+        The chosen equilibrium.
+
+    Raises:
+        ValueError: If the range holds no equilibrium, if *v_min* or *v_max*
+            is not finite, if *v_min* >= *v_max*, or if *step* is not
+            positive.
+        RuntimeError: If the root search in an interval does not converge.
+
+    Example:
+        ```python
+        eq = find_resting_equilibrium(neuron)
+        if eq.stable:
+            neuron = replace(neuron, v_rest=eq.v)
+        ```
+    """
+    equilibria = find_equilibria(neuron, v_min, v_max, tol, step)
+    if not equilibria:
+        raise ValueError(
+            f"The total ionic current does not change sign between "
+            f"{v_min} and {v_max} mV, so there is no zero-current "
+            "equilibrium in that range."
+        )
+    stable = [eq for eq in equilibria if eq.stable]
+    candidates = stable or list(equilibria)
+    return min(candidates, key=lambda eq: abs(eq.v - neuron.v_rest))
 
 
 def is_stable_equilibrium(neuron: "Neuron", v: float, ca_i: float) -> bool:

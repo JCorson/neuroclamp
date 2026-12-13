@@ -90,7 +90,10 @@ from .constants import (
 )
 from .electrochemistry import goldman_potential, nernst_potential
 from .equilibrium import (
+    Equilibrium,
     find_coupled_equilibrium,
+    find_equilibria,
+    find_resting_equilibrium,
     find_zero_current_voltage,
     is_stable_equilibrium,
 )
@@ -208,7 +211,10 @@ __all__ = [
     "resolve_backend",
     "nernst_potential",
     "goldman_potential",
+    "Equilibrium",
     "find_coupled_equilibrium",
+    "find_equilibria",
+    "find_resting_equilibrium",
     "find_zero_current_voltage",
     "is_stable_equilibrium",
     "build_current_protocol",

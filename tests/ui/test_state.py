@@ -2629,7 +2629,7 @@ def test_zero_current_potential_display_without_a_root() -> None:
 @pytest.mark.parametrize(
     ("preset_name", "label", "expected"),
     [
-        (STN, "Zero-current potential", "-37.06 mV (unstable)"),
+        (STN, "Zero-current potential", "-60.38 mV (unstable)"),
         (DOPAMINERGIC, "Zero-current potential", "-67.45 mV (unstable)"),
     ],
 )

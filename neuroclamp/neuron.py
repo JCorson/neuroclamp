@@ -48,7 +48,7 @@ class Neuron:
             voltage.  It does not set the resting potential: the cell
             settles to the zero-current potential fixed by its
             conductances and reversal potentials (see
-            :func:`~neuroclamp.find_coupled_equilibrium`).  Voltage-clamp
+            :func:`~neuroclamp.find_resting_equilibrium`).  Voltage-clamp
             runs start from the first command voltage instead, with the
             gates and any Ca²⁺ dynamics at steady state there.
         Na_out: Extracellular sodium concentration in mM.

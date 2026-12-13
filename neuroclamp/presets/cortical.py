@@ -124,13 +124,12 @@ def make_cortical_pyramidal() -> Neuron:
         the split is nearly pure K⁺ leak (g_KL ≈ 0.0496, g_NaL ≈ 0.0004).
         K_out=3.32 gives E_K ≈ −100 mV (Pospischil target).
 
-    Known limitations:
-        - ``find_zero_current_voltage`` with the default bracket [−100, −20]
-          cannot find a unique zero: the slow M-S Kv contributes little outward
-          current at −20 mV, so the bracket is not bounded by opposite-sign
-          currents.  The cell rests stably at −70 mV in simulation, but the
-          static-gating equilibrium analysis fails — see the
-          ``test_find_zero_current_voltage_all_presets`` exclusion.
+    Zero-current points:
+        The steady-state current is zero at three voltages in [−100, −20] mV:
+        the stable rest at −70.0 mV and unstable points near −57.7 and
+        −27.8 mV, where the Na⁺ window current outweighs the slow M-S Kv.
+        ``find_resting_equilibrium`` picks the stable rest; which point
+        ``find_zero_current_voltage`` returns depends on its search range.
 
     References:
         - Pospischil et al. (2008), Biol. Cybern. 99:427 (Traub-Miles Na)

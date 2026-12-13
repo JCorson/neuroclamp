@@ -152,7 +152,7 @@ def make_ca1_pyramidal() -> Neuron:
         matching the high input resistance of CA1 pyramidal cells in slice
         recordings.  ca_init is the coupled (V, ca_i) equilibrium at
         v_rest=−65 mV (ICaT window current elevates ca_i above ca_rest); use
-        ``find_coupled_equilibrium`` to recompute if channel parameters change.
+        ``find_resting_equilibrium`` to recompute if channel parameters change.
 
     References:
         - Pospischil et al. (2008), Biol. Cybern. 99:427 (Traub-Miles Na/K)
@@ -192,7 +192,7 @@ def make_ca1_pyramidal() -> Neuron:
         # feed the pool; the small alpha_ca keeps the per-AP rise below IKCa
         # K_d=1 µM so IKCa activates gradually over the train as a SFA driver.
         # ca_init is the coupled (V, ca_i) equilibrium at v_rest=−65 mV.
-        # Use find_coupled_equilibrium to recompute if channel parameters change.
+        # Use find_resting_equilibrium to recompute if channel parameters change.
         calcium_dynamics=CalciumDynamics(
             alpha_ca=5e-6, tau_ca=_TAU_CA_MS, ca_rest=1e-4, ca_init=2.5845e-4
         ),

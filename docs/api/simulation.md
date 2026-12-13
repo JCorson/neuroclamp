@@ -36,3 +36,9 @@ plus the electrochemistry and equilibrium helpers.
 ::: neuroclamp.find_coupled_equilibrium
 
 ::: neuroclamp.is_stable_equilibrium
+
+::: neuroclamp.Equilibrium
+
+::: neuroclamp.find_equilibria
+
+::: neuroclamp.find_resting_equilibrium
