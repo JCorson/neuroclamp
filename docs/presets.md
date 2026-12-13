@@ -168,6 +168,8 @@ if neuroclamp.is_stable_equilibrium(neuron, v_ss, ca_ss):
 ```
 
 For a neuron with Ca²⁺ dynamics, also set the dynamics' `ca_init` to `ca_ss`.
+`ca_init` applies to current clamp only: a voltage-clamp run starts Ca²⁺,
+like the gates, at steady state at its first command voltage.
 `find_coupled_equilibrium` raises `ValueError` when no such voltage lies in
 its search range (−100 to −20 mV by default), and warns when its root search
 does not converge; in both cases, keep the preset's `v_rest`.

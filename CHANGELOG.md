@@ -172,6 +172,19 @@ listed under **Changed** or **Removed**.
 
 ### Fixed
 
+- A voltage-clamp run of a neuron with Ca²⁺ dynamics now starts intracellular
+  Ca²⁺ where its dynamics rest at the first command voltage, as the gates
+  already do, instead of at `ca_rest`. The holding segment is now flat; before,
+  Ca²⁺ and the Ca²⁺-dependent currents drifted during the hold, and the wrong
+  starting Ca²⁺ carried into the test steps through E_Ca and Ca²⁺-activated
+  K⁺ channels. This changes `simulate_voltage_clamp()`,
+  `simulate_voltage_clamp_batch()` (each sweep at its own first voltage),
+  `simulate_voltage_clamp_from_state()` when `initial_ca_i` is not given, and
+  voltage-clamp runs in the app, for the Purkinje, SNc dopaminergic, thalamic
+  relay, CA1 pyramidal, subthalamic and thalamic reticular presets. On the I-V
+  curve, peak step currents change by up to about 15% for the thalamic relay
+  and thalamic reticular neurons and more for the SNc dopaminergic neuron.
+  `ca_init` still sets the starting Ca²⁺ of current-clamp runs only.
 - `find_coupled_equilibrium()` now converges for cells whose search alternated
   between two voltages without settling, such as the SNc dopaminergic neuron.
   The meaning of its `max_iter` argument has changed with the new method: it
