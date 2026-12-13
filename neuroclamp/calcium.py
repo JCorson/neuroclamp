@@ -36,7 +36,7 @@ class CalciumDynamics:
             the true resting Ca2+ concentration differs from *ca_rest* due to
             persistent window currents at the resting potential (i.e. the
             coupled (V, Ca2+) equilibrium has ca_i > ca_rest).  Use
-            :func:`~neuroclamp.find_coupled_equilibrium` to compute the
+            :func:`~neuroclamp.find_resting_equilibrium` to compute the
             correct value.  Voltage-clamp runs do not use it: they start
             Ca2+ where these dynamics rest at the first command voltage.
 

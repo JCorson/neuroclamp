@@ -142,7 +142,7 @@ def make_thalamic_relay() -> Neuron:
         v_rest and ca_init are the coupled (V, ca_i) equilibrium at rest:
         the ICaT window current elevates ca_i above ca_rest even at v_rest.
         If g_CaT, g_Ih, or the ICaT factory are ever retuned, re-run
-        ``find_coupled_equilibrium`` to recompute v_rest, g_KL, and ca_init.
+        ``find_resting_equilibrium`` to recompute v_rest, g_KL, and ca_init.
 
     References:
         - McCormick & Huguenard (1992), J. Neurophysiol. 68:1384 (TC Na/K/ICaT)
@@ -167,8 +167,9 @@ def make_thalamic_relay() -> Neuron:
             make_ih_channel(g_max=1.0),
         ),
         # ca_init is the coupled (V, ca_i) equilibrium at v_rest — ICaT window
-        # current at rest elevates ca_i above ca_rest.  Use find_coupled_equilibrium
-        # to recompute if CalciumDynamics or channel parameters change.
+        # current at rest elevates ca_i above ca_rest.  Use
+        # find_resting_equilibrium to recompute if CalciumDynamics or channel
+        # parameters change.
         calcium_dynamics=CalciumDynamics(
             alpha_ca=2.6e-5, tau_ca=_TAU_CA_MS, ca_rest=1e-4, ca_init=6.9107e-4
         ),

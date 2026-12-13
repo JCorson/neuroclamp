@@ -66,7 +66,8 @@ listed under **Changed** or **Removed**.
   when none is stable. Unlike `find_coupled_equilibrium()`, whose answer
   depends on the search range when a cell has several zero-current points (the
   cortical pyramidal and thalamic relay presets have three each), these find
-  the resting potential wherever the range ends.
+  the resting potential wherever the range ends, as long as it contains the
+  resting potential.
 
 ### Changed
 
