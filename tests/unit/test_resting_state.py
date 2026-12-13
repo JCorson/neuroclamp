@@ -99,18 +99,15 @@ def test_starting_point_reports_snc_zero_current_potential() -> None:
     assert not point.stable
 
 
-def _stn_with_scaled_k_leak(scale: float) -> Neuron:
-    """Return the STN preset with its K⁺ leak conductance scaled.
-
-    Args:
-        scale: Factor applied to the KL channel's ``g_max``.
+def _stn_with_doubled_k_leak() -> Neuron:
+    """Return the STN preset with twice its K⁺ leak conductance.
 
     Returns:
-        The modified neuron.
+        The modified neuron, which has a stable rest near −67.6 mV.
     """
     base = NEURON_PRESETS[STN]()
     channels = tuple(
-        dataclasses.replace(ch, g_max=ch.g_max * scale) if ch.name == "KL" else ch
+        dataclasses.replace(ch, g_max=ch.g_max * 2.0) if ch.name == "KL" else ch
         for ch in base.channels
     )
     return dataclasses.replace(base, channels=channels)
@@ -136,7 +133,7 @@ def test_bistable_calcium_cell_starts_at_its_stable_rest() -> None:
     Doubling the STN cell's K⁺ leak gives it a stable rest near −67.6 mV
     below two unstable zero-current points.
     """
-    neuron = _stn_with_scaled_k_leak(2.0)
+    neuron = _stn_with_doubled_k_leak()
     started = start_at_rest(neuron)
     assert started.v_rest == pytest.approx(-67.58, abs=0.01)
     eq = find_resting_equilibrium(neuron)
