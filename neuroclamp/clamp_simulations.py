@@ -214,12 +214,14 @@ def _advance_state(
 
 
 def _default_initial_ca_i(neuron: "Neuron", *, use_ca_init: bool) -> float:
-    """Return the starting intracellular Ca²⁺ for a run with no explicit value.
+    """Return the default intracellular Ca²⁺ when none is given.
 
-    With Ca²⁺ dynamics, a run starts at the dynamics' resting level (or at
-    ``ca_init`` when requested and set).  Without dynamics, Ca²⁺ is held at
-    the neuron's ``Ca_in``, the same concentration its equilibrium and static
-    reversal potentials use, so Ca²⁺ channels see a physiological E_Ca.
+    With Ca²⁺ dynamics this is the dynamics' ``ca_rest``, or ``ca_init`` when
+    requested and set, as current-clamp runs do.  Without dynamics, Ca²⁺ is
+    held at the neuron's ``Ca_in``, the same concentration its equilibrium
+    and static reversal potentials use, so Ca²⁺ channels see a physiological
+    E_Ca.  Voltage-clamp runs use :func:`_voltage_clamp_initial_ca_i`
+    instead.
 
     Args:
         neuron: The conductance-based neuron model.

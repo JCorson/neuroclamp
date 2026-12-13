@@ -32,14 +32,13 @@ class CalciumDynamics:
             currents are present at rest.  See *ca_init* below.
         ca_init: Initial intracellular Ca2+ concentration in mM used at the
             start of :func:`~neuroclamp.simulate_current_clamp`.  When
-            ``None`` (default), *ca_rest* is used.  Voltage-clamp runs do not
-            use it: they start Ca2+ where these dynamics rest at the first
-            command voltage.  Set this explicitly when
+            ``None`` (default), *ca_rest* is used.  Set this explicitly when
             the true resting Ca2+ concentration differs from *ca_rest* due to
             persistent window currents at the resting potential (i.e. the
             coupled (V, Ca2+) equilibrium has ca_i > ca_rest).  Use
             :func:`~neuroclamp.find_coupled_equilibrium` to compute the
-            correct value.
+            correct value.  Voltage-clamp runs do not use it: they start
+            Ca2+ where these dynamics rest at the first command voltage.
 
     Raises:
         ValueError: If ``alpha_ca <= 0``, ``tau_ca <= 0``, ``ca_rest < 0``,
