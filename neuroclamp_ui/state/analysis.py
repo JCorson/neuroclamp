@@ -1,21 +1,11 @@
 """Analysis results state for the neuroclamp web UI."""
 
+import dataclasses
 from typing import Any
 
-import plotly.graph_objects as go
 import reflex as rx
 
-from neuroclamp_ui.plotting import (
-    build_fi_figure,
-    build_gv_figure,
-    build_hyperpolarization_figure,
-    build_impedance_figure,
-    build_inactivation_figure,
-    build_iv_figure,
-    build_phase_plane_figure,
-    build_sfa_figure,
-    build_tau_v_figure,
-)
+from neuroclamp_ui.state._sweep_executor import _AnalysisFigures
 
 
 class AnalysisState(rx.State):
@@ -40,8 +30,21 @@ class AnalysisState(rx.State):
     tau_v_data: dict[str, Any] = {}  # Serialized TauVAnalysisResult for the UI
     sfa_data: dict[str, Any] = {}  # Serialized SFAAnalysisResult for the UI
     hyperpolarization_data: dict[str, Any] = {}  # Serialized sag/rebound analysis
-    phase_plane_data: dict[str, Any] = {}  # Serialized V vs dV/dt sweep data
     impedance_data: dict[str, Any] = {}  # Serialized chirp impedance profile
+
+    # The analysis figures, as the Plotly JSON ``rx.plotly`` takes.  The run's
+    # executor step builds them off the event loop
+    # (:func:`~neuroclamp_ui.state._sweep_executor._build_analysis_figures`);
+    # an empty dict means the run has no such figure.
+    fi_figure: dict[str, Any] = {}
+    iv_figure: dict[str, Any] = {}
+    gv_figure: dict[str, Any] = {}
+    inactivation_figure: dict[str, Any] = {}
+    tau_v_figure: dict[str, Any] = {}
+    hyperpolarization_figure: dict[str, Any] = {}
+    sfa_figure: dict[str, Any] = {}
+    phase_plane_figure: dict[str, Any] = {}
+    impedance_figure: dict[str, Any] = {}
 
     # Membrane test results — persisted across protocol/simulation changes.
     # Only invalidated when neuron parameters change (neuron_fingerprint mismatch).
@@ -74,8 +77,9 @@ class AnalysisState(rx.State):
         self.tau_v_data = {}
         self.sfa_data = {}
         self.hyperpolarization_data = {}
-        self.phase_plane_data = {}
         self.impedance_data = {}
+        for field in dataclasses.fields(_AnalysisFigures):
+            setattr(self, f"{field.name}_figure", {})
 
     @rx.var
     def has_membrane_test(self) -> bool:
@@ -144,56 +148,6 @@ class AnalysisState(rx.State):
         return len(self.tau_v_data) > 0
 
     @rx.var
-    def fi_figure(self) -> go.Figure:
-        """Return a Plotly F-I curve figure.
-
-        Returns an empty figure when no F-I data is available.
-        """
-        if not self.fi_data:
-            return go.Figure()
-        return build_fi_figure(self.fi_data)
-
-    @rx.var
-    def iv_figure(self) -> go.Figure:
-        """Return a Plotly I-V curve figure.
-
-        Returns an empty figure when no I-V data is available.
-        """
-        if not self.iv_data:
-            return go.Figure()
-        return build_iv_figure(self.iv_data)
-
-    @rx.var
-    def gv_figure(self) -> go.Figure:
-        """Return a Plotly g-V curve figure with Boltzmann fit overlay.
-
-        Returns an empty figure when no g-V data is available.
-        """
-        if not self.gv_data:
-            return go.Figure()
-        return build_gv_figure(self.gv_data)
-
-    @rx.var
-    def inactivation_figure(self) -> go.Figure:
-        """Return a Plotly h∞ curve figure with decreasing Boltzmann fit overlay.
-
-        Returns an empty figure when no inactivation data is available.
-        """
-        if not self.inactivation_data:
-            return go.Figure()
-        return build_inactivation_figure(self.inactivation_data)
-
-    @rx.var
-    def tau_v_figure(self) -> go.Figure:
-        """Return a Plotly τ-V figure with activation and inactivation traces.
-
-        Returns an empty figure when no τ-V data is available.
-        """
-        if not self.tau_v_data:
-            return go.Figure()
-        return build_tau_v_figure(self.tau_v_data)
-
-    @rx.var
     def has_sfa_data(self) -> bool:
         """Return True when SFA analysis results are available for display."""
         return len(self.sfa_data) > 0
@@ -204,39 +158,13 @@ class AnalysisState(rx.State):
         return len(self.hyperpolarization_data) > 0
 
     @rx.var
-    def hyperpolarization_figure(self) -> go.Figure:
-        """Return a Plotly sag/rebound figure.
-
-        Returns an empty figure when no hyperpolarization data is available.
-        """
-        if not self.hyperpolarization_data:
-            return go.Figure()
-        return build_hyperpolarization_figure(self.hyperpolarization_data)
-
-    @rx.var
-    def sfa_figure(self) -> go.Figure:
-        """Return a Plotly SFA (instantaneous frequency) figure.
-
-        Returns an empty figure when no SFA data is available.
-        """
-        if not self.sfa_data:
-            return go.Figure()
-        return build_sfa_figure(self.sfa_data)
-
-    @rx.var
     def has_phase_plane_data(self) -> bool:
-        """Return True when phase-plane data is available for display."""
-        return len(self.phase_plane_data) > 0
+        """Return True when the run has a phase-plane figure to display.
 
-    @rx.var
-    def phase_plane_figure(self) -> go.Figure:
-        """Return a Plotly V vs dV/dt phase-plane figure.
-
-        Returns an empty figure when no phase-plane data is available.
+        The V and dV/dt traces behind the figure stay on the server; the
+        browser receives only the figure.
         """
-        if not self.phase_plane_data:
-            return go.Figure()
-        return build_phase_plane_figure(self.phase_plane_data)
+        return len(self.phase_plane_figure) > 0
 
     @rx.var
     def has_impedance_data(self) -> bool:
@@ -247,16 +175,6 @@ class AnalysisState(rx.State):
         through to the reason-aware placeholder.
         """
         return "frequencies" in self.impedance_data
-
-    @rx.var
-    def impedance_figure(self) -> go.Figure:
-        """Return a Plotly impedance-profile figure (|Z| and phase vs frequency).
-
-        Returns an empty figure when no impedance data is available.
-        """
-        if "frequencies" not in self.impedance_data:
-            return go.Figure()
-        return build_impedance_figure(self.impedance_data)
 
     @rx.var
     def impedance_unavailable_reason(self) -> str:

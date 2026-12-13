@@ -332,15 +332,13 @@ def test_build_phase_plane_data_filters_vc_and_empty_dvdt() -> None:
     assert out["sweeps"][0]["label"] == cc_with_dvdt.label
 
 
-def test_build_phase_plane_data_emits_lists() -> None:
-    """Phase-plane traces are plain lists, as the frontend state var requires."""
+def test_build_phase_plane_data_carries_sweep_traces() -> None:
+    """Each phase-plane entry carries its sweep's voltage and dV/dt."""
     sweep = _make_cc_sweep(spikes_at=[40.0])
     out = _build_phase_plane_data([sweep])
     entry = out["sweeps"][0]
-    assert isinstance(entry["voltage"], list)
-    assert isinstance(entry["dvdt"], list)
-    assert entry["voltage"] == pytest.approx(sweep.voltage.tolist())
-    assert entry["dvdt"] == pytest.approx(sweep.dvdt.tolist())
+    np.testing.assert_array_equal(entry["voltage"], sweep.voltage)
+    np.testing.assert_array_equal(entry["dvdt"], sweep.dvdt)
 
 
 # ---------------------------------------------------------------------------

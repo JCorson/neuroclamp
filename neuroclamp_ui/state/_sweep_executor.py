@@ -8,11 +8,16 @@ side-channel trace store.
 """
 
 import dataclasses
+import json
+import logging
 import time
 import uuid
+from collections.abc import Callable
 from typing import Any, Literal
 
 import numpy as np
+import plotly.graph_objects as go
+import plotly.io as pio
 
 import neuroclamp
 import neuroclamp.channels
@@ -24,7 +29,19 @@ from neuroclamp.constants import (
 )
 from neuroclamp_ui import constants
 from neuroclamp_ui.api import traces
-from neuroclamp_ui.plotting import TraceVisibility, build_figure
+from neuroclamp_ui.plotting import (
+    TraceVisibility,
+    build_fi_figure,
+    build_figure,
+    build_gv_figure,
+    build_hyperpolarization_figure,
+    build_impedance_figure,
+    build_inactivation_figure,
+    build_iv_figure,
+    build_phase_plane_figure,
+    build_sfa_figure,
+    build_tau_v_figure,
+)
 from neuroclamp_ui.state._analysis_format import (
     _build_phase_plane_data,
     _compute_burst_data,
@@ -42,6 +59,44 @@ from neuroclamp_ui.state._analysis_format import (
     _serialize_sfa_curve,
 )
 from neuroclamp_ui.sweep import Sweep
+
+logger = logging.getLogger(__name__)
+
+#: A ``build_*_figure`` function and the analysis data it takes.
+_FigureSource = tuple[Callable[[dict[str, Any]], go.Figure], dict[str, Any]]
+
+
+@dataclasses.dataclass(frozen=True)
+class _AnalysisFigures:
+    """The analysis figures of one run, as Plotly JSON ready for the browser.
+
+    Each field is the JSON-native dict Reflex sends for a Plotly figure (the
+    output of :func:`_figure_json`), so applying it to state needs no further
+    work on the event loop.  An empty dict means the run has no such figure.
+    Each field ``x`` is applied to the :class:`AnalysisState` var
+    ``x_figure``.
+
+    Attributes:
+        fi: F-I curve.
+        iv: I-V curve.
+        gv: g-V curve with its Boltzmann fit.
+        inactivation: Steady-state inactivation (h∞) curve.
+        tau_v: τ-V curve.
+        hyperpolarization: Sag and rebound figure.
+        sfa: Spike-frequency adaptation figure.
+        phase_plane: V vs dV/dt phase plane.
+        impedance: Chirp impedance profile.
+    """
+
+    fi: dict[str, Any] = dataclasses.field(default_factory=dict)
+    iv: dict[str, Any] = dataclasses.field(default_factory=dict)
+    gv: dict[str, Any] = dataclasses.field(default_factory=dict)
+    inactivation: dict[str, Any] = dataclasses.field(default_factory=dict)
+    tau_v: dict[str, Any] = dataclasses.field(default_factory=dict)
+    hyperpolarization: dict[str, Any] = dataclasses.field(default_factory=dict)
+    sfa: dict[str, Any] = dataclasses.field(default_factory=dict)
+    phase_plane: dict[str, Any] = dataclasses.field(default_factory=dict)
+    impedance: dict[str, Any] = dataclasses.field(default_factory=dict)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -70,8 +125,13 @@ class _SimResult:
     fi_data: dict[str, Any] = dataclasses.field(default_factory=dict)
     sfa_data: dict[str, Any] = dataclasses.field(default_factory=dict)
     hyperpolarization_data: dict[str, Any] = dataclasses.field(default_factory=dict)
+    # Input to the phase-plane figure only; it is not applied to state, so the
+    # full V and dV/dt traces are never sent to the browser.
     phase_plane_data: dict[str, Any] = dataclasses.field(default_factory=dict)
     impedance_data: dict[str, Any] = dataclasses.field(default_factory=dict)
+    analysis_figures: _AnalysisFigures = dataclasses.field(
+        default_factory=_AnalysisFigures
+    )
     # Where the run's time went, for the "Simulation complete" log line.
     backend: str = ""
     simulation_ms: float = 0.0
@@ -85,7 +145,8 @@ class _PhaseTimes:
 
     Attributes:
         simulation_ms: Running the simulation itself.
-        figure_ms: Building and storing the Plotly figure.
+        figure_ms: Building the trace and analysis figures and storing the
+            trace figure.
     """
 
     simulation_ms: float = 0.0
@@ -163,13 +224,95 @@ def _compute_simulation(
         backend=backend,
         times=times,
     )
+    figure_start = time.perf_counter()
+    analysis_figures = _build_analysis_figures(result)
+    times.figure_ms += (time.perf_counter() - figure_start) * 1000.0
     return dataclasses.replace(
         result,
+        analysis_figures=analysis_figures,
         backend=backend,
         simulation_ms=times.simulation_ms,
         figure_ms=times.figure_ms,
         total_ms=(time.perf_counter() - start) * 1000.0,
     )
+
+
+def _figure_json(fig: go.Figure) -> dict[str, Any]:
+    """Serialize a Plotly figure to the JSON-native dict sent to the browser.
+
+    This is the same document Reflex's own Figure serializer produces, so a
+    state var holding it renders exactly as the figure itself would.
+
+    Args:
+        fig: The figure to serialize.
+
+    Returns:
+        The figure as a dict of JSON types, with ``data`` and ``layout`` keys.
+    """
+    return json.loads(pio.to_json(fig))
+
+
+def _build_one_figure(
+    name: str, builder: Callable[[dict[str, Any]], go.Figure], data: dict[str, Any]
+) -> dict[str, Any]:
+    """Build and serialize one analysis figure, or return ``{}`` if it fails.
+
+    A failing figure is logged and left empty, so one plotting error costs that
+    figure alone rather than the whole run.
+
+    Args:
+        name: The figure's name, for the log message.
+        builder: The ``build_*_figure`` function for the figure.
+        data: The serialized analysis data the builder takes.
+
+    Returns:
+        The figure as Plotly JSON, or ``{}`` when the builder raised.
+    """
+    try:
+        return _figure_json(builder(data))
+    except Exception:
+        logger.exception("Could not build the %s figure", name)
+        return {}
+
+
+def _build_analysis_figures(result: _SimResult) -> _AnalysisFigures:
+    """Build the analysis figures of a run, serialized for the browser.
+
+    Runs in the executor thread next to the trace figure, so neither building
+    the Plotly figures nor serializing them happens on the event loop.  A
+    figure whose analysis data is empty is left as ``{}``.
+
+    Args:
+        result: The run's simulation and analysis results.
+
+    Returns:
+        The run's analysis figures as Plotly JSON.
+    """
+    sources: dict[str, _FigureSource] = {
+        "fi": (build_fi_figure, result.fi_data),
+        "iv": (build_iv_figure, result.iv_data),
+        "gv": (build_gv_figure, result.gv_data),
+        "inactivation": (build_inactivation_figure, result.inactivation_data),
+        "tau_v": (build_tau_v_figure, result.tau_v_data),
+        "hyperpolarization": (
+            build_hyperpolarization_figure,
+            result.hyperpolarization_data,
+        ),
+        "sfa": (build_sfa_figure, result.sfa_data),
+        "phase_plane": (build_phase_plane_figure, result.phase_plane_data),
+    }
+    figures = {
+        name: _build_one_figure(name, builder, data)
+        for name, (builder, data) in sources.items()
+        if data
+    }
+    # An impedance dict that carries only an ``unavailable_reason`` has no
+    # profile to plot.
+    if "frequencies" in result.impedance_data:
+        figures["impedance"] = _build_one_figure(
+            "impedance", build_impedance_figure, result.impedance_data
+        )
+    return _AnalysisFigures(**figures)
 
 
 def _simulate_and_analyze(

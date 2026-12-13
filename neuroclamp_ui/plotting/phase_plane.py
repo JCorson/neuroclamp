@@ -16,8 +16,8 @@ def build_phase_plane_figure(phase_plane_data: dict) -> go.Figure:
 
     Args:
         phase_plane_data: Dict with key ``"sweeps"``, a list of dicts each
-            containing ``"voltage"`` (list[float], mV), ``"dvdt"``
-            (list[float], mV/ms), ``"label"`` (str), and ``"color"`` (str).
+            containing ``"voltage"`` (array-like, mV), ``"dvdt"``
+            (array-like, mV/ms), ``"label"`` (str), and ``"color"`` (str).
 
     Returns:
         A Plotly Figure with a single V vs dV/dt scatter subplot, or an
@@ -31,7 +31,7 @@ def build_phase_plane_figure(phase_plane_data: dict) -> go.Figure:
     for sweep in sweeps:
         voltage = sweep.get("voltage", [])
         dvdt = sweep.get("dvdt", [])
-        if not voltage or not dvdt:
+        if len(voltage) == 0 or len(dvdt) == 0:
             continue
         color = sweep.get("color") or CC_VOLTAGE_COLOR
         label = sweep.get("label", "")
@@ -45,8 +45,10 @@ def build_phase_plane_figure(phase_plane_data: dict) -> go.Figure:
         )
         fig.add_trace(
             go.Scattergl(
-                x=np.asarray(voltage),
-                y=np.asarray(dvdt),
+                # float32 halves the base64 payload; the hover shows one
+                # decimal, far coarser than float32's precision.
+                x=np.asarray(voltage, dtype=np.float32),
+                y=np.asarray(dvdt, dtype=np.float32),
                 name=label,
                 mode="lines",
                 line={"color": color},

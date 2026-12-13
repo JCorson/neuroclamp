@@ -4,11 +4,13 @@ Covers Sweep.from_result, build_figure, and compute_trace_visibility_map.
 All are pure functions with no Reflex dependency.
 """
 
+import json
 from collections import Counter
 from typing import Any
 
 import numpy as np
 import plotly.graph_objects as go
+import plotly.io as pio
 import pytest
 from plotly.subplots import make_subplots
 
@@ -21,6 +23,7 @@ from neuroclamp_ui.plotting import (
     TraceVisibility,
     build_figure,
     build_inactivation_figure,
+    build_phase_plane_figure,
     build_stored_traces,
     build_tau_v_figure,
     compute_trace_visibility_map,
@@ -1364,3 +1367,36 @@ def test_build_stored_traces_falls_back_to_color_at_start_offset() -> None:
     response, _ = build_stored_traces([sweep], start=2)
     assert response["line"]["color"] == STORED_TRACE_COLORS[2]
     assert response["name"] == "Stored 3"
+
+
+# ---------------------------------------------------------------------------
+# build_phase_plane_figure
+# ---------------------------------------------------------------------------
+
+
+def test_build_phase_plane_figure_plots_array_sweeps_and_skips_empty() -> None:
+    """NumPy traces are plotted, one trace per sweep; empty sweeps are skipped."""
+    voltage = np.linspace(-70.0, 30.0, 20)
+    dvdt = np.gradient(voltage)
+    fig = build_phase_plane_figure(
+        {
+            "sweeps": [
+                {"voltage": voltage, "dvdt": dvdt, "label": "a", "color": "#000"},
+                {"voltage": np.empty(0), "dvdt": np.empty(0), "label": "b"},
+            ]
+        }
+    )
+    assert len(fig.data) == 1
+    np.testing.assert_allclose(fig.data[0].x, voltage, rtol=1e-6)
+    np.testing.assert_allclose(fig.data[0].y, dvdt, rtol=1e-6)
+
+
+def test_build_phase_plane_figure_sends_float32_traces() -> None:
+    """Phase-plane traces are serialized as float32 to halve the payload."""
+    voltage = np.linspace(-70.0, 30.0, 20)
+    fig = build_phase_plane_figure(
+        {"sweeps": [{"voltage": voltage, "dvdt": np.gradient(voltage)}]}
+    )
+    trace = json.loads(pio.to_json(fig))["data"][0]
+    assert trace["x"]["dtype"] == "f4"
+    assert trace["y"]["dtype"] == "f4"

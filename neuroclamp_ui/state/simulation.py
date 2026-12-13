@@ -14,6 +14,7 @@ Plotly JS asset loaders live in private sibling modules:
 """
 
 import asyncio
+import dataclasses
 import functools
 import json
 import logging
@@ -724,8 +725,13 @@ class SimulationState(rx.State):
         analysis_st.fi_data = result.fi_data
         analysis_st.sfa_data = result.sfa_data
         analysis_st.hyperpolarization_data = result.hyperpolarization_data
-        analysis_st.phase_plane_data = result.phase_plane_data
         analysis_st.impedance_data = result.impedance_data
+        for field in dataclasses.fields(result.analysis_figures):
+            setattr(
+                analysis_st,
+                f"{field.name}_figure",
+                getattr(result.analysis_figures, field.name),
+            )
 
     # ------------------------------------------------------------------ #
     # Continuous simulation mode                                        #

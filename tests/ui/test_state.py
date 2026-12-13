@@ -9,6 +9,7 @@ The environment variable is set at import time so the substate metaclass
 registration does not see a non-testing environment.
 """
 
+import dataclasses
 import json
 import os
 from typing import Any
@@ -55,6 +56,7 @@ from neuroclamp_ui.presets import (  # noqa: E402
 )
 from neuroclamp_ui.state import SimulationState  # noqa: E402
 from neuroclamp_ui.state._figure_js import _HOVER_READOUT_JS  # noqa: E402
+from neuroclamp_ui.state._sweep_executor import _AnalysisFigures  # noqa: E402
 from neuroclamp_ui.state.analysis import AnalysisState  # noqa: E402
 from neuroclamp_ui.state.log import LogState  # noqa: E402
 from neuroclamp_ui.state.neuron import NeuronState  # noqa: E402
@@ -1712,6 +1714,12 @@ async def test_reset_to_defaults_preserves_current_selection() -> None:
 # ---------------------------------------------------------------------------
 
 
+#: Every analysis figure var on AnalysisState.
+_ANALYSIS_FIGURES = tuple(
+    f"{field.name}_figure" for field in dataclasses.fields(_AnalysisFigures)
+)
+
+
 def _prime_analysis(an_st: AnalysisState) -> None:
     """Populate every analysis field on an AnalysisState with non-empty data.
 
@@ -1732,7 +1740,8 @@ def _prime_analysis(an_st: AnalysisState) -> None:
     an_st.tau_v_data = {"voltages": [-40.0, -20.0]}
     an_st.sfa_data = {"isi": [10.0]}
     an_st.hyperpolarization_data = {"sag_ratio": 0.1}
-    an_st.phase_plane_data = {"v": [-65.0]}
+    for name in _ANALYSIS_FIGURES:
+        setattr(an_st, name, {"data": [{"type": "scatter"}], "layout": {}})
 
 
 def _assert_analysis_cleared(an_st: AnalysisState) -> None:
@@ -1755,7 +1764,8 @@ def _assert_analysis_cleared(an_st: AnalysisState) -> None:
     assert an_st.tau_v_data == {}
     assert an_st.sfa_data == {}
     assert an_st.hyperpolarization_data == {}
-    assert an_st.phase_plane_data == {}
+    for name in _ANALYSIS_FIGURES:
+        assert getattr(an_st, name) == {}, name
 
 
 async def test_set_clamp_mode_clears_analysis_results() -> None:
