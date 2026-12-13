@@ -108,6 +108,14 @@ listed under **Changed** or **Removed**.
   reference trace no longer sends a copy of the whole trace to the browser
   (about 10 MB for that protocol), only its label and color. Results, plots
   and Export CSV are unchanged.
+- The analysis plots (F-I, I-V, g-V, τ-V, h∞, sag, adaptation, phase plane
+  and impedance) are built alongside the trace plot instead of holding up the
+  app while a run's results are applied, so the first run after starting the
+  app no longer pauses for about 0.3 s. The phase plane is sent to the browser
+  once, as the plot alone, instead of also as the full voltage and dV/dt
+  traces of every sweep: for example 1.2 MB instead of 7.3 MB for Cortical
+  Pyramidal F-I Curve. Its plotted values keep about seven significant
+  digits, far more than the hover readout shows.
 - Hovering a multi-sweep plot in the app shows a small box beside the cursor
   with the nearest trace's quantity for every sweep, in place of a tooltip
   table of every quantity for every sweep that covered most of the plot.
