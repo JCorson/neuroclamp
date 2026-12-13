@@ -15,9 +15,11 @@ from scipy.optimize import curve_fit
 from neuroclamp.analysis.tau_v import (
     _MAXFEV,
     _TAU_FLOOR_MS,
-    _double_exp_decay_jac,
+    DoubleExponentialFit,
     _fit_double_exp_decay,
     _fit_single_exp,
+    _project_double_exp,
+    _projected_jacobian,
     _single_exp_decay_jac,
     _single_exp_rise_jac,
     analyze_tau_v,
@@ -174,13 +176,6 @@ _JACOBIAN_CASES = [
     (single_exp_rise, _single_exp_rise_jac, (5.0, 0.01, -1.0), (1,)),
     (single_exp_decay, _single_exp_decay_jac, (-3.0, 2.5, 0.4), (1,)),
     (single_exp_decay, _single_exp_decay_jac, (5.0, 0.01, -1.0), (1,)),
-    (double_exp_decay, _double_exp_decay_jac, (1.0, 0.8, -0.5, 12.0, 0.1), (1, 3)),
-    (
-        double_exp_decay,
-        _double_exp_decay_jac,
-        (-4.0, 0.02, 2.0, 40.0, -0.3),
-        (1, 3),
-    ),
 ]
 _CASE_NAMES = ("model", "jac", "params", "tau_indices")
 
@@ -254,8 +249,35 @@ def test_single_exp_fits_match_finite_difference_fit():
         assert fit.offset == pytest.approx(reference[2], rel=1e-5, abs=1e-8)
 
 
-def test_double_exp_fit_matches_finite_difference_fit():
-    """The double-exp fit with the analytic Jacobian matches a finite-difference fit."""
+def _fit_double(
+    t: np.ndarray,
+    y: np.ndarray,
+    tau_seed: tuple[float, float],
+    amplitude_limit: float = 100.0,
+) -> DoubleExponentialFit:
+    """Run the double-exponential fit with wide bounds.
+
+    Args:
+        t: Time points (ms).
+        y: Samples to fit.
+        tau_seed: Initial ``(tau1, tau2)`` (ms).
+        amplitude_limit: Largest accepted amplitude magnitude.
+
+    Returns:
+        The fit result.
+    """
+    return _fit_double_exp_decay(
+        t,
+        y,
+        tau_seed=tau_seed,
+        tau_bounds=(_TAU_FLOOR_MS, 200.0),
+        amplitude_limit=amplitude_limit,
+        offset_bounds=(-100.0, 100.0),
+    )
+
+
+def test_double_exp_fit_matches_full_parameter_curve_fit():
+    """On noisy two-component data the fit matches a five-parameter curve_fit."""
     rng = np.random.default_rng(2)
     t = np.linspace(0.0, 100.0, 2001)
     y = np.asarray(double_exp_decay(t, -6.0, 2.0, -3.0, 25.0, -0.5))
@@ -272,13 +294,174 @@ def test_double_exp_fit_matches_finite_difference_fit():
         [(reference[0], reference[1]), (reference[2], reference[3])],
         key=lambda component: component[1],
     )
-    fit = _fit_double_exp_decay(t, y, p0, bounds)
+    fit = _fit_double(t, y, tau_seed=(1.0, 20.0))
     assert fit.converged is True
     assert fit.tau_fast_ms == pytest.approx(tau_fast, rel=1e-5)
     assert fit.tau_slow_ms == pytest.approx(tau_slow, rel=1e-5)
     assert fit.amplitude_fast == pytest.approx(amp_fast, rel=1e-5)
     assert fit.amplitude_slow == pytest.approx(amp_slow, rel=1e-5)
     assert fit.offset == pytest.approx(reference[4], rel=1e-5, abs=1e-8)
+    residuals = y - double_exp_decay(t, *reference)
+    assert fit.rss == pytest.approx(float(residuals @ residuals), rel=1e-8)
+
+
+def test_double_exp_fit_resolves_closely_spaced_taus():
+    """Components a factor of 3 apart (3 and 9 ms) are recovered from clean data."""
+    t = np.linspace(0.0, 40.0, 1601)
+    y = np.asarray(double_exp_decay(t, -5.0, 3.0, -4.0, 9.0, 0.2))
+    fit = _fit_double(t, y, tau_seed=(1.5, 13.0))
+    assert fit.converged is True
+    assert fit.tau_fast_ms == pytest.approx(3.0, rel=1e-4)
+    assert fit.tau_slow_ms == pytest.approx(9.0, rel=1e-4)
+    assert fit.amplitude_fast == pytest.approx(-5.0, rel=1e-4)
+    assert fit.amplitude_slow == pytest.approx(-4.0, rel=1e-4)
+    assert fit.offset == pytest.approx(0.2, abs=1e-4)
+
+
+def test_double_exp_fit_orders_components_when_seeds_are_reversed():
+    """Seeding the slow τ first still reports the fast component as fast."""
+    t = np.linspace(0.0, 60.0, 1201)
+    y = np.asarray(double_exp_decay(t, -7.0, 1.0, -2.0, 15.0, 0.0))
+    fit = _fit_double(t, y, tau_seed=(20.0, 0.5))
+    assert fit.converged is True
+    assert fit.tau_fast_ms == pytest.approx(1.0, rel=1e-4)
+    assert fit.tau_slow_ms == pytest.approx(15.0, rel=1e-4)
+    assert fit.amplitude_fast == pytest.approx(-7.0, rel=1e-4)
+    assert fit.amplitude_slow == pytest.approx(-2.0, rel=1e-4)
+
+
+def test_double_exp_fit_on_flat_window_fits_the_offset_exactly():
+    """A constant window is fit exactly by the offset, with no amplitude."""
+    t = np.linspace(0.0, 10.0, 201)
+    y = np.full_like(t, -3.0)
+    fit = _fit_double(t, y, tau_seed=(1.0, 5.0))
+    assert fit.converged is True
+    assert fit.rss == pytest.approx(0.0, abs=1e-12)
+    assert fit.offset + fit.amplitude_fast + fit.amplitude_slow == pytest.approx(-3.0)
+
+
+def test_double_exp_fit_rejects_offset_outside_its_bounds():
+    """A fit whose offset leaves ``offset_bounds`` is reported as failed."""
+    t = np.linspace(0.0, 60.0, 1201)
+    y = np.asarray(double_exp_decay(t, -7.0, 1.0, -2.0, 15.0, 4.0))
+    fit = _fit_double_exp_decay(
+        t,
+        y,
+        tau_seed=(0.5, 20.0),
+        tau_bounds=(_TAU_FLOOR_MS, 200.0),
+        amplitude_limit=100.0,
+        offset_bounds=(-1.0, 1.0),
+    )
+    assert fit.converged is False
+    assert fit.rss == float("inf")
+
+
+def test_double_exp_fit_with_non_finite_samples_fails():
+    """NaN samples make the fit report failure instead of raising."""
+    t = np.linspace(0.0, 10.0, 201)
+    y = np.asarray(single_exp_decay(t, -3.0, 2.0, 0.0))
+    y[50] = np.nan
+    fit = _fit_double(t, y, tau_seed=(1.0, 5.0))
+    assert fit.converged is False
+    assert fit.rss == float("inf")
+
+
+def test_double_exp_fit_rejects_amplitudes_beyond_the_limit():
+    """A fit whose amplitudes exceed ``amplitude_limit`` is reported as failed."""
+    t = np.linspace(0.0, 60.0, 1201)
+    y = np.asarray(double_exp_decay(t, -7.0, 1.0, -2.0, 15.0, 0.0))
+    fit = _fit_double(t, y, tau_seed=(0.5, 20.0), amplitude_limit=5.0)
+    assert fit.converged is False
+    assert fit.rss == float("inf")
+
+
+# ---------------------------------------------------------------------------
+# Variable projection of the double-exponential model
+# ---------------------------------------------------------------------------
+
+
+def test_projection_recovers_amplitudes_and_offset_at_true_taus():
+    """At the true τ values the projection is exact and recovers the coefficients."""
+    t = np.linspace(0.0, 50.0, 801)
+    y = np.asarray(double_exp_decay(t, -6.0, 1.5, 2.5, 18.0, -0.7))
+    projection = _project_double_exp(t, y, 1.5, 18.0)
+    assert projection.coefficients == pytest.approx([-6.0, 2.5, -0.7], rel=1e-9)
+    assert np.max(np.abs(projection.residual)) == pytest.approx(0.0, abs=1e-10)
+
+
+def test_projection_with_equal_taus_matches_single_exponential_projection():
+    """With τ1 = τ2 the projection drops the duplicate column without warnings.
+
+    The residual equals the least-squares residual of the single-exponential
+    model at that τ, and the coefficients are finite.
+    """
+    t = np.linspace(0.0, 20.0, 401)
+    y = np.asarray(double_exp_decay(t, -4.0, 0.8, -1.0, 6.0, 0.3))
+    with np.errstate(all="raise", under="ignore"):
+        projection = _project_double_exp(t, y, 3.0, 3.0)
+    single_basis = np.column_stack([np.exp(-t / 3.0), np.ones_like(t)])
+    coeffs, *_ = np.linalg.lstsq(single_basis, y, rcond=None)
+    expected = y - single_basis @ coeffs
+    assert np.all(np.isfinite(projection.coefficients))
+    assert projection.residual == pytest.approx(expected, abs=1e-10)
+    assert projection.coefficients[0] == pytest.approx(projection.coefficients[1])
+
+
+def test_projection_handles_taus_much_longer_than_the_window():
+    """Very long τ values (columns ≈ constant) give a finite projection."""
+    t = np.linspace(0.0, 1.0, 101)
+    y = np.asarray(single_exp_decay(t, 2.0, 0.3, 0.0))
+    projection = _project_double_exp(t, y, 1e9, 2e9)
+    assert np.all(np.isfinite(projection.coefficients))
+    assert np.all(np.isfinite(projection.residual))
+
+
+def _projected_residual(t: np.ndarray, y: np.ndarray, taus: np.ndarray) -> np.ndarray:
+    """Return the projected residual at the given τ pair.
+
+    Args:
+        t: Time points (ms).
+        y: Samples to fit.
+        taus: The ``(tau1, tau2)`` pair.
+
+    Returns:
+        The residual vector.
+    """
+    return _project_double_exp(t, y, float(taus[0]), float(taus[1])).residual
+
+
+@pytest.mark.parametrize("taus", [(1.5, 18.0), (0.05, 4.0)])
+def test_projected_jacobian_matches_central_differences_on_exact_data(taus):
+    """On noise-free data the Kaufman Jacobian equals the residual's derivative.
+
+    Args:
+        taus: The true ``(tau1, tau2)``, at which the residual is zero.
+    """
+    t = np.linspace(0.0, 30.0, 601)
+    y = np.asarray(double_exp_decay(t, -6.0, taus[0], 2.5, taus[1], -0.7))
+    x = np.array(taus)
+    expected = np.empty((t.size, 2))
+    for k in range(2):
+        h = 1e-6 * x[k]
+        up, down = x.copy(), x.copy()
+        up[k] += h
+        down[k] -= h
+        diff = _projected_residual(t, y, up) - _projected_residual(t, y, down)
+        expected[:, k] = diff / (2.0 * h)
+    projection = _project_double_exp(t, y, *taus)
+    result = _projected_jacobian(t, projection, *taus)
+    assert result == pytest.approx(expected, rel=1e-5, abs=1e-7)
+
+
+def test_projected_jacobian_finite_at_tau_floor():
+    """At the τ floor over a long window the projected Jacobian is finite."""
+    t = np.linspace(0.0, 200.0, 10001)
+    y = np.asarray(single_exp_decay(t, -3.0, 5.0, 0.2))
+    with np.errstate(over="raise", invalid="raise", divide="raise", under="ignore"):
+        projection = _project_double_exp(t, y, _TAU_FLOOR_MS, _TAU_FLOOR_MS * 2.0)
+        result = _projected_jacobian(t, projection, _TAU_FLOOR_MS, _TAU_FLOOR_MS * 2.0)
+    assert result.shape == (t.size, 2)
+    assert np.all(np.isfinite(result))
 
 
 # ---------------------------------------------------------------------------
@@ -477,6 +660,46 @@ def test_compute_tau_v_point_double_exp_accepted_when_clearly_biexponential():
     assert pt.tau_inactivation_slow_ms is not None
     assert pt.tau_inactivation_ms == pytest.approx(2.0, rel=0.10)
     assert pt.tau_inactivation_slow_ms == pytest.approx(30.0, rel=0.10)
+
+
+def test_compute_tau_v_point_resolves_a_fast_component_hidden_in_a_slow_decay():
+    """A decay with components at 1.65 and 14.3 ms is reported as double-exponential."""
+    t, i = _make_biexp_sweep(
+        a_fast=-4.0,
+        tau_fast=1.65,
+        a_slow=-6.0,
+        tau_slow=14.3,
+        stim_end=105.0,
+    )
+    pt = compute_tau_v_point(t, i, -40.0, 5.0, 105.0)
+    assert pt.inactivation_is_double is True
+    assert pt.tau_inactivation_ms == pytest.approx(1.65, rel=0.02)
+    assert pt.tau_inactivation_slow_ms == pytest.approx(14.3, rel=0.02)
+
+
+def test_compute_tau_v_point_never_reports_a_sub_sample_time_constant():
+    """A component faster than one sample interval is not reported as a τ.
+
+    The decay is a 0.15 ms inactivation plus a 0.012 ms component, sampled
+    every 0.025 ms, so the fast component only shapes the first sample after
+    the peak.  A double-exponential fit captures it exactly, but the point
+    reports the single-exponential τ instead.
+    """
+    sample_interval = 0.025
+    t, i = _make_biexp_sweep(
+        a_fast=-30.0,
+        tau_fast=0.012,
+        a_slow=-160.0,
+        tau_slow=0.15,
+        stim_end=25.0,
+        sample_freq_khz=1.0 / sample_interval,
+    )
+    pt = compute_tau_v_point(t, i, 40.0, 5.0, 25.0)
+    assert pt.inactivation_converged is True
+    assert pt.tau_inactivation_ms is not None
+    assert pt.inactivation_is_double is False
+    assert pt.tau_inactivation_ms > sample_interval
+    assert pt.tau_inactivation_ms == pytest.approx(0.15, rel=0.15)
 
 
 def test_compute_tau_v_point_double_exp_rejected_when_marginal():
