@@ -14,7 +14,9 @@ from concurrent.futures import ProcessPoolExecutor
 from typing import TYPE_CHECKING, Literal, cast
 
 import numpy as np
+from scipy.optimize import brentq
 
+from .channels.base import _CA_NERNST_FLOOR
 from .constants import SIM_SAMPLING_FREQ
 
 if TYPE_CHECKING:
@@ -233,6 +235,53 @@ def _default_initial_ca_i(neuron: "Neuron", *, use_ca_init: bool) -> float:
     if use_ca_init and cd.ca_init is not None:
         return cd.ca_init
     return cd.ca_rest
+
+
+def _steady_state_calcium(neuron: "Neuron", V: float) -> float:
+    """Find the intracellular Ca²⁺ at which the calcium ODE rests at voltage V.
+
+    Solves ``ca_i = ca_rest − α_ca · I_Ca(V, ca_i) · τ_ca``, floored at the
+    lowest concentration the Nernst potential accepts.  More Ca²⁺ inside
+    lowers E_Ca and so reduces the inward current that loads the cell.  Unless
+    a Ca²⁺ channel has a Ca²⁺-dependent gate, the right-hand side therefore
+    falls as ``ca_i`` rises and the solution is unique.
+
+    Args:
+        neuron: A conductance-based neuron model with Ca²⁺ dynamics.
+        V: Membrane voltage in mV.
+
+    Returns:
+        The steady-state Ca²⁺ concentration in mM.
+    """
+    cd = neuron.calcium_dynamics
+    assert cd is not None
+
+    def excess(ca_i: float) -> float:
+        """Return how far ca_i lies above the level its own current sustains.
+
+        Args:
+            ca_i: Trial intracellular Ca²⁺ concentration in mM.
+
+        Returns:
+            ``ca_i`` minus the right-hand side of the balance, in mM.
+        """
+        gating_state = _initialize_gating_variables(neuron, V, ca_i)
+        i_ca = sum(
+            ch.compute_current(V, gating_state, neuron, ca_i=ca_i)
+            for ch in neuron.channels
+            if ch.carries_calcium
+        )
+        return ca_i - max(cd.ca_rest - cd.alpha_ca * i_ca * cd.tau_ca, _CA_NERNST_FLOOR)
+
+    low = _CA_NERNST_FLOOR
+    high = low - excess(low)
+    if high <= low:
+        return low
+    # A Ca²⁺-activated gate on a Ca²⁺ channel can raise the right-hand side
+    # with ca_i, so widen the bracket until it holds the solution.
+    while excess(high) < 0.0:
+        high *= 2.0
+    return brentq(excess, low, high, xtol=1e-15, rtol=1e-12)
 
 
 def _clip_state(state: dict[str, float]) -> dict[str, float]:
