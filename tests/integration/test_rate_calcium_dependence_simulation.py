@@ -12,7 +12,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from neuroclamp import CalciumDynamics, Neuron, simulate_voltage_clamp
+from neuroclamp import (
+    CalciumDynamics,
+    Neuron,
+    simulate_voltage_clamp,
+    simulate_voltage_clamp_from_state,
+)
 from neuroclamp.channels import (
     GatingVariable,
     IonChannel,
@@ -155,15 +160,21 @@ def _calcium_gated_neuron(q_rates: tuple[Rate, Rate]) -> Neuron:
 def test_voltage_clamp_gate_follows_calcium_as_it_rises(make_rates) -> None:
     """A Ca²⁺-gated gate tracks the Ca²⁺ that accumulates during a step.
 
-    Held at 0 mV, the Ca²⁺ channel raises Ca²⁺ well above ``kd``, so the
-    gate opens.  A gate whose rates were frozen at the starting Ca²⁺ would
-    stay closed.
+    Starting from resting Ca²⁺ with the gate closed and held at 0 mV, the
+    Ca²⁺ channel raises Ca²⁺ well above ``kd``, so the gate opens.  A gate
+    whose rates were frozen at the starting Ca²⁺ would stay closed.
 
     Args:
         make_rates: Builds the gate's rates in one of the supported ways.
     """
     neuron = _calcium_gated_neuron(make_rates())
-    result = simulate_voltage_clamp(neuron, np.full(8001, 0.0))  # 200 ms
+    assert neuron.calcium_dynamics is not None
+    result = simulate_voltage_clamp_from_state(
+        neuron,
+        np.full(8001, 0.0),  # 200 ms
+        {"o": 1.0, "q": 0.0},
+        initial_ca_i=neuron.calcium_dynamics.ca_rest,
+    )
 
     ca_end = float(result["ca_i"][-1])
     assert ca_end > 2 * _KD_MM

@@ -1,0 +1,106 @@
+"""Voltage-clamp runs start Ca²⁺ at rest at the first command voltage.
+
+Gates and intracellular Ca²⁺ start together at the steady state of the
+clamped cell, so holding at the first voltage changes nothing: Ca²⁺ and the
+holding current stay flat from the first sample.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+import neuroclamp as nc
+from neuroclamp.clamp_simulations import (
+    Backend,
+    _initialize_gating_variables,
+    _voltage_clamp_initial_ca_i,
+)
+from neuroclamp.constants import (
+    CA1_PYRAMIDAL,
+    DOPAMINERGIC,
+    PURKINJE,
+    STN,
+    THALAMIC_RELAY,
+    TRN,
+)
+
+CALCIUM_PRESETS = [THALAMIC_RELAY, CA1_PYRAMIDAL, DOPAMINERGIC, STN, TRN, PURKINJE]
+
+
+@pytest.mark.parametrize("backend", ["python", "rust"])
+@pytest.mark.parametrize("preset_name", CALCIUM_PRESETS)
+def test_holding_segment_is_flat(preset_name: str, backend: Backend) -> None:
+    """Holding at the first command voltage leaves Ca²⁺ and current unchanged.
+
+    Args:
+        preset_name: Neuron preset with Ca²⁺ dynamics.
+        backend: Simulation backend.
+    """
+    neuron = nc.NEURON_PRESETS[preset_name]()
+    result = nc.simulate_voltage_clamp(
+        neuron, np.full(2001, -70.0), backend=backend
+    )  # 50 ms
+    ca_i = np.asarray(result["ca_i"])
+    i_total = np.asarray(result["Itotal"])
+    assert np.max(np.abs(ca_i - ca_i[0])) < 1e-12
+    assert np.max(np.abs(i_total - i_total[0])) < 1e-9
+
+
+@pytest.mark.parametrize("preset_name", [THALAMIC_RELAY, CA1_PYRAMIDAL])
+def test_batch_sweeps_start_calcium_at_their_own_first_voltage(
+    preset_name: str,
+) -> None:
+    """Each sweep of a family starts Ca²⁺ at rest at its own first voltage.
+
+    Steady-State Inactivation conditions every sweep at a different voltage,
+    so each starts at a different Ca²⁺, and each still equals its single run.
+
+    Args:
+        preset_name: Neuron preset with Ca²⁺ dynamics.
+    """
+    neuron = nc.NEURON_PRESETS[preset_name]()
+    sweeps = nc.build_protocol_from_preset("Steady-State Inactivation", preset_name)
+    batch = list(nc.simulate_voltage_clamp_batch(neuron, sweeps, backend="rust"))
+    starts = [float(result["ca_i"][0]) for result in batch]
+    expected = [_voltage_clamp_initial_ca_i(neuron, float(p[0])) for p in sweeps]
+    assert starts == pytest.approx(expected, rel=1e-12)
+    assert len(set(starts)) > 1
+    for sweep, result in zip(sweeps, batch, strict=True):
+        np.testing.assert_array_equal(
+            result, nc.simulate_voltage_clamp(neuron, sweep, backend="rust")
+        )
+
+
+def test_from_state_without_calcium_matches_a_fresh_run() -> None:
+    """With no Ca²⁺ given, a run from steady-state gates equals a fresh run."""
+    neuron = nc.NEURON_PRESETS[THALAMIC_RELAY]()
+    protocol = nc.build_protocol_from_preset("I-V Curve", THALAMIC_RELAY)[0]
+    v0 = float(protocol[0])
+    gates = _initialize_gating_variables(
+        neuron, v0, _voltage_clamp_initial_ca_i(neuron, v0)
+    )
+    np.testing.assert_array_equal(
+        nc.simulate_voltage_clamp_from_state(neuron, protocol, gates),
+        nc.simulate_voltage_clamp(neuron, protocol),
+    )
+
+
+def test_from_state_keeps_an_explicit_calcium() -> None:
+    """An explicit starting Ca²⁺ is used as given."""
+    neuron = nc.NEURON_PRESETS[THALAMIC_RELAY]()
+    protocol = np.full(41, -70.0)
+    gates = _initialize_gating_variables(neuron, -70.0, 2e-4)
+    result = nc.simulate_voltage_clamp_from_state(
+        neuron, protocol, gates, initial_ca_i=2e-4
+    )
+    assert float(result["ca_i"][0]) == 2e-4
+
+
+def test_current_clamp_still_starts_at_ca_init() -> None:
+    """Current clamp starts Ca²⁺ at ``ca_init``, the equilibrium at ``v_rest``."""
+    neuron = nc.NEURON_PRESETS[THALAMIC_RELAY]()
+    assert neuron.calcium_dynamics is not None
+    assert neuron.calcium_dynamics.ca_init is not None
+    result = nc.simulate_current_clamp(neuron, np.zeros(41))
+    assert float(result["ca_i"][0]) == neuron.calcium_dynamics.ca_init
