@@ -45,8 +45,10 @@ def build_phase_plane_figure(phase_plane_data: dict) -> go.Figure:
         )
         fig.add_trace(
             go.Scattergl(
-                x=np.asarray(voltage),
-                y=np.asarray(dvdt),
+                # float32 halves the base64 payload; the hover shows one
+                # decimal, far coarser than float32's precision.
+                x=np.asarray(voltage, dtype=np.float32),
+                y=np.asarray(dvdt, dtype=np.float32),
                 name=label,
                 mode="lines",
                 line={"color": color},

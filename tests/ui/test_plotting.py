@@ -4,11 +4,13 @@ Covers Sweep.from_result, build_figure, and compute_trace_visibility_map.
 All are pure functions with no Reflex dependency.
 """
 
+import json
 from collections import Counter
 from typing import Any
 
 import numpy as np
 import plotly.graph_objects as go
+import plotly.io as pio
 import pytest
 from plotly.subplots import make_subplots
 
@@ -1385,5 +1387,16 @@ def test_build_phase_plane_figure_plots_array_sweeps_and_skips_empty() -> None:
         }
     )
     assert len(fig.data) == 1
-    np.testing.assert_allclose(fig.data[0].x, voltage)
-    np.testing.assert_allclose(fig.data[0].y, dvdt)
+    np.testing.assert_allclose(fig.data[0].x, voltage, rtol=1e-6)
+    np.testing.assert_allclose(fig.data[0].y, dvdt, rtol=1e-6)
+
+
+def test_build_phase_plane_figure_sends_float32_traces() -> None:
+    """Phase-plane traces are serialized as float32 to halve the payload."""
+    voltage = np.linspace(-70.0, 30.0, 20)
+    fig = build_phase_plane_figure(
+        {"sweeps": [{"voltage": voltage, "dvdt": np.gradient(voltage)}]}
+    )
+    trace = json.loads(pio.to_json(fig))["data"][0]
+    assert trace["x"]["dtype"] == "f4"
+    assert trace["y"]["dtype"] == "f4"
