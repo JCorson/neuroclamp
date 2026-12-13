@@ -130,19 +130,27 @@ def make_dopaminergic() -> Neuron:
            0.3 µM per AP (α_ca = 6e-6 mM·cm²/µA), close to the 0.29 µM
            measured in SNc somata (Foehring et al. 2009).
         3. The Komendantov Kdr repolarizes the spike to about −57 mV within
-           3 ms.  SK (K_d = 0.3 µM, Hill n=4, g=0.16 mS/cm²) then carries the
-           medium AHP to a trough of about −85 mV.
-        4. ca_i decays (τ_ca = 124 ms, as measured by Foehring et al. 2009),
-           SK closes, and the INaP_SNc + Cav1.3 ramp resumes.  The cycle
-           repeats at about 5 Hz.
+           3 ms.  SK (K_d = 0.3 µM, Hill n=4, g=0.16 mS/cm²) then holds the
+           cell near a trough of about −85 mV.
+        4. ca_i decays (τ_ca = 124 ms, as measured by Foehring et al. 2009)
+           and the INaP_SNc + Cav1.3 ramp resumes.  The cycle repeats at
+           about 5 Hz.
 
-        SK's Ca²⁺ comes from N- and T-type channels as well as Cav1.3
-        (Wolfart & Roeper 2002), so the cell keeps pacing when Cav1.3 is
-        blocked, as SNc neurons do under L-type block (Guzman et al. 2009).
-        Pacing stays regular with Ih or Cav1.3 blocked.  At the 100 nM Ca²⁺
-        floor SK is about 1 % open.  The Cav1.3 and T-type window currents
-        hold interspike Ca²⁺ near 0.25 µM, where SK supplies a tonic outward
-        current.
+        Because τ_ca is close to the 200 ms interspike interval, ca_i does
+        not return to rest between spikes: the Cav1.3 and T-type window
+        currents and the summed spike transients hold it near 0.25 µM.  SK
+        peaks in the first 10 ms after a spike and settles by the trough,
+        about 40 ms later, to a nearly constant outward current that lasts
+        through the ramp to the next spike.  That tonic SK current sets both
+        the trough and the interspike interval.  At the 100 nM Ca²⁺ floor SK
+        is about 1 % open.
+
+        SK reads the single Ca²⁺ pool, which Cav1.3, N- and T-type channels
+        all fill, so the cell keeps pacing when Cav1.3 is blocked, as SNc
+        neurons do under L-type block (Guzman et al. 2009).  Pacing stays
+        regular with Ih or Cav1.3 blocked.  In SNc neurons SK is activated
+        selectively by T-type Ca²⁺ (Wolfart & Roeper 2002); a single pool
+        cannot express that selectivity.
 
         The N- and T-type channels reuse the library's generic N-type
         kinetics and the Destexhe et al. (1994) thalamic T-type kinetics,
@@ -171,12 +179,21 @@ def make_dopaminergic() -> Neuron:
 
     Known limitations:
         AP half-width (about 1.1 ms) is narrower than in typical SNc DA
-        recordings, and the AHP trough (≈ −85 mV) is deeper than recorded
-        interspike troughs.  With SK small enough for a shallow trough, the
-        Komendantov Kdr must repolarize the spike on its own, which narrows
-        it.  A shallower trough at this rate needs an SNc A-type K⁺ current
-        (Kv4.3; Liss et al. 2001), which the library does not provide yet
-        (#472).
+        recordings, and the interspike trough (≈ −85 mV) is deeper than
+        recorded troughs (−55 to −65 mV).  Because SK is tonic through most
+        of the interval, a smaller SK gives a shallower trough only with
+        faster pacing.
+
+        The preset omits the Kv4.3 A-type K⁺ current that SNc DA neurons
+        carry (Liss et al. 2001; Haddjeri-Hopkins et al. 2021).  With the
+        kinetics of :func:`~neuroclamp.channels.make_snc_kv4_channel`, it
+        acts mainly during the spike in this single compartment: it narrows
+        the AP and speeds pacing, whereas Kv4.3 knockout neurons fire about
+        twice as fast as wild type.  Shifting the Kv4.3 activation V½ to
+        subthreshold voltages, or driving SK with T-type Ca²⁺ alone, gives a
+        recorded-like trough and rate only in narrow parameter windows that
+        a 10 % change of one conductance leaves.  Both may need a
+        multicompartment model (#472).
 
     References:
         - Putzier, Kullmann & Roeper (2009), J. Neurosci. 29:15414 (Cav1.3
@@ -200,6 +217,8 @@ def make_dopaminergic() -> Neuron:
           SK coupling in SNc DA neurons)
         - Liss, Franz, Sewing et al. (2001), EMBO J. 20:5715 (Kv4.3 A-type
           current sets SNc pacemaker frequency)
+        - Haddjeri-Hopkins, Tapia, Ramirez-Franco et al. (2021), eNeuro
+          8:ENEURO.0207-21.2021 (Kv4.3 knockout and SNc A-current kinetics)
 
     Returns:
         Fully-configured :class:`~neuroclamp.Neuron` — ~20 µm soma

@@ -339,7 +339,6 @@ def make_snc_inap_channel(
 #       drives SNc pacemaking; dynamic-clamp Boltzmann fit V½ = -31.1 mV,
 #       k = 5.35 mV
 #   Xu & Lipscombe (2001), J. Neurosci. 21:5944 — Cav1.3 vs Cav1.2 kinetics
-#   Wolfart et al. (2001), J. Neurosci. 21:3443 — SNc Cav1.3/SK pairing
 _alpha_dL13, _beta_dL13 = boltzmann_cosh_rates(
     half=-31.1, slope=5.35, tau_scale=2.0, tau_floor=0.5
 )

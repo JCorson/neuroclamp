@@ -84,10 +84,11 @@ or Ih blocked, and has no stable resting state at its default settings; reducing
 the persistent sodium current gives it a silent one. Strong sustained drive
 pushes it into depolarization block. Ih drives prominent sag, and Ih with the
 T-type current drives rebound spikes after hyperpolarization. Its spikes (about
-1.1 ms half-width) are narrower than in typical recordings, and its
-afterhyperpolarization trough (about −85 mV) deeper than recorded interspike
-troughs; fixing both needs an SNc A-type potassium current that the library does
-not provide yet.
+1.1 ms half-width) are narrower than in typical recordings, and its interspike
+trough (about −85 mV) deeper than recorded troughs. It omits the Kv4.3 A-type
+potassium current of real SNc neurons: the library provides it as
+`make_snc_kv4_channel()`, but in this single-compartment model it speeds pacing
+rather than slowing it.
 
 ### Thalamic Relay Neuron
 
