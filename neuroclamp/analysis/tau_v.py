@@ -24,6 +24,14 @@ from scipy.optimize import curve_fit
 
 logger = logging.getLogger(__name__)
 
+# Relative singular-value cut-off for the linear solve inside the
+# double-exponential fit.  Basis columns whose singular value falls below
+# ``_PROJECTION_RCOND`` times the largest are dropped, so the solve stays
+# well defined when τ1 ≈ τ2 or when both τ are so long that their columns are
+# nearly constant (indistinguishable from the offset column).  1e-12 sits a few
+# orders of magnitude above double-precision round-off on an O(1) basis.
+_PROJECTION_RCOND: float = 1e-12
+
 # Minimum number of samples required in a fit window before curve_fit is
 # attempted; below this the τ is reported as None instead of risking spurious
 # convergence on too few data points.
@@ -361,6 +369,106 @@ def _double_exp_decay_jac(
     jac[:, 2] = e2
     jac[:, 3] = A2 * e2 * t / (tau2 * tau2)
     jac[:, 4] = 1.0
+    return jac
+
+
+@dataclasses.dataclass(frozen=True)
+class _DoubleExpProjection:
+    """Least-squares solve of the double-exponential model at fixed τ values.
+
+    For fixed ``(τ1, τ2)`` the model ``a1·e^(−t/τ1) + a2·e^(−t/τ2) + c`` is
+    linear in ``(a1, a2, c)``, so the best amplitudes and offset follow from a
+    linear least-squares solve against the basis ``[e^(−t/τ1), e^(−t/τ2), 1]``.
+
+    Attributes:
+        basis: The ``(n, 3)`` basis matrix.
+        orthonormal_basis: The ``(n, k)`` left singular vectors of ``basis``
+            that span its numerical column space (``k <= 3``).
+        coefficients: The minimum-norm least-squares ``(a1, a2, c)``.
+        residual: ``y`` minus its projection onto the column space of
+            ``basis``.
+    """
+
+    basis: np.ndarray
+    orthonormal_basis: np.ndarray
+    coefficients: np.ndarray
+    residual: np.ndarray
+
+
+def _project_double_exp(
+    t: np.ndarray,
+    y: np.ndarray,
+    tau1: float,
+    tau2: float,
+) -> _DoubleExpProjection:
+    """Solve for the double-exponential amplitudes and offset at fixed τ values.
+
+    Uses an SVD of the basis with a relative rank cut-off of
+    :data:`_PROJECTION_RCOND`.  When the basis is rank-deficient (τ1 ≈ τ2, or
+    both τ so long that their columns are nearly constant), the residual is
+    the projection onto the remaining column space and the coefficients are
+    the minimum-norm solution.  A reduced QR factorization would keep an
+    arbitrary round-off direction for the degenerate column and understate
+    the residual, which is why the SVD is used.
+
+    Args:
+        t: Time in ms (1-D array, ``t >= 0``).
+        y: Samples to fit, same length as ``t``.
+        tau1: First time constant (ms), ``tau1 > 0``.
+        tau2: Second time constant (ms), ``tau2 > 0``.
+
+    Returns:
+        A :class:`_DoubleExpProjection`.
+    """
+    basis = np.empty((t.size, 3))
+    basis[:, 0] = np.exp(-t / tau1)
+    basis[:, 1] = np.exp(-t / tau2)
+    basis[:, 2] = 1.0
+    u, s, vt = np.linalg.svd(basis, full_matrices=False)
+    rank = int(np.count_nonzero(s > s[0] * _PROJECTION_RCOND))
+    u_k = u[:, :rank]
+    projected = u_k.T @ y
+    coefficients = vt[:rank].T @ (projected / s[:rank])
+    residual = y - u_k @ projected
+    return _DoubleExpProjection(
+        basis=basis,
+        orthonormal_basis=u_k,
+        coefficients=coefficients,
+        residual=residual,
+    )
+
+
+def _projected_jacobian(
+    t: np.ndarray,
+    projection: _DoubleExpProjection,
+    tau1: float,
+    tau2: float,
+) -> np.ndarray:
+    """Evaluate the Kaufman Jacobian of the projected residual with respect to τ.
+
+    The projected residual is ``r(τ) = (I − P(τ)) y``, where ``P`` projects
+    onto the basis column space.  Its exact derivative has two terms; the
+    Kaufman approximation keeps the dominant one,
+    ``∂r/∂τ_k ≈ −(I − P) (a_k · t/τ_k² · e^(−t/τ_k))``, and drops a term
+    proportional to the residual itself, so it is exact wherever the model
+    fits the data and costs no extra solve.  It is finite for every point the
+    fit evaluates for the same reason as the single-exponential Jacobians.
+
+    Args:
+        t: Time in ms (1-D array, ``t >= 0``).
+        projection: The projection at ``(tau1, tau2)``.
+        tau1: First time constant (ms), ``tau1 > 0``.
+        tau2: Second time constant (ms), ``tau2 > 0``.
+
+    Returns:
+        An array of shape ``(t.size, 2)`` holding the derivatives of the
+        residual with respect to ``[tau1, tau2]``.
+    """
+    u_k = projection.orthonormal_basis
+    jac = np.empty((t.size, 2))
+    for k, tau in enumerate((tau1, tau2)):
+        v = projection.coefficients[k] * projection.basis[:, k] * t / (tau * tau)
+        jac[:, k] = -(v - u_k @ (u_k.T @ v))
     return jac
 
 

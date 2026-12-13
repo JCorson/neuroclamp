@@ -18,6 +18,8 @@ from neuroclamp.analysis.tau_v import (
     _double_exp_decay_jac,
     _fit_double_exp_decay,
     _fit_single_exp,
+    _project_double_exp,
+    _projected_jacobian,
     _single_exp_decay_jac,
     _single_exp_rise_jac,
     analyze_tau_v,
@@ -279,6 +281,95 @@ def test_double_exp_fit_matches_finite_difference_fit():
     assert fit.amplitude_fast == pytest.approx(amp_fast, rel=1e-5)
     assert fit.amplitude_slow == pytest.approx(amp_slow, rel=1e-5)
     assert fit.offset == pytest.approx(reference[4], rel=1e-5, abs=1e-8)
+
+
+# ---------------------------------------------------------------------------
+# Variable projection of the double-exponential model
+# ---------------------------------------------------------------------------
+
+
+def test_projection_recovers_amplitudes_and_offset_at_true_taus():
+    """At the true τ values the projection is exact and recovers the coefficients."""
+    t = np.linspace(0.0, 50.0, 801)
+    y = np.asarray(double_exp_decay(t, -6.0, 1.5, 2.5, 18.0, -0.7))
+    projection = _project_double_exp(t, y, 1.5, 18.0)
+    assert projection.coefficients == pytest.approx([-6.0, 2.5, -0.7], rel=1e-9)
+    assert np.max(np.abs(projection.residual)) == pytest.approx(0.0, abs=1e-10)
+
+
+def test_projection_with_equal_taus_matches_single_exponential_projection():
+    """With τ1 = τ2 the projection drops the duplicate column without warnings.
+
+    The residual equals the least-squares residual of the single-exponential
+    model at that τ, and the coefficients are finite.
+    """
+    t = np.linspace(0.0, 20.0, 401)
+    y = np.asarray(double_exp_decay(t, -4.0, 0.8, -1.0, 6.0, 0.3))
+    with np.errstate(all="raise", under="ignore"):
+        projection = _project_double_exp(t, y, 3.0, 3.0)
+    single_basis = np.column_stack([np.exp(-t / 3.0), np.ones_like(t)])
+    coeffs, *_ = np.linalg.lstsq(single_basis, y, rcond=None)
+    expected = y - single_basis @ coeffs
+    assert np.all(np.isfinite(projection.coefficients))
+    assert projection.residual == pytest.approx(expected, abs=1e-10)
+    assert projection.coefficients[0] == pytest.approx(projection.coefficients[1])
+
+
+def test_projection_handles_taus_much_longer_than_the_window():
+    """Very long τ values (columns ≈ constant) give a finite projection."""
+    t = np.linspace(0.0, 1.0, 101)
+    y = np.asarray(single_exp_decay(t, 2.0, 0.3, 0.0))
+    projection = _project_double_exp(t, y, 1e9, 2e9)
+    assert np.all(np.isfinite(projection.coefficients))
+    assert np.all(np.isfinite(projection.residual))
+
+
+def _projected_residual(t: np.ndarray, y: np.ndarray, taus: np.ndarray) -> np.ndarray:
+    """Return the projected residual at the given τ pair.
+
+    Args:
+        t: Time points (ms).
+        y: Samples to fit.
+        taus: The ``(tau1, tau2)`` pair.
+
+    Returns:
+        The residual vector.
+    """
+    return _project_double_exp(t, y, float(taus[0]), float(taus[1])).residual
+
+
+@pytest.mark.parametrize("taus", [(1.5, 18.0), (0.05, 4.0)])
+def test_projected_jacobian_matches_central_differences_on_exact_data(taus):
+    """On noise-free data the Kaufman Jacobian equals the residual's derivative.
+
+    Args:
+        taus: The true ``(tau1, tau2)``, at which the residual is zero.
+    """
+    t = np.linspace(0.0, 30.0, 601)
+    y = np.asarray(double_exp_decay(t, -6.0, taus[0], 2.5, taus[1], -0.7))
+    x = np.array(taus)
+    expected = np.empty((t.size, 2))
+    for k in range(2):
+        h = 1e-6 * x[k]
+        up, down = x.copy(), x.copy()
+        up[k] += h
+        down[k] -= h
+        diff = _projected_residual(t, y, up) - _projected_residual(t, y, down)
+        expected[:, k] = diff / (2.0 * h)
+    projection = _project_double_exp(t, y, *taus)
+    result = _projected_jacobian(t, projection, *taus)
+    assert result == pytest.approx(expected, rel=1e-5, abs=1e-7)
+
+
+def test_projected_jacobian_finite_at_tau_floor():
+    """At the τ floor over a long window the projected Jacobian is finite."""
+    t = np.linspace(0.0, 200.0, 10001)
+    y = np.asarray(single_exp_decay(t, -3.0, 5.0, 0.2))
+    with np.errstate(over="raise", invalid="raise", divide="raise", under="ignore"):
+        projection = _project_double_exp(t, y, _TAU_FLOOR_MS, _TAU_FLOOR_MS * 2.0)
+        result = _projected_jacobian(t, projection, _TAU_FLOOR_MS, _TAU_FLOOR_MS * 2.0)
+    assert result.shape == (t.size, 2)
+    assert np.all(np.isfinite(result))
 
 
 # ---------------------------------------------------------------------------
