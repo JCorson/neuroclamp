@@ -179,8 +179,10 @@ metrics. Each family has a high-level entry point and a typed result object.
   (ZAP) protocol; `impedance_unavailable_reason` explains when it cannot.
 - **Spike-frequency adaptation** — `analyze_sfa` / `compute_sfa` quantify ISI
   growth across a sustained train.
-- **Membrane time constant (tau-V)** — `analyze_tau_v` / `compute_tau_v_point`
-  fit exponential relaxations from voltage-clamp steps.
+- **Kinetics versus voltage (tau-V)** — `analyze_tau_v` / `compute_tau_v_point`
+  fit activation and inactivation time constants from the current at each
+  voltage-clamp step, using a single exponential for activation and a single
+  or double exponential for inactivation.
 - **Passive properties** — `analyze_passive_properties` and `run_membrane_test`
   measure input resistance, capacitance, and membrane time constant, returning
   `PassiveProperties`.

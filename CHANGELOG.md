@@ -155,10 +155,16 @@ listed under **Changed** or **Removed**.
   instead of 0.0. Calls that omit it on a neuron with Ca²⁺ channels or Ca²⁺
   dynamics give different results; pass `initial_ca_i=0.0` to keep the old
   starting point.
-- The τ-V analysis (`analyze_tau_v()` and the app's τ-V panel) runs faster,
-  most of all on slow cases such as the Squid Giant Axon Na⁺ activation
-  protocol (about 1.6 times faster). Fitted time constants change only by
-  numerical-precision amounts, less than ten parts per million.
+- The τ-V analysis (`analyze_tau_v()` and the app's τ-V panel) runs about 6
+  times faster across the voltage-clamp presets, and about 11 times faster on
+  the slowest case, the Squid Giant Axon Na⁺ activation protocol. The
+  two-exponential inactivation fit now finds two-component decays it used to
+  miss, so a few steps report a fast and slow τ_inactivation where they
+  reported one τ, each with a much closer fit to the trace: Cortical Pyramidal
+  I-V at −40 mV, Thalamic Relay and Thalamic Reticular I-V at −60 mV, and
+  Subthalamic Nucleus Na⁺ activation at −40 mV. Purkinje Na⁺ activation
+  changes at 10, 40, 50 and 60 mV. Other fitted time constants change by
+  less than 0.1%.
 - The app prepares the trace plot after a run faster, most of all for
   multi-sweep protocols: about 1.9 times faster for the Hippocampal CA1
   Steady-State Inactivation protocol (2.0 s down to 1.1 s on the server).
