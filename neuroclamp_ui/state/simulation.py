@@ -724,7 +724,6 @@ class SimulationState(rx.State):
         analysis_st.fi_data = result.fi_data
         analysis_st.sfa_data = result.sfa_data
         analysis_st.hyperpolarization_data = result.hyperpolarization_data
-        analysis_st.phase_plane_data = result.phase_plane_data
         analysis_st.impedance_data = result.impedance_data
         figures = result.analysis_figures
         analysis_st.fi_figure = figures.fi

@@ -1,7 +1,9 @@
 """Pure analysis-formatting helpers for SimulationState.
 
 Each helper takes ``neuroclamp`` analysis dataclasses or :class:`Sweep` lists
-and returns JSON-serializable display dicts ready for AnalysisState.  None
+and returns display dicts: JSON-serializable ones ready for AnalysisState,
+and, from :func:`_build_phase_plane_data`, the traces the phase-plane figure
+is built from.  None
 of these functions touches Reflex state; they are extracted here so the
 sweep executor and ``SimulationState`` itself can remain focused on flow
 control rather than display formatting.
@@ -444,7 +446,7 @@ def _serialize_sfa_curve(curve: "neuroclamp.SFACurve") -> dict[str, Any]:
 
 
 def _build_phase_plane_data(sweeps: "list[Sweep]") -> dict[str, Any]:
-    """Serialize current-clamp sweeps into phase-plane data for AnalysisState.
+    """Collect the current-clamp sweeps' traces for the phase-plane figure.
 
     Only sweeps that have a non-empty ``dvdt`` field are included.  Voltage
     clamp sweeps are silently skipped because their voltage is prescribed and
@@ -455,13 +457,14 @@ def _build_phase_plane_data(sweeps: "list[Sweep]") -> dict[str, Any]:
 
     Returns:
         A dict with a ``"sweeps"`` key whose value is a list of dicts, each
-        containing ``"voltage"``, ``"dvdt"``, ``"label"``, and ``"color"``.
-        Returns an empty dict when no eligible sweeps exist.
+        containing ``"voltage"`` and ``"dvdt"`` (the sweep's own read-only
+        arrays, not copies), ``"label"``, and ``"color"``.  Returns an empty
+        dict when no eligible sweeps exist.
     """
     eligible = [
         {
-            "voltage": s.voltage.tolist(),
-            "dvdt": s.dvdt.tolist(),
+            "voltage": s.voltage,
+            "dvdt": s.dvdt,
             "label": s.label,
             "color": s.color,
         }

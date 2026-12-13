@@ -21,6 +21,7 @@ from neuroclamp_ui.plotting import (
     TraceVisibility,
     build_figure,
     build_inactivation_figure,
+    build_phase_plane_figure,
     build_stored_traces,
     build_tau_v_figure,
     compute_trace_visibility_map,
@@ -1364,3 +1365,25 @@ def test_build_stored_traces_falls_back_to_color_at_start_offset() -> None:
     response, _ = build_stored_traces([sweep], start=2)
     assert response["line"]["color"] == STORED_TRACE_COLORS[2]
     assert response["name"] == "Stored 3"
+
+
+# ---------------------------------------------------------------------------
+# build_phase_plane_figure
+# ---------------------------------------------------------------------------
+
+
+def test_build_phase_plane_figure_plots_array_sweeps_and_skips_empty() -> None:
+    """NumPy traces are plotted, one trace per sweep; empty sweeps are skipped."""
+    voltage = np.linspace(-70.0, 30.0, 20)
+    dvdt = np.gradient(voltage)
+    fig = build_phase_plane_figure(
+        {
+            "sweeps": [
+                {"voltage": voltage, "dvdt": dvdt, "label": "a", "color": "#000"},
+                {"voltage": np.empty(0), "dvdt": np.empty(0), "label": "b"},
+            ]
+        }
+    )
+    assert len(fig.data) == 1
+    np.testing.assert_allclose(fig.data[0].x, voltage)
+    np.testing.assert_allclose(fig.data[0].y, dvdt)

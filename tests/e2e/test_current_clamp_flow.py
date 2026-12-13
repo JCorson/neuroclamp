@@ -107,14 +107,15 @@ async def test_repetitive_firing_preset_produces_sweep(state_tree: StateTree) ->
 
 
 async def test_repetitive_firing_populates_phase_plane(state_tree: StateTree) -> None:
-    """Repetitive Firing protocol populates phase-plane data after run."""
+    """Repetitive Firing protocol produces a phase-plane figure after the run."""
     await run_flow(
         state_tree,
         neuron_preset=SQUID_GIANT_AXON,
         protocol_preset=REPETITIVE_FIRING,
     )
 
-    assert state_tree.analysis.phase_plane_data != {}
+    assert state_tree.analysis.has_phase_plane_data
+    assert len(state_tree.analysis.phase_plane_figure["data"]) == 1
 
 
 async def test_subthreshold_chirp_populates_impedance(state_tree: StateTree) -> None:

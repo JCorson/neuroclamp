@@ -29,8 +29,8 @@ def _phase_plane_data() -> dict:
     return {
         "sweeps": [
             {
-                "voltage": voltage.tolist(),
-                "dvdt": np.gradient(voltage).tolist(),
+                "voltage": voltage,
+                "dvdt": np.gradient(voltage),
                 "label": "100 pA",
                 "color": "#1f77b4",
             }

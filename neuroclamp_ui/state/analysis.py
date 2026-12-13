@@ -27,7 +27,6 @@ class AnalysisState(rx.State):
     tau_v_data: dict[str, Any] = {}  # Serialized TauVAnalysisResult for the UI
     sfa_data: dict[str, Any] = {}  # Serialized SFAAnalysisResult for the UI
     hyperpolarization_data: dict[str, Any] = {}  # Serialized sag/rebound analysis
-    phase_plane_data: dict[str, Any] = {}  # Serialized V vs dV/dt sweep data
     impedance_data: dict[str, Any] = {}  # Serialized chirp impedance profile
 
     # The analysis figures, as the Plotly JSON ``rx.plotly`` takes.  The run's
@@ -75,7 +74,6 @@ class AnalysisState(rx.State):
         self.tau_v_data = {}
         self.sfa_data = {}
         self.hyperpolarization_data = {}
-        self.phase_plane_data = {}
         self.impedance_data = {}
         self.fi_figure = {}
         self.iv_figure = {}
@@ -165,8 +163,12 @@ class AnalysisState(rx.State):
 
     @rx.var
     def has_phase_plane_data(self) -> bool:
-        """Return True when phase-plane data is available for display."""
-        return len(self.phase_plane_data) > 0
+        """Return True when the run has a phase-plane figure to display.
+
+        The V and dV/dt traces behind the figure stay on the server; the
+        browser receives only the figure.
+        """
+        return len(self.phase_plane_figure) > 0
 
     @rx.var
     def has_impedance_data(self) -> bool:

@@ -120,6 +120,8 @@ class _SimResult:
     fi_data: dict[str, Any] = dataclasses.field(default_factory=dict)
     sfa_data: dict[str, Any] = dataclasses.field(default_factory=dict)
     hyperpolarization_data: dict[str, Any] = dataclasses.field(default_factory=dict)
+    # Input to the phase-plane figure only; it is not applied to state, so the
+    # full V and dV/dt traces are never sent to the browser.
     phase_plane_data: dict[str, Any] = dataclasses.field(default_factory=dict)
     impedance_data: dict[str, Any] = dataclasses.field(default_factory=dict)
     analysis_figures: _AnalysisFigures = dataclasses.field(
