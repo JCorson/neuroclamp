@@ -6,6 +6,7 @@ also empty the figures, and that the raw sweep traces behind the phase plane
 stay off the state the browser receives.
 """
 
+import dataclasses
 from typing import Any
 
 from neuroclamp.constants import (
@@ -17,6 +18,7 @@ from neuroclamp.constants import (
     SQUID_GIANT_AXON,
     STEADY_STATE_INACTIVATION,
 )
+from neuroclamp_ui.state._sweep_executor import _AnalysisFigures
 from neuroclamp_ui.state.analysis import AnalysisState
 from tests.e2e.conftest import (
     StateTree,
@@ -26,16 +28,8 @@ from tests.e2e.conftest import (
 )
 
 #: Every analysis figure var on AnalysisState.
-_FIGURES = (
-    "fi_figure",
-    "iv_figure",
-    "gv_figure",
-    "inactivation_figure",
-    "tau_v_figure",
-    "hyperpolarization_figure",
-    "sfa_figure",
-    "phase_plane_figure",
-    "impedance_figure",
+_FIGURES = tuple(
+    f"{field.name}_figure" for field in dataclasses.fields(_AnalysisFigures)
 )
 
 
@@ -68,14 +62,24 @@ def _longest_sequence(value: Any) -> int:
     return 0
 
 
+def test_every_analysis_figure_has_an_empty_state_var(state_tree: StateTree) -> None:
+    """Each figure the executor builds has an AnalysisState var, empty at first.
+
+    Args:
+        state_tree: A fresh state tree.
+    """
+    for name in _FIGURES:
+        assert getattr(state_tree.analysis, name) == {}, name
+
+
 async def test_fi_curve_fills_fi_and_phase_plane_figures(state_tree: StateTree) -> None:
-    """A multi-sweep current-clamp run plots F-I and one phase trace per sweep."""
+    """A multi-sweep current-clamp run plots F-I, SFA and one phase trace per sweep."""
     result = await run_flow(
         state_tree, neuron_preset=SQUID_GIANT_AXON, protocol_preset=FI_CURVE
     )
 
     filled = _filled(state_tree)
-    assert {"fi_figure", "phase_plane_figure"} <= filled
+    assert {"fi_figure", "sfa_figure", "phase_plane_figure"} <= filled
     assert not filled & {"iv_figure", "gv_figure", "inactivation_figure"}
     assert len(state_tree.analysis.phase_plane_figure["data"]) == len(result.sweeps)
 

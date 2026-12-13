@@ -9,6 +9,7 @@ The environment variable is set at import time so the substate metaclass
 registration does not see a non-testing environment.
 """
 
+import dataclasses
 import json
 import os
 from typing import Any
@@ -55,6 +56,7 @@ from neuroclamp_ui.presets import (  # noqa: E402
 )
 from neuroclamp_ui.state import SimulationState  # noqa: E402
 from neuroclamp_ui.state._figure_js import _HOVER_READOUT_JS  # noqa: E402
+from neuroclamp_ui.state._sweep_executor import _AnalysisFigures  # noqa: E402
 from neuroclamp_ui.state.analysis import AnalysisState  # noqa: E402
 from neuroclamp_ui.state.log import LogState  # noqa: E402
 from neuroclamp_ui.state.neuron import NeuronState  # noqa: E402
@@ -1713,16 +1715,8 @@ async def test_reset_to_defaults_preserves_current_selection() -> None:
 
 
 #: Every analysis figure var on AnalysisState.
-_ANALYSIS_FIGURES = (
-    "fi_figure",
-    "iv_figure",
-    "gv_figure",
-    "inactivation_figure",
-    "tau_v_figure",
-    "hyperpolarization_figure",
-    "sfa_figure",
-    "phase_plane_figure",
-    "impedance_figure",
+_ANALYSIS_FIGURES = tuple(
+    f"{field.name}_figure" for field in dataclasses.fields(_AnalysisFigures)
 )
 
 

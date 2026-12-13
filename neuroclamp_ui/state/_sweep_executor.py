@@ -62,6 +62,9 @@ from neuroclamp_ui.sweep import Sweep
 
 logger = logging.getLogger(__name__)
 
+#: A ``build_*_figure`` function and the analysis data it takes.
+_FigureSource = tuple[Callable[[dict[str, Any]], go.Figure], dict[str, Any]]
+
 
 @dataclasses.dataclass(frozen=True)
 class _AnalysisFigures:
@@ -70,6 +73,8 @@ class _AnalysisFigures:
     Each field is the JSON-native dict Reflex sends for a Plotly figure (the
     output of :func:`_figure_json`), so applying it to state needs no further
     work on the event loop.  An empty dict means the run has no such figure.
+    Each field ``x`` is applied to the :class:`AnalysisState` var
+    ``x_figure``.
 
     Attributes:
         fi: F-I curve.
@@ -283,8 +288,7 @@ def _build_analysis_figures(result: _SimResult) -> _AnalysisFigures:
     Returns:
         The run's analysis figures as Plotly JSON.
     """
-    sources: dict[str, tuple[Callable[[dict[str, Any]], go.Figure], dict[str, Any]]]
-    sources = {
+    sources: dict[str, _FigureSource] = {
         "fi": (build_fi_figure, result.fi_data),
         "iv": (build_iv_figure, result.iv_data),
         "gv": (build_gv_figure, result.gv_data),

@@ -1,8 +1,11 @@
 """Analysis results state for the neuroclamp web UI."""
 
+import dataclasses
 from typing import Any
 
 import reflex as rx
+
+from neuroclamp_ui.state._sweep_executor import _AnalysisFigures
 
 
 class AnalysisState(rx.State):
@@ -75,15 +78,8 @@ class AnalysisState(rx.State):
         self.sfa_data = {}
         self.hyperpolarization_data = {}
         self.impedance_data = {}
-        self.fi_figure = {}
-        self.iv_figure = {}
-        self.gv_figure = {}
-        self.inactivation_figure = {}
-        self.tau_v_figure = {}
-        self.hyperpolarization_figure = {}
-        self.sfa_figure = {}
-        self.phase_plane_figure = {}
-        self.impedance_figure = {}
+        for field in dataclasses.fields(_AnalysisFigures):
+            setattr(self, f"{field.name}_figure", {})
 
     @rx.var
     def has_membrane_test(self) -> bool:
