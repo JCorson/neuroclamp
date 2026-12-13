@@ -589,8 +589,9 @@ def _fit_double_exp_decay(
     (:func:`_project_double_exp`).  The bounded trust-region solver then
     minimizes the projected residual over ``(τ1, τ2)`` alone, starting from
     ``tau_seed``.  Searching two parameters instead of five takes far fewer
-    model evaluations and avoids the solver drifting onto τ1 ≈ τ2 with large
-    cancelling amplitudes.
+    model evaluations and is much less prone to drifting onto τ1 ≈ τ2 with
+    large cancelling amplitudes; ``amplitude_limit`` rejects such solutions
+    when they do occur.
 
     The fit fails (``converged=False``, ``rss=inf``) when the solver errors or
     stops without converging, when the result is not finite, or when an
@@ -611,10 +612,8 @@ def _fit_double_exp_decay(
         A :class:`DoubleExponentialFit`.
     """
     tau_lo, tau_hi = tau_bounds
-    # Keep the seed strictly inside the bounds, as the trust-region solver
-    # requires.
-    margin = 1e-9 * (tau_hi - tau_lo)
-    x0 = np.clip(np.asarray(tau_seed, dtype=float), tau_lo + margin, tau_hi - margin)
+    # Keep the seed inside the bounds; least_squares rejects an infeasible x0.
+    x0 = np.clip(np.asarray(tau_seed, dtype=float), tau_lo, tau_hi)
 
     # least_squares evaluates the residual and then the Jacobian at the same
     # point; caching the last projection shares one SVD between the two calls.
@@ -649,7 +648,7 @@ def _fit_double_exp_decay(
             logger.debug("double-exp fit did not converge: %s", result.message)
             return _failed_double_fit()
         tau1, tau2 = (float(x) for x in result.x)
-        projection = _project_double_exp(t, y, tau1, tau2)
+        projection = _projection(result.x)
     except (ValueError, np.linalg.LinAlgError, FloatingPointError) as exc:
         logger.debug("double-exp fit failed: %s", exc)
         return _failed_double_fit()
