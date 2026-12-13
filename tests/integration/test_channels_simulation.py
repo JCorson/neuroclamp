@@ -864,10 +864,12 @@ def test_snc_kv4_step_matches_snc_a_current(backend):
     """A −100 → −40 mV step reproduces the SNc A-current of Haddjeri-Hopkins 2021.
 
     Haddjeri-Hopkins et al. (2021) evoke I_A in mouse SNc DA neurons with a
-    500 ms prestep to −100 mV and a step to −40 mV.  The current peaks at
-    about 2.1 nA in neurons of about 130 pF (16.5 pA/pF) and decays with a
-    30.9 ms time constant.  The channel is added to the SNc dopaminergic
-    preset, whose rates are held at their 35 °C reference (Q10 = 1).
+    500 ms prestep to −100 mV and a step to −40 mV.  The current peaks at about
+    2.1 nA (16.5 pA/pF with the about 130 pF capacitance implied by their
+    reported charge and charge density), decays with a 30.9 ms time constant,
+    and leaves a small window current.  The channel is added to the SNc
+    dopaminergic preset, whose rates are held at their 35 °C reference
+    (Q10 = 1).
 
     Args:
         backend: Simulation backend.
@@ -886,7 +888,8 @@ def test_snc_kv4_step_matches_snc_a_current(backend):
     per_ms = int(SIM_SAMPLING_FREQ / 1000)
     current = np.asarray(result["IKv4"])[500 * per_ms :]
     peak = int(np.argmax(current))
-    assert current[peak] == pytest.approx(16.5, rel=0.03)
+    assert current[peak] == pytest.approx(16.5, rel=0.02)
+    assert current[-1] < 0.05 * current[peak]
 
     t_ms = np.arange(len(current)) / per_ms
     decay = slice(peak + 2 * per_ms, peak + 150 * per_ms)

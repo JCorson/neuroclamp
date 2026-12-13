@@ -776,8 +776,9 @@ def make_sk_channel(
 
     In SNc DA neurons SK3 channels carry the Ca²⁺-dependent AHP and set the
     rate and precision of pacemaking (Wolfart et al. 2001).  There SK is
-    activated selectively by T-type Ca²⁺ entry, not by L-type or P/Q-type
-    entry (Wolfart & Roeper 2002).  The library has a single Ca²⁺ pool, so
+    activated mainly by T-type Ca²⁺ entry: T-type blockers remove 85–94 % of
+    the AHP current, N-type block about a quarter, and L-type or P/Q-type
+    block none (Wolfart & Roeper 2002).  The library has a single Ca²⁺ pool, so
     this channel reads Ca²⁺ from every Ca²⁺-carrying channel of the neuron
     and cannot reproduce that selectivity.
 

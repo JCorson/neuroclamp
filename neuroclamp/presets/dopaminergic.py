@@ -149,7 +149,7 @@ def make_dopaminergic() -> Neuron:
         all fill, so the cell keeps pacing when Cav1.3 is blocked, as SNc
         neurons do under L-type block (Guzman et al. 2009).  Pacing stays
         regular with Ih or Cav1.3 blocked.  In SNc neurons SK is activated
-        selectively by T-type Ca²⁺ (Wolfart & Roeper 2002); a single pool
+        mainly by T-type Ca²⁺ (Wolfart & Roeper 2002); a single pool
         cannot express that selectivity.
 
         The N- and T-type channels reuse the library's generic N-type
@@ -180,20 +180,23 @@ def make_dopaminergic() -> Neuron:
     Known limitations:
         AP half-width (about 1.1 ms) is narrower than in typical SNc DA
         recordings, and the interspike trough (≈ −85 mV) is deeper than
-        recorded troughs (−55 to −65 mV).  Because SK is tonic through most
-        of the interval, a smaller SK gives a shallower trough only with
+        recorded troughs (−55 to −65 mV in rat, Lacey et al. 1989; about −74 mV
+        in mouse, Haddjeri-Hopkins et al. 2021).  Because SK is tonic through
+        most of the interval, a smaller SK gives a shallower trough only with
         faster pacing.
 
-        The preset omits the Kv4.3 A-type K⁺ current that SNc DA neurons
-        carry (Liss et al. 2001; Haddjeri-Hopkins et al. 2021).  With the
-        kinetics of :func:`~neuroclamp.channels.make_snc_kv4_channel`, it
-        acts mainly during the spike in this single compartment: it narrows
-        the AP and speeds pacing, whereas Kv4.3 knockout neurons fire about
-        twice as fast as wild type.  Shifting the Kv4.3 activation V½ to
+        The preset omits the Kv4.3 A-type K⁺ current that SNc DA neurons carry
+        (Liss et al. 2001; Haddjeri-Hopkins et al. 2021).  With the kinetics of
+        :func:`~neuroclamp.channels.make_snc_kv4_channel`, it acts mainly
+        during the spike in this single compartment.  At its default
+        conductance, spikes peak near 0 mV, the half-width falls to 0.6 ms
+        (Kv4.3 knockout widens recorded spikes only from 1.29 to 1.40 ms) and
+        pacing speeds up to about 6.5 Hz, whereas Kv4.3 knockout neurons fire
+        about twice as fast as wild type.  Shifting the Kv4.3 activation V½ to
         subthreshold voltages, or driving SK with T-type Ca²⁺ alone, gives a
-        recorded-like trough and rate only in narrow parameter windows that
-        a 10 % change of one conductance leaves.  Both may need a
-        multicompartment model (#472).
+        recorded-like trough and rate only in narrow parameter windows that a
+        10 % change of one conductance leaves.  Both may need a multicompartment
+        model (#472).
 
     References:
         - Putzier, Kullmann & Roeper (2009), J. Neurosci. 29:15414 (Cav1.3

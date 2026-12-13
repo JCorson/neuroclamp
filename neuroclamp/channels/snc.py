@@ -12,7 +12,9 @@ Kinetic basis:
   neurons: a computational approach. J. Comput. Neurosci. 6:49–69.
 
 Includes SNc-specific INaP (Drion et al. 2011) and Cav1.3 (Putzier et al.
-2009) factories that are cell-type-specific to the SNc Dopaminergic preset.
+2009) factories that are cell-type-specific to the SNc Dopaminergic preset,
+and an SNc Kv4.3 A-type K⁺ factory (Haddjeri-Hopkins et al. 2021) that no
+preset uses.
 """
 
 from ..constants import DEFAULT_G_CAV13, DEFAULT_G_KV4_SNC, DEFAULT_G_NAP_SNC
@@ -396,13 +398,13 @@ def make_cav13_channel(
 
 # SNc Kv4.3 A-type K⁺ current (Kv4.3/KChIP3; Liss et al. 2001).
 #
-# Inactivation uses the means measured in mouse SNc DA neurons at 30–32 °C by
-# Haddjeri-Hopkins et al. (2021): V½ = −68.9 mV and τ = 30.9 ms (decay at
-# −40 mV after a −100 mV prestep).  The slope (7 mV), the activation V½ set
-# 50 mV above the inactivation V½, the activation 50 times faster than the
-# inactivation, and the voltage-independent time constants follow the
-# Haddjeri-Hopkins et al. (2021) multicompartment model, which couples the
-# gates this way for simplicity; activation was not measured there.
+# Inactivation uses the central values (Table 2) measured in mouse SNc DA
+# neurons at 30–32 °C by Haddjeri-Hopkins et al. (2021): V½ = −68.9 mV and
+# τ = 30.9 ms (decay at −40 mV after a −100 mV prestep).  The slope (7 mV), the
+# activation V½ set 50 mV above the inactivation V½, the activation 50 times
+# faster than the inactivation, and the voltage-independent time constants
+# follow the Haddjeri-Hopkins et al. (2021) multicompartment model, which
+# couples the gates this way for simplicity; activation was not measured there.
 #
 # References:
 #   Liss, Franz, Sewing et al. (2001), EMBO J. 20:5715 — Kv4.3L/KChIP3.1
@@ -434,23 +436,32 @@ def make_snc_kv4_channel(
     inactivation time constant set the pacemaker frequency and the rebound
     delay after inhibition in those cells.
 
-    Inactivation follows the means measured in mouse SNc DA neurons by
-    Haddjeri-Hopkins et al. (2021): half-inactivation at −68.9 mV and a
-    30.9 ms time constant at −40 mV.  Activation and the slope factor follow
-    the same study's model, which places half-activation 50 mV above
-    half-inactivation (−18.9 mV) and makes activation 50 times faster than
-    inactivation, both voltage-independent.  The default conductance gives a
-    peak of about 16.5 µA/cm² on a step from −100 to −40 mV, the measured
-    2.1 nA in neurons of about 130 pF.
+    Inactivation follows the central values (Table 2) measured in mouse SNc
+    DA neurons at 30–32 °C by Haddjeri-Hopkins et al. (2021):
+    half-inactivation at −68.9 mV and a 30.9 ms time constant at −40 mV.
+    Activation and the slope factor follow the same study's model, which
+    places half-activation 50 mV above half-inactivation (−18.9 mV) and makes
+    activation 50 times faster than inactivation, both voltage-independent.
+    The time constants hold at the neuron's reference temperature; in a
+    neuron with Q10 ≠ 1 they scale with temperature like every other gate.
+
+    The default conductance gives a peak of about 16.5 µA/cm² on a step from
+    −100 to −40 mV.  That density is derived from the study's reported
+    values: a 2.1 nA peak, and a membrane capacitance of about 130 pF given
+    by the ratio of its reported I_A charge to charge density.
 
     Two gating variables: ``aKv4`` (activation, power 1) and ``bKv4``
     (inactivation, power 1).
 
-    No preset includes this channel.  In the single-compartment SNc
-    dopaminergic preset it acts mainly during the spike, where it narrows the
-    AP and speeds pacing, the opposite of its recorded role; the recorded
-    slowing of pacing needs the dendritic geometry of the multicompartment
-    model these kinetics come from (#472).
+    No preset includes this channel.  Added to the single-compartment SNc
+    dopaminergic preset at the default conductance, it acts mainly during
+    the spike and truncates it severely: spikes peak near 0 mV instead of
+    the recorded +20 mV or so, the half-width falls from 1.1 to 0.6 ms
+    (Kv4.3 knockout neurons widen it only from 1.29 to 1.40 ms), and pacing
+    speeds up from 5.0 to about 6.5 Hz, whereas knockout neurons fire about
+    twice as fast as wild type.  The recorded slowing of pacing may need the
+    dendritic geometry of the multicompartment model these kinetics come
+    from (#472).
 
     The reversal potential is computed dynamically from the neuron's K⁺
     concentrations using the Nernst equation.
