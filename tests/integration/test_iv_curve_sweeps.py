@@ -13,7 +13,11 @@ import pytest
 import neuroclamp
 import neuroclamp.channels
 from neuroclamp.channels import IonChannel
-from neuroclamp.clamp_simulations import simulate_current_clamp, simulate_voltage_clamp
+from neuroclamp.clamp_simulations import (
+    SimulationResult,
+    simulate_current_clamp,
+    simulate_voltage_clamp,
+)
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_squid_giant_axon
@@ -255,6 +259,56 @@ def test_batch_preserves_order() -> None:
         else:
             peak = float(np.min(df["voltage"]))
         assert peak == pytest.approx(float(voltage), abs=1e-6)
+
+
+def test_batch_accepts_closure_and_keeps_order() -> None:
+    """A lambda or closure simulate_fn works and results follow protocol order."""
+    neuron = make_squid_giant_axon()
+    _voltages, protocols = _make_iv_protocols(
+        voltage_min=-60.0,
+        voltage_max=0.0,
+        voltage_step=20.0,
+    )
+    offset = 0.0
+
+    def closure(n: Neuron, protocol: np.ndarray) -> SimulationResult:
+        """Run a voltage clamp, capturing a local variable."""
+        return simulate_voltage_clamp(n, protocol + offset)
+
+    for fn in (lambda n, p: simulate_voltage_clamp(n, p), closure):
+        results = list(
+            neuroclamp.simulate_batch(neuron, protocols, simulate_fn=fn, max_workers=2)
+        )
+        assert len(results) == len(protocols)
+        for result, protocol in zip(results, protocols):
+            expected = simulate_voltage_clamp(neuron, protocol)
+            assert expected.dtype.names is not None
+            for field in expected.dtype.names:
+                np.testing.assert_array_equal(result[field], expected[field])
+
+
+def test_batch_reraises_simulate_fn_error_after_earlier_results() -> None:
+    """An error from simulate_fn surfaces at that protocol, after earlier results."""
+    neuron = make_squid_giant_axon()
+    _voltages, protocols = _make_iv_protocols(
+        voltage_min=-60.0,
+        voltage_max=0.0,
+        voltage_step=20.0,
+    )
+    bad = len(protocols) - 1
+
+    def fn(n: Neuron, protocol: np.ndarray) -> SimulationResult:
+        """Simulate, but raise for the last protocol."""
+        if protocol is protocols[bad]:
+            raise RuntimeError("boom")
+        return simulate_voltage_clamp(n, protocol)
+
+    iterator = neuroclamp.simulate_batch(neuron, protocols, fn, max_workers=2)
+    yielded = []
+    with pytest.raises(RuntimeError, match="boom"):
+        for result in iterator:
+            yielded.append(result)
+    assert len(yielded) == bad
 
 
 def test_batch_with_calcium_channels() -> None:

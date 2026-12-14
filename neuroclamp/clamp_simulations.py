@@ -552,6 +552,9 @@ def simulate_batch(
 
     Raises:
         ValueError: If ``max_workers`` is less than 1.
+        Exception: Whatever *simulate_fn* raises is re-raised while
+            iterating, at that protocol's position; earlier results have
+            already been yielded.
     """
     _check_max_workers(max_workers)
     return _simulate_batch_threads(neuron, list(protocols), simulate_fn, max_workers)
@@ -675,12 +678,17 @@ def _simulate_batch_threads(
     """
     if not protocols:
         return
-    with ThreadPoolExecutor(max_workers=max_workers or os.cpu_count()) as executor:
+    executor = ThreadPoolExecutor(max_workers=max_workers or os.cpu_count())
+    try:
         futures = [
             executor.submit(simulate_fn, neuron, protocol) for protocol in protocols
         ]
         for future in futures:
             yield future.result()
+    finally:
+        # Drop sweeps still queued when one raises or the caller stops
+        # iterating; sweeps already running finish.
+        executor.shutdown(wait=True, cancel_futures=True)
 
 
 def _current_clamp_batch(
