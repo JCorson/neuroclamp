@@ -8,8 +8,11 @@ A rate is written as an **expression** (:class:`Expr` and its subclasses): a
 small tree of standard forms, for example ``inf_tau(Sigmoid(1.0, -40.0, 8.0),
 0.2)``.  Expressions are plain data, so they can be compared, pickled, and
 inspected, they report :attr:`~Rate.uses_calcium` automatically, and the
-simulation functions lower them to the compiled core.  A custom :class:`Rate`
-subclass evaluates in Python but cannot be simulated.
+simulation functions lower the built-in forms and their combinations to the
+compiled core.  A custom :class:`Rate` subclass, a custom :class:`Expr`
+subclass, or a subclass of a built-in form evaluates in Python (for example in
+steady-state curves and equilibrium solves) but cannot be simulated: the
+simulation functions raise a :class:`TypeError` naming the channel and gate.
 
 All rate types are frozen dataclasses, so they compare by value and pickle.
 """
@@ -166,8 +169,9 @@ class Expr(Rate):
         without also overriding ``_source`` is not inlined: the compiled
         function calls its ``evaluate`` instead (see :meth:`_Emitter.source`),
         so an ``Expr`` subclass defined outside this module, or a subclass of
-        a built-in form, only needs ``evaluate``.  The default here does the
-        same.
+        a built-in form, evaluates in Python with only ``evaluate``.  The
+        default here does the same.  Such a subclass cannot be simulated,
+        because lowering accepts only the exact built-in types.
 
         Args:
             emit: Collects the names the generated source refers to.
