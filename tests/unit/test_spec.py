@@ -10,6 +10,7 @@ the last bit means the spec dropped or reordered something.
 
 from __future__ import annotations
 
+import inspect
 import json
 import math
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from typing import Any
 import pytest
 
 import neuroclamp as nc
+import neuroclamp.channels
 from neuroclamp import Neuron
 from neuroclamp._spec import SPEC_VERSION, UnloweredRateError, lower, lower_expr
 from neuroclamp.calcium import CalciumDynamics
@@ -530,3 +532,22 @@ def test_state_bounds_match_the_integrator() -> None:
     state = {"a": -0.25, "b": 0.5, "c": 1.25}
     assert _clip_state(state) == {k: max(lo, min(hi, x)) for k, x in state.items()}
     assert spec["ca_floor_mm"] == 0.0
+
+
+@pytest.mark.parametrize(
+    "factory_name",
+    [n for n in nc.channels.__all__ if n.startswith("make_")],
+)
+def test_every_builtin_channel_factory_lowers(factory_name: str) -> None:
+    """Each built-in channel, built with its defaults, lowers to a model spec.
+
+    Factories whose ``g_max`` has no default are given a conductance of 1.
+
+    Args:
+        factory_name: Name of a ``make_*`` factory in ``neuroclamp.channels``.
+    """
+    factory = getattr(nc.channels, factory_name)
+    parameter = inspect.signature(factory).parameters["g_max"]
+    channel = factory() if parameter.default is not parameter.empty else factory(1.0)
+    spec = lower(Neuron(channels=(channel,)))
+    assert [c["name"] for c in spec["channels"]] == [channel.name]
