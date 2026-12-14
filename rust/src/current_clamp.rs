@@ -1,10 +1,10 @@
 //! The compiled model and its fixed-step RK4 current-clamp integrator.
 //!
-//! A port of `_simulate_current_clamp_core` and `_rk4_step_current_clamp` in
-//! `neuroclamp/clamp_simulations.py`. The order of floating-point operations
-//! follows the Python code so the two backends agree to within rounding.
+//! The order of floating-point operations is part of the contract: the
+//! model spec documented in `neuroclamp/_spec.py` fixes it, so results are
+//! reproducible to the last bit.
 //!
-//! Integrator contract (shared with the Python backend):
+//! Integrator contract:
 //! - State is `[V, x₁ … xₙ, Ca²⁺]`; gates are in `ModelSpec::gates` order.
 //! - V is clamped to `v_clamp_mv` at every sub-step and after the full step.
 //! - Gates are clipped to `gate_bounds` and Ca²⁺ is floored at `ca_floor_mm`
@@ -19,7 +19,7 @@ use crate::spec::{ChannelSpec, ModelSpec};
 
 /// Simulation output as one row-major block, `n_steps × n_columns`.
 ///
-/// Columns, matching the Python structured array after `time`:
+/// Columns, in the order of the structured array's fields after `time`:
 /// `voltage`, one current per channel, `Itotal`, one value per gate, and
 /// `ca_i` when the model has Ca²⁺ dynamics.
 #[derive(Debug, Clone)]
@@ -37,18 +37,16 @@ pub struct Model {
     pub(crate) has_ca_channels: bool,
 }
 
-/// Python's `max(lo, min(hi, x))`, NaN-compatible with the Python backend.
+/// Python's `max(lo, min(hi, x))`, including its NaN handling.
 pub(crate) fn py_clamp(x: f64, lo: f64, hi: f64) -> f64 {
     let upper = if x < hi { x } else { hi }; // min(hi, x)
     if upper > lo { upper } else { lo } // max(lo, ·)
 }
 
-/// Python's `sum()` over the per-channel currents, used for the recorded
-/// `Itotal` column.
+/// The sum of the per-channel currents, recorded as the `Itotal` column.
 ///
-/// The Python backend's currents are `numpy.float64`, which skips CPython's
-/// compensated exact-float path, so `sum()` is a plain left-to-right add
-/// starting from 0.
+/// The currents are summed as plain left-to-right adds starting from 0, the
+/// same order dV/dt accumulates in, without compensated summation.
 fn py_sum(values: &[f64]) -> f64 {
     values.iter().fold(0.0, |total, &x| total + x)
 }
@@ -158,8 +156,8 @@ impl Model {
         let n_ch = currents.len();
         row[0] = v;
         row[1..1 + n_ch].copy_from_slice(currents);
-        // The Python backend records `sum(currents)` over numpy floats: a
-        // plain left-to-right add, the same order dV/dt accumulates in.
+        // `Itotal` is a plain left-to-right sum, the same order dV/dt
+        // accumulates in.
         row[1 + n_ch] = py_sum(currents);
         row[2 + n_ch..2 + n_ch + gates.len()].copy_from_slice(gates);
         if self.spec.calcium_dynamics.is_some() {

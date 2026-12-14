@@ -7,7 +7,10 @@
 //! variant (`#[serde(tag = "op")]`), the remaining keys fill its fields.
 //!
 //! Every formula matches its Python counterpart operation for operation, so
-//! results agree with the Python backend to the last few bits.
+//! rates agree with Python's `Rate.__call__` to the last few bits. This
+//! matters because initial states and equilibria are computed in Python: the
+//! voltage-clamp holding segment is a true steady state of the compiled model
+//! only if both evaluate the rates alike.
 
 use serde::Deserialize;
 
@@ -47,8 +50,7 @@ pub fn safe_cosh(x: f64) -> f64 {
 /// and for `n = 2` one multiplication is the correctly rounded result, so
 /// those cases are bit-identical to Python. Higher powers use repeated
 /// multiplication (`powi`), which is much cheaper than `pow` but rounds
-/// differently: traces then differ from Python by ~1e-12 mV, far inside the
-/// `tests/parity` tolerance.
+/// differently: values then differ from Python's by ~1e-12 relative.
 pub fn int_pow(x: f64, n: i32) -> f64 {
     match n {
         1 => x,
