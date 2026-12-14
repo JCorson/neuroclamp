@@ -116,7 +116,7 @@ def test_batch_accepts_2d_protocol_array(protocol) -> None:
     neuron = nc.NEURON_PRESETS[neuron_key]()
     sweeps = nc.build_protocol_from_preset(protocol, neuron_key)[:2]
     simulate_fn = _simulate_fn(protocol)
-    batch = list(BATCH[simulate_fn](neuron, sweeps, max_workers=2))
+    batch = list(BATCH[simulate_fn](neuron, sweeps, max_threads=2))
     assert len(batch) == 2
     for sweep, result in zip(sweeps, batch, strict=True):
         single = simulate_fn(neuron, sweep)
@@ -124,27 +124,27 @@ def test_batch_accepts_2d_protocol_array(protocol) -> None:
 
 
 def test_batch_thread_count_does_not_change_results() -> None:
-    """``max_workers`` caps the threads without changing any sweep."""
+    """``max_threads`` caps the threads without changing any sweep."""
     neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
     sweeps = [np.full(300, -65.0 + 5.0 * k) for k in range(5)]
     default = list(nc.simulate_voltage_clamp_batch(neuron, sweeps))
-    capped = list(nc.simulate_voltage_clamp_batch(neuron, sweeps, max_workers=1))
+    capped = list(nc.simulate_voltage_clamp_batch(neuron, sweeps, max_threads=1))
     for c, d in zip(capped, default, strict=True):
         np.testing.assert_array_equal(c, d)
 
 
 @pytest.mark.parametrize("batch_fn", BATCH_FNS)
-def test_batch_rejects_nonpositive_max_workers(batch_fn) -> None:
-    """``max_workers`` below 1 raises when the batch function is called.
+def test_batch_rejects_nonpositive_max_threads(batch_fn) -> None:
+    """``max_threads`` below 1 raises when the batch function is called.
 
     Args:
         batch_fn: Batch function for the clamp mode under test.
     """
     neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
-    with pytest.raises(ValueError, match="max_workers must be at least 1"):
-        batch_fn(neuron, [np.zeros(10)], max_workers=0)
-    with pytest.raises(ValueError, match="max_workers must be at least 1"):
-        nc.simulate_batch(neuron, [np.zeros(10)], max_workers=0)
+    with pytest.raises(ValueError, match="max_threads must be at least 1"):
+        batch_fn(neuron, [np.zeros(10)], max_threads=0)
+    with pytest.raises(ValueError, match="max_threads must be at least 1"):
+        nc.simulate_batch(neuron, [np.zeros(10)], max_threads=0)
 
 
 @pytest.mark.parametrize(

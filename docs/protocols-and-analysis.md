@@ -100,7 +100,7 @@ which every published wheel includes. `import neuroclamp` raises an
 built; installing from source needs a Rust toolchain.
 
 The clamp batch functions run the whole family in one call to the core, with
-its sweeps in parallel on a thread pool. `max_workers` caps the number of
+its sweeps in parallel on a thread pool. `max_threads` caps the number of
 threads, and `None` uses one per core. The results are yielded once every sweep
 has finished. `simulate_batch` takes an arbitrary `simulate_fn` and yields results
 in protocol order as they complete. Both use threads, so a script needs no

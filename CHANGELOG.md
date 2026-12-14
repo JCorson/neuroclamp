@@ -18,7 +18,9 @@ listed under **Changed** or **Removed**.
   non-finite parameter, raises `ValueError` when simulated.
 - `simulate_batch()` runs on threads, so a script no longer needs an
   `if __name__ == "__main__":` guard and `simulate_fn` need not be picklable.
-- `max_workers` of the batch functions caps the number of threads.
+- **Breaking:** the `max_workers` argument of `simulate_batch()`,
+  `simulate_current_clamp_batch()` and `simulate_voltage_clamp_batch()` is
+  renamed `max_threads`, since it caps the number of threads.
 
 ### Removed
 

@@ -485,7 +485,7 @@ def simulate_batch(
     simulate_fn: Callable[
         ["Neuron", np.ndarray], SimulationResult
     ] = simulate_voltage_clamp,
-    max_workers: int | None = None,
+    max_threads: int | None = None,
 ) -> Iterator[SimulationResult]:
     """Run any simulation function over many protocols on a thread pool.
 
@@ -500,7 +500,7 @@ def simulate_batch(
     :func:`simulate_voltage_clamp_batch` do the same in one call to the
     compiled core.
 
-    ``max_workers`` is checked when ``simulate_batch`` is called; the
+    ``max_threads`` is checked when ``simulate_batch`` is called; the
     simulations start when the returned iterator is first advanced.  An empty
     *protocols* yields nothing.
 
@@ -511,7 +511,7 @@ def simulate_batch(
             length, or a 2-D array with one protocol per row.
         simulate_fn: The simulation function to apply to each protocol.
             Defaults to :func:`simulate_voltage_clamp`.
-        max_workers: Maximum number of threads.  ``None`` (default) uses the
+        max_threads: Maximum number of threads.  ``None`` (default) uses the
             CPU count.
 
     Returns:
@@ -519,19 +519,19 @@ def simulate_batch(
         one per protocol.
 
     Raises:
-        ValueError: If ``max_workers`` is less than 1.
+        ValueError: If ``max_threads`` is less than 1.
         Exception: Whatever *simulate_fn* raises is re-raised while
             iterating, at that protocol's position; earlier results have
             already been yielded.
     """
-    _check_max_workers(max_workers)
-    return _simulate_batch_threads(neuron, list(protocols), simulate_fn, max_workers)
+    _check_max_threads(max_threads)
+    return _simulate_batch_threads(neuron, list(protocols), simulate_fn, max_threads)
 
 
 def simulate_current_clamp_batch(
     neuron: "Neuron",
     protocols: Iterable[np.ndarray],
-    max_workers: int | None = None,
+    max_threads: int | None = None,
 ) -> Iterator[SimulationResult]:
     """Run a current-clamp protocol family, one sweep per protocol.
 
@@ -542,7 +542,7 @@ def simulate_current_clamp_batch(
     parallel on a thread pool, and the results are yielded once all sweeps
     have finished.
 
-    ``max_workers`` is checked when the function is called; the simulations
+    ``max_threads`` is checked when the function is called; the simulations
     start when the returned iterator is first advanced.  An empty *protocols*
     yields nothing.
 
@@ -551,7 +551,7 @@ def simulate_current_clamp_batch(
         protocols: Injected current per time step in µA/cm²: a sequence of
             1-D arrays, which may differ in length, or a 2-D array with one
             sweep per row.
-        max_workers: Maximum number of threads.  ``None`` (default) uses one
+        max_threads: Maximum number of threads.  ``None`` (default) uses one
             thread per CPU core.
 
     Returns:
@@ -559,21 +559,21 @@ def simulate_current_clamp_batch(
         one per sweep, each as :func:`simulate_current_clamp` returns.
 
     Raises:
-        ValueError: At the call, if ``max_workers`` is less than 1.  While
+        ValueError: At the call, if ``max_threads`` is less than 1.  While
             iterating, if a protocol is empty or not finite, if two channels
             share a gate name, or if a channel parameter is not finite.
         TypeError: While iterating, if a gate's rate is not built from the
             expression forms in :mod:`neuroclamp.rates`; the message names
             the channel and gate.
     """
-    _check_max_workers(max_workers)
-    return _current_clamp_batch(neuron, list(protocols), max_workers)
+    _check_max_threads(max_threads)
+    return _current_clamp_batch(neuron, list(protocols), max_threads)
 
 
 def simulate_voltage_clamp_batch(
     neuron: "Neuron",
     protocols: Iterable[np.ndarray],
-    max_workers: int | None = None,
+    max_threads: int | None = None,
 ) -> Iterator[SimulationResult]:
     """Run a voltage-clamp protocol family, one sweep per protocol.
 
@@ -585,7 +585,7 @@ def simulate_voltage_clamp_batch(
     parallel on a thread pool, and the results are yielded once all sweeps
     have finished.
 
-    ``max_workers`` is checked when the function is called; the simulations
+    ``max_threads`` is checked when the function is called; the simulations
     start when the returned iterator is first advanced.  An empty *protocols*
     yields nothing.
 
@@ -594,7 +594,7 @@ def simulate_voltage_clamp_batch(
         protocols: Command voltage per time step in mV: a sequence of 1-D
             arrays, which may differ in length, or a 2-D array with one sweep
             per row.
-        max_workers: Maximum number of threads.  ``None`` (default) uses one
+        max_threads: Maximum number of threads.  ``None`` (default) uses one
             thread per CPU core.
 
     Returns:
@@ -602,36 +602,36 @@ def simulate_voltage_clamp_batch(
         one per sweep, each as :func:`simulate_voltage_clamp` returns.
 
     Raises:
-        ValueError: At the call, if ``max_workers`` is less than 1.  While
+        ValueError: At the call, if ``max_threads`` is less than 1.  While
             iterating, if a protocol is empty or not finite, if two channels
             share a gate name, or if a channel parameter is not finite.
         TypeError: While iterating, if a gate's rate is not built from the
             expression forms in :mod:`neuroclamp.rates`; the message names
             the channel and gate.
     """
-    _check_max_workers(max_workers)
-    return _voltage_clamp_batch(neuron, list(protocols), max_workers)
+    _check_max_threads(max_threads)
+    return _voltage_clamp_batch(neuron, list(protocols), max_threads)
 
 
-def _check_max_workers(max_workers: int | None) -> None:
+def _check_max_threads(max_threads: int | None) -> None:
     """Reject a worker count below 1.
 
     Args:
-        max_workers: Requested number of threads, or ``None`` for one per CPU
+        max_threads: Requested number of threads, or ``None`` for one per CPU
             core.
 
     Raises:
-        ValueError: If ``max_workers`` is less than 1.
+        ValueError: If ``max_threads`` is less than 1.
     """
-    if max_workers is not None and max_workers < 1:
-        raise ValueError(f"max_workers must be at least 1, got {max_workers}.")
+    if max_threads is not None and max_threads < 1:
+        raise ValueError(f"max_threads must be at least 1, got {max_threads}.")
 
 
 def _simulate_batch_threads(
     neuron: "Neuron",
     protocols: Sequence[np.ndarray],
     simulate_fn: Callable[["Neuron", np.ndarray], SimulationResult],
-    max_workers: int | None,
+    max_threads: int | None,
 ) -> Iterator[SimulationResult]:
     """Run a protocol family on a thread pool, yielding results in order.
 
@@ -639,14 +639,14 @@ def _simulate_batch_threads(
         neuron: The conductance-based neuron model to simulate.
         protocols: One protocol array per sweep.
         simulate_fn: The simulation function to apply to each protocol.
-        max_workers: Maximum number of threads; ``None`` uses the CPU count.
+        max_threads: Maximum number of threads; ``None`` uses the CPU count.
 
     Yields:
         One structured array per protocol, in order.
     """
     if not protocols:
         return
-    executor = ThreadPoolExecutor(max_workers=max_workers or os.cpu_count())
+    executor = ThreadPoolExecutor(max_workers=max_threads or os.cpu_count())
     try:
         futures = [
             executor.submit(simulate_fn, neuron, protocol) for protocol in protocols
@@ -662,14 +662,14 @@ def _simulate_batch_threads(
 def _current_clamp_batch(
     neuron: "Neuron",
     protocols: Sequence[np.ndarray],
-    max_workers: int | None,
+    max_threads: int | None,
 ) -> Iterator[SimulationResult]:
     """Run a current-clamp family on the compiled core, every sweep from rest.
 
     Args:
         neuron: The conductance-based neuron model to simulate.
         protocols: Injected current per time step, one array per sweep.
-        max_workers: Number of threads to run the sweeps on; ``None`` uses
+        max_threads: Number of threads to run the sweeps on; ``None`` uses
             one per CPU core.
 
     Yields:
@@ -685,14 +685,14 @@ def _current_clamp_batch(
     ca_i = _default_initial_ca_i(neuron, use_ca_init=True)
     gating_state = _initialize_gating_variables(neuron, neuron.v_rest, ca_i)
     yield from simulate_current_clamp_batch_rust(
-        neuron, protocols, neuron.v_rest, gating_state, ca_i, max_workers
+        neuron, protocols, neuron.v_rest, gating_state, ca_i, max_threads
     )
 
 
 def _voltage_clamp_batch(
     neuron: "Neuron",
     protocols: Sequence[np.ndarray],
-    max_workers: int | None,
+    max_threads: int | None,
 ) -> Iterator[SimulationResult]:
     """Run a voltage-clamp family on the compiled core.
 
@@ -702,7 +702,7 @@ def _voltage_clamp_batch(
     Args:
         neuron: The conductance-based neuron model to simulate.
         protocols: Command voltage per time step, one array per sweep.
-        max_workers: Number of threads to run the sweeps on; ``None`` uses
+        max_threads: Number of threads to run the sweeps on; ``None`` uses
             one per CPU core.
 
     Yields:
@@ -725,5 +725,5 @@ def _voltage_clamp_batch(
         for v, ca_i in zip(first_voltages, ca_is, strict=True)
     ]
     yield from simulate_voltage_clamp_batch_rust(
-        neuron, protocols, gating_states, ca_is, max_workers
+        neuron, protocols, gating_states, ca_is, max_threads
     )

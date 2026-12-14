@@ -208,7 +208,7 @@ def test_batch_matches_sequential() -> None:
         voltage_step=20.0,
     )
     sequential = [simulate_voltage_clamp(neuron, p) for p in protocols]
-    batch = list(neuroclamp.simulate_batch(neuron, protocols, max_workers=2))
+    batch = list(neuroclamp.simulate_batch(neuron, protocols, max_threads=2))
     assert len(batch) == len(sequential)
     for seq_df, batch_df in zip(sequential, batch):
         assert seq_df.dtype == batch_df.dtype
@@ -225,7 +225,7 @@ def test_batch_single_sweep() -> None:
         voltage_max=0.0,
         voltage_step=10.0,
     )
-    results = list(neuroclamp.simulate_batch(neuron, protocols, max_workers=2))
+    results = list(neuroclamp.simulate_batch(neuron, protocols, max_threads=2))
     assert len(results) == 1
     expected = simulate_voltage_clamp(neuron, protocols[0])
     assert results[0].dtype == expected.dtype
@@ -237,7 +237,7 @@ def test_batch_single_sweep() -> None:
 def test_batch_empty_protocols() -> None:
     """An empty protocol list yields no results."""
     neuron = make_squid_giant_axon()
-    results = list(neuroclamp.simulate_batch(neuron, [], max_workers=2))
+    results = list(neuroclamp.simulate_batch(neuron, [], max_threads=2))
     assert results == []
 
 
@@ -249,7 +249,7 @@ def test_batch_preserves_order() -> None:
         voltage_max=40.0,
         voltage_step=20.0,
     )
-    results = list(neuroclamp.simulate_batch(neuron, protocols, max_workers=2))
+    results = list(neuroclamp.simulate_batch(neuron, protocols, max_threads=2))
     assert len(results) == len(voltages)
     for df, voltage in zip(results, voltages):
         # Each protocol steps to its commanded voltage — check the peak matches.
@@ -277,7 +277,7 @@ def test_batch_accepts_closure_and_keeps_order() -> None:
 
     for fn in (lambda n, p: simulate_voltage_clamp(n, p), closure):
         results = list(
-            neuroclamp.simulate_batch(neuron, protocols, simulate_fn=fn, max_workers=2)
+            neuroclamp.simulate_batch(neuron, protocols, simulate_fn=fn, max_threads=2)
         )
         assert len(results) == len(protocols)
         for result, protocol in zip(results, protocols):
@@ -303,7 +303,7 @@ def test_batch_reraises_simulate_fn_error_after_earlier_results() -> None:
             raise RuntimeError("boom")
         return simulate_voltage_clamp(n, protocol)
 
-    iterator = neuroclamp.simulate_batch(neuron, protocols, fn, max_workers=2)
+    iterator = neuroclamp.simulate_batch(neuron, protocols, fn, max_threads=2)
     yielded = []
     with pytest.raises(RuntimeError, match="boom"):
         for result in iterator:
@@ -333,7 +333,7 @@ def test_batch_with_calcium_channels() -> None:
         for v in voltages
     ]
 
-    results = list(neuroclamp.simulate_batch(neuron, protocols, max_workers=2))
+    results = list(neuroclamp.simulate_batch(neuron, protocols, max_threads=2))
 
     assert len(results) == len(voltages)
     for df in results:
@@ -360,7 +360,7 @@ def test_batch_with_current_clamp() -> None:
             neuron,
             [stimulus],
             simulate_fn=simulate_current_clamp,
-            max_workers=2,
+            max_threads=2,
         )
     )
     assert len(results) == 1
