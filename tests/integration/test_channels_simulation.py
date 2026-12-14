@@ -869,7 +869,6 @@ def test_snc_kv4_step_matches_snc_a_current():
     and leaves a small window current.  The channel is added to the SNc
     dopaminergic preset, whose rates are held at their 35 °C reference
     (Q10 = 1).
-
     """
     base = make_dopaminergic()
     neuron = dataclasses.replace(

@@ -116,7 +116,7 @@ from .utils import SAFE_EXP_CLIP_MAX
 #: Version of the spec format :func:`lower` produces.
 SPEC_VERSION = 3
 
-#: Voltage clamp bounds for the current-clamp RK4 integrator (mV).
+#: Membrane-voltage bounds applied by the current-clamp integrator (mV).
 #: Physiological voltages span ~[-90, +60] mV; ±150 mV covers all reversal
 #: potentials (Ca²⁺ ~+120 mV, Na⁺ ~+60 mV, K⁺ ~-90 mV) with margin while
 #: preventing numerical runaway during extreme stimulus inputs.

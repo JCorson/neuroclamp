@@ -13,7 +13,6 @@ Both clamp modes use a unified gating-state dictionary that covers every
 channel.
 """
 
-import logging
 import os
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -29,7 +28,6 @@ from ._rust_backend import (
     simulate_voltage_clamp_rust,
 )
 from .channels.base import _CA_NERNST_FLOOR
-from .constants import SIM_SAMPLING_FREQ
 
 if TYPE_CHECKING:
     from typing import Any
@@ -54,8 +52,6 @@ if TYPE_CHECKING:
 
 else:
     SimulationResult = np.ndarray
-
-logger = logging.getLogger(__name__)
 
 
 def _initialize_gating_variables(
@@ -430,23 +426,11 @@ def simulate_voltage_clamp_from_state(
     """
     _check_voltage_protocol(voltage_protocol)
 
-    num_time_steps = len(voltage_protocol)
-    duration_ms = (num_time_steps - 1) / SIM_SAMPLING_FREQ * 1000.0
-    logger.debug(
-        "simulate_voltage_clamp_from_state: start — %d steps, %.2f ms, %d channels",
-        num_time_steps,
-        duration_ms,
-        len(neuron.channels),
-    )
     if initial_ca_i is None:
         initial_ca_i = _voltage_clamp_initial_ca_i(neuron, float(voltage_protocol[0]))
-    result = simulate_voltage_clamp_rust(
-        neuron, voltage_protocol, dict(initial_gating_state), initial_ca_i
+    return simulate_voltage_clamp_rust(
+        neuron, voltage_protocol, initial_gating_state, initial_ca_i
     )
-    logger.debug(
-        "simulate_voltage_clamp_from_state: complete — %d steps", num_time_steps
-    )
-    return result
 
 
 def simulate_current_clamp_from_state(
@@ -488,27 +472,11 @@ def simulate_current_clamp_from_state(
     """
     _check_current_external(current_external)
 
-    num_time_steps = len(current_external)
-    duration_ms = (num_time_steps - 1) / SIM_SAMPLING_FREQ * 1000.0
-    logger.debug(
-        "simulate_current_clamp_from_state: start — %d steps, %.2f ms, %d channels",
-        num_time_steps,
-        duration_ms,
-        len(neuron.channels),
-    )
     if initial_ca_i is None:
         initial_ca_i = _default_initial_ca_i(neuron, use_ca_init=True)
-    result = simulate_current_clamp_rust(
-        neuron,
-        current_external,
-        initial_V,
-        dict(initial_gating_state),
-        initial_ca_i,
+    return simulate_current_clamp_rust(
+        neuron, current_external, initial_V, initial_gating_state, initial_ca_i
     )
-    logger.debug(
-        "simulate_current_clamp_from_state: complete — %d steps", num_time_steps
-    )
-    return result
 
 
 def simulate_batch(

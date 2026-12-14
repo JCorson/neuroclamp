@@ -314,7 +314,7 @@ def compare(run: GoldenRun, result: np.ndarray) -> list[str]:
 
     Args:
         run: The run that produced *result*.
-        result: Structured simulation result (any backend).
+        result: Structured simulation result.
 
     Returns:
         One human-readable message per field that is missing or outside its
