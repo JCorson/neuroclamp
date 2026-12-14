@@ -30,7 +30,6 @@ from neuroclamp.channels import (
     NernstSpec,
 )
 from neuroclamp.channels.base import _CA_NERNST_FLOOR
-from neuroclamp.clamp_simulations import _clip_state
 from neuroclamp.electrochemistry import nernst_potential
 from neuroclamp.rates import (
     Const,
@@ -518,19 +517,17 @@ def test_calcium_blocks_reproduce_e_ca_and_dynamics() -> None:
         ] == cd.derivative(i_ca, ca)
 
 
-def test_numerical_bounds_match_the_integrator() -> None:
-    """The spec's clip bound covers exp and cosh, and V bounds match RK4's."""
+def test_numerical_bounds_are_the_documented_ones() -> None:
+    """The spec's clip bound covers exp and cosh, and V is bounded to ±150 mV."""
     spec = lower(nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]())
     assert spec["exp_clip"] == SAFE_EXP_CLIP_MAX == -SAFE_EXP_CLIP_MIN == SAFE_COSH_CLIP
     assert spec["v_clamp_mv"] == [-150.0, 150.0]
 
 
-def test_state_bounds_match_the_integrator() -> None:
-    """``gate_bounds`` and ``ca_floor_mm`` reproduce the integrator's clipping."""
+def test_state_bounds_are_the_unit_interval_and_zero_calcium() -> None:
+    """Gates are bounded to [0, 1] and Ca²⁺ is floored at zero."""
     spec = lower(nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]())
-    lo, hi = spec["gate_bounds"]
-    state = {"a": -0.25, "b": 0.5, "c": 1.25}
-    assert _clip_state(state) == {k: max(lo, min(hi, x)) for k, x in state.items()}
+    assert spec["gate_bounds"] == [0.0, 1.0]
     assert spec["ca_floor_mm"] == 0.0
 
 

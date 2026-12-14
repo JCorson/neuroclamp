@@ -8,7 +8,7 @@ adjustments, then a fresh ``simulate_current_clamp`` or
 
 The references are a **baseline, not a definition of correct output**. They
 answer one question: does a change that should be behavior-preserving (an
-integrator refactor, rate functions expressed as data, an alternative backend)
+integrator refactor, rate functions expressed as data)
 still reproduce the baseline? A mismatch means the output changed, not that it
 is wrong; correctness is checked by the behavioral tests in
 ``tests/integration``. Intentional changes to presets or kinetics are expected
@@ -71,7 +71,6 @@ from neuroclamp import (
     simulate_current_clamp,
     simulate_voltage_clamp,
 )
-from neuroclamp.clamp_simulations import Backend
 from neuroclamp.constants import CURRENT_CLAMP, SIM_SAMPLING_FREQ
 
 #: Directory holding one ``.npz`` file per neuron preset plus ``manifest.json``.
@@ -186,12 +185,11 @@ def golden_runs() -> list[GoldenRun]:
     return runs
 
 
-def simulate_run(run: GoldenRun, backend: Backend = "python") -> np.ndarray:
+def simulate_run(run: GoldenRun) -> np.ndarray:
     """Simulate one golden run with the library, as the app would.
 
     Args:
         run: The run to simulate.
-        backend: Simulation backend.
 
     Returns:
         The structured simulation result.
@@ -199,8 +197,8 @@ def simulate_run(run: GoldenRun, backend: Backend = "python") -> np.ndarray:
     neuron = NEURON_PRESETS[run.neuron]()
     stimulus = _protocol(run.neuron, run.protocol)[run.sweep]
     if run.clamp_mode == CURRENT_CLAMP:
-        return simulate_current_clamp(neuron, stimulus, backend=backend)
-    return simulate_voltage_clamp(neuron, stimulus, backend=backend)
+        return simulate_current_clamp(neuron, stimulus)
+    return simulate_voltage_clamp(neuron, stimulus)
 
 
 def compared_fields(run: GoldenRun, result: np.ndarray) -> list[str]:

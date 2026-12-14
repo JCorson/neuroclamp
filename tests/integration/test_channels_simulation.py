@@ -859,8 +859,7 @@ def test_voltage_clamp_with_ican_extra_columns():
     assert "fn" in result.dtype.names
 
 
-@pytest.mark.parametrize("backend", ["python", "rust"])
-def test_snc_kv4_step_matches_snc_a_current(backend):
+def test_snc_kv4_step_matches_snc_a_current():
     """A −100 → −40 mV step reproduces the SNc A-current of Haddjeri-Hopkins 2021.
 
     Haddjeri-Hopkins et al. (2021) evoke I_A in mouse SNc DA neurons with a
@@ -871,8 +870,6 @@ def test_snc_kv4_step_matches_snc_a_current(backend):
     dopaminergic preset, whose rates are held at their 35 °C reference
     (Q10 = 1).
 
-    Args:
-        backend: Simulation backend.
     """
     base = make_dopaminergic()
     neuron = dataclasses.replace(
@@ -884,7 +881,7 @@ def test_snc_kv4_step_matches_snc_a_current(backend):
         step_start=500.0,
         holding_voltage=-100.0,
     )
-    result = simulate_voltage_clamp(neuron, protocol, backend=backend)
+    result = simulate_voltage_clamp(neuron, protocol)
     per_ms = int(SIM_SAMPLING_FREQ / 1000)
     current = np.asarray(result["IKv4"])[500 * per_ms :]
     peak = int(np.argmax(current))
