@@ -55,8 +55,8 @@ Use a `@dataclass(frozen=True)` for a record of named fields, such as a function
 
 ## Architecture
 
-- `neuroclamp/` — pure Python library, **no Reflex dependency**. All simulation logic lives here. Notable subpackages: `neuroclamp/analysis/` (post-hoc metrics: AP metrics, F-I, G-V, I-V, passive properties, burst metrics, etc.) and `neuroclamp/protocols/` (current/voltage protocol builders).
-- `rust/` — the compiled simulation core (current and voltage clamp), a Rust crate built into the extension module `neuroclamp._core`. It integrates a neuron described as data: `neuroclamp/_spec.py` lowers a `Neuron` to a JSON model spec (whose format it documents), and `neuroclamp/_rust_backend.py` runs it for `backend="rust"`. Its integrators follow the Python ones' order of floating-point operations, so the two backends agree to within rounding; keep them in step when changing either.
+- `neuroclamp/` — the core library, **no Reflex dependency**; Python on top of the compiled core. All simulation logic lives here. Notable subpackages: `neuroclamp/analysis/` (post-hoc metrics: AP metrics, F-I, G-V, I-V, passive properties, burst metrics, etc.) and `neuroclamp/protocols/` (current/voltage protocol builders).
+- `rust/` — the compiled simulation core (current and voltage clamp), a Rust crate built into the extension module `neuroclamp._core`. It integrates a neuron described as data: `neuroclamp/_spec.py` lowers a `Neuron` to a JSON model spec (whose format it documents), and `neuroclamp/_rust_backend.py` runs it. Every simulation runs on it; there is no Python integrator. Model evaluation stays in Python (`_hh_derivatives`, `_initialize_gating_variables` and `_steady_state_calcium` in `clamp_simulations.py`, used by equilibrium, and `Rate.__call__`), and `rust/src/expr.rs` evaluates rates with the same operations so that Python-computed initial states are steady states of the compiled model.
 - `neuroclamp_ui/` — Reflex application. State is split across `neuroclamp_ui/state/` (neuron, protocol, simulation, analysis, visibility, log); components are Python functions returning `rx.Component`.
 
 Keep these layers cleanly separated: do not import Reflex types into `neuroclamp/`, and do not import `neuroclamp_ui` modules from `neuroclamp/`.
@@ -93,7 +93,7 @@ must be added to that allowlist, or the image will not include it. A first
 build stage compiles `rust/` with maturin and copies `neuroclamp/_core` into
 the app directory, since the image runs the app from source rather than
 installing the package. The `Docker` CI workflow builds the image, checks that
-the app's backend resolves to the compiled core, and runs
+the image has the compiled core, and runs
 `tools/smoke_test.py` (a Playwright check that a simulation runs and Export
 CSV works) against it.
 
@@ -130,7 +130,7 @@ The shared `hh_model` fixture lives in `tests/conftest.py` and is discoverable b
 
 Pytest is configured with `-n auto --dist=loadscope` (parallel via xdist, tests in the same module pinned to the same worker).
 
-`tests/parity/` compares every neuron preset × protocol preset against a stored baseline in `tests/parity/golden/`. The baseline records what `main` produced, not what is correct, so intentional tuning of presets or kinetics is expected to make it stale and does not need it updated. Use it for changes that should not alter results (integrator refactors, rate functions expressed as data, alternative backends): from the work branch, regenerate the baseline with `main`'s code in a temporary worktree (`git worktree add ../neuroclamp-main main`, then in it `uv run --frozen python -m tests.parity._golden --out "$OLDPWD/tests/parity/golden"`, then `git worktree remove ../neuroclamp-main`), and run `uv run --frozen -m pytest tests/parity`. Generation is byte-reproducible, so the golden files change only when `main`'s output differs from the committed baseline, and committing them on the work branch is fine. During such work a failure is a regression; do not loosen the tolerances to make it pass.
+`tests/parity/` compares every neuron preset × protocol preset against a stored baseline in `tests/parity/golden/`. The baseline records what `main` produced, not what is correct, so intentional tuning of presets or kinetics is expected to make it stale and does not need it updated. Use it for changes that should not alter results (integrator refactors, rate functions expressed as data): from the work branch, regenerate the baseline with `main`'s code in a temporary worktree (`git worktree add ../neuroclamp-main main`, then in it `uv run --frozen python -m tests.parity._golden --out "$OLDPWD/tests/parity/golden"`, then `git worktree remove ../neuroclamp-main`), and run `uv run --frozen -m pytest tests/parity`. Generation is byte-reproducible, so the golden files change only when `main`'s output differs from the committed baseline, and committing them on the work branch is fine. During such work a failure is a regression; do not loosen the tolerances to make it pass.
 
 Additional conventions:
 - Use plain functions, not test classes

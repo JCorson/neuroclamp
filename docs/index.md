@@ -33,8 +33,9 @@ Every experiment, in the UI or in code, follows the same four steps:
 
 The project is split into two cleanly separated layers:
 
-- **`neuroclamp/`** — the pure-Python core library. All simulation, channel,
-  protocol, and analysis logic lives here. It has no UI dependency.
+- **`neuroclamp/`** — the core library (Python, with a compiled Rust
+  simulation core). All simulation, channel, protocol, and analysis logic lives
+  here. It has no UI dependency.
 - **`neuroclamp_ui/`** — the [Reflex](https://reflex.dev) web application that
   wraps the core library in interactive controls and plots.
 
