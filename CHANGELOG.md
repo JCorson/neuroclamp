@@ -12,6 +12,8 @@ listed under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 ### Added
 
 - `make_snc_kv4_channel()`, the Kv4.3 A-type potassium current of substantia
@@ -392,5 +394,6 @@ conductance-based (Hodgkin-Huxley) neuron models. It ships as a Python library
 - A library documentation site covering the presets, protocols, and analysis,
   with a generated API reference.
 
-[Unreleased]: https://github.com/JCorson/neuroclamp/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/JCorson/neuroclamp/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/JCorson/neuroclamp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/JCorson/neuroclamp/releases/tag/v0.1.0
