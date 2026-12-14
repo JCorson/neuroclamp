@@ -5,8 +5,6 @@ These resolve the backend for a neuron without running a simulation.
 
 from __future__ import annotations
 
-import sys
-
 import pytest
 
 import neuroclamp as nc
@@ -62,19 +60,6 @@ def test_auto_falls_back_to_python_for_repeated_gate_names() -> None:
     """Repeated gate names cannot be lowered, so ``"auto"`` uses Python."""
     gate = GatingVariable(name="n", power=1, alpha=Const(0.1), beta=Const(0.2))
     assert nc.resolve_backend(_neuron_with_gates(gate, gate), "auto") == "python"
-
-
-def test_auto_falls_back_to_python_without_the_compiled_core(monkeypatch) -> None:
-    """Without the compiled extension (a source checkout), ``"auto"`` uses Python.
-
-    Args:
-        monkeypatch: Pytest fixture used to hide ``neuroclamp._core``.
-    """
-    # A None entry in sys.modules makes the import raise ImportError.
-    monkeypatch.setitem(sys.modules, "neuroclamp._core", None)
-    monkeypatch.delattr(nc, "_core", raising=False)
-    neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
-    assert nc.resolve_backend(neuron, "auto") == "python"
 
 
 @pytest.mark.parametrize("backend", ["python", "rust"])

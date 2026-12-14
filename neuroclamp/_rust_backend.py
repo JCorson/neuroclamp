@@ -25,11 +25,11 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
+from . import _core
 from ._spec import lower
 from .constants import SIM_SAMPLING_FREQ
 
 if TYPE_CHECKING:
-    from . import _core
     from .clamp_simulations import SimulationResult
     from .neuron import Neuron
 
@@ -232,8 +232,6 @@ def _prepare(
         ValueError: If gate names repeat across channels, or the keys of a
             gating state are not exactly the neuron's gate names.
     """
-    from . import _core
-
     spec = lower(neuron)
     gates = neuron.all_gating_variables
     expected = sorted(g.name for g in gates)

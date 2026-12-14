@@ -3,6 +3,16 @@
 A package for simulating patch clamp experiments using conductance-based neuron models.
 """
 
+try:
+    from . import _core  # noqa: F401
+except ImportError as exc:
+    raise ImportError(
+        "neuroclamp needs its compiled simulation core, neuroclamp._core, which "
+        "is missing from this installation. Install a published wheel "
+        "(pip install neuroclamp), or build from source with a Rust toolchain "
+        "(https://rustup.rs); in a checkout, run `uv sync`."
+    ) from exc
+
 from . import analysis, constants
 from .analysis import (
     MEMBRANE_TEST_CURRENT,

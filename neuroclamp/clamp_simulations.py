@@ -931,9 +931,9 @@ def resolve_backend(
     argument, so it answers "which backend will ``"auto"`` use for this
     neuron?" without running a simulation.
 
-    ``"auto"`` picks the Rust backend when the compiled core is available and
-    the neuron can be lowered to a model spec (every gate built from the rate
-    expressions in :mod:`neuroclamp.rates`), and the Python backend otherwise,
+    ``"auto"`` picks the Rust backend when the neuron can be lowered to a
+    model spec (every gate built from the rate expressions in
+    :mod:`neuroclamp.rates`), and the Python backend otherwise,
     for example for a gate that wraps a plain function in
     :class:`~neuroclamp.rates.VoltageOnlyFn`.
 
@@ -955,11 +955,6 @@ def resolve_backend(
         raise ValueError(
             f"backend must be 'python', 'rust' or 'auto', got {backend!r}."
         )
-    try:
-        from . import _core  # noqa: F401
-    except ImportError:
-        logger.debug("backend='auto': compiled core unavailable; using Python.")
-        return "python"
     # Imported here: _spec imports this module.
     from ._spec import UnloweredRateError, lower
 
