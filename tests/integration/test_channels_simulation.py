@@ -36,7 +36,7 @@ from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_dopaminergic, make_squid_giant_axon
 from neuroclamp.protocols import step_current, step_voltage
-from neuroclamp.rates import CalciumDependentFn, VoltageOnlyFn
+from neuroclamp.rates import Const, Hill
 
 
 def _hh_with(*extras: IonChannel, **overrides: Any) -> Neuron:
@@ -193,8 +193,8 @@ def test_multiple_optional_channels_coexist():
     gv2 = GatingVariable(
         name="q",
         power=1,
-        alpha=VoltageOnlyFn(lambda V, ca_i: 0.05),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.05),
+        alpha=Const(0.05),
+        beta=Const(0.05),
     )
     ch2 = IonChannel(
         name="q",
@@ -594,8 +594,8 @@ def test_calcium_gating_variable_in_integrator():
     cg = GatingVariable(
         name="q_test",
         power=1,
-        alpha=CalciumDependentFn(lambda V, ca_i: 0.1 * ca_i if ca_i > 0 else 0.0),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.1),
+        alpha=0.1 * Hill(1e-3, 1),
+        beta=Const(0.1),
     )
     ch = IonChannel(
         name="Test",

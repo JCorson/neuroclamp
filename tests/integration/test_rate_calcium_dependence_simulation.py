@@ -1,10 +1,7 @@
 """Voltage-clamp results for gates whose rates do or do not read ca_i.
 
-The voltage-clamp integrators may evaluate a Ca²⁺-free rate once per voltage
-instead of at every RK4 stage.  These tests pin down the behavior that
-optimization must preserve: a Ca²⁺-gated channel follows Ca²⁺ as it changes,
-whichever way its rate declares that dependence, and treating a Ca²⁺-free
-rate as Ca²⁺-dependent changes nothing.
+A Ca²⁺-gated channel follows Ca²⁺ as it changes, and adding a Ca²⁺-dependent
+term that contributes nothing to a Ca²⁺-free rate leaves its trace unchanged.
 """
 
 from __future__ import annotations
@@ -26,13 +23,7 @@ from neuroclamp.channels import (
     alpha_n,
     beta_n,
 )
-from neuroclamp.rates import (
-    CalciumDependentFn,
-    Hill,
-    Rate,
-    VoltageOnlyFn,
-    inf_tau,
-)
+from neuroclamp.rates import Const, Hill, Rate, inf_tau
 
 _KD_MM = 5e-4
 _HILL_N = 4
@@ -52,38 +43,6 @@ def _hill(V: float, ca_i: float) -> float:
     return ca_i**_HILL_N / (ca_i**_HILL_N + _KD_MM**_HILL_N)
 
 
-class _UndeclaredHillAlpha(Rate):
-    """A Ca²⁺-dependent rate that subclasses ``Rate`` without declaring it."""
-
-    def __call__(self, V: float, ca_i: float) -> float:
-        """Return the forward rate of a gate relaxing to the Hill fraction.
-
-        Args:
-            V: Membrane voltage in mV (ignored).
-            ca_i: Intracellular Ca²⁺ concentration in mM.
-
-        Returns:
-            The rate in 1/ms.
-        """
-        return _hill(V, ca_i) / _TAU_Q_MS
-
-
-class _UndeclaredHillBeta(Rate):
-    """The backward rate paired with :class:`_UndeclaredHillAlpha`."""
-
-    def __call__(self, V: float, ca_i: float) -> float:
-        """Return the backward rate of a gate relaxing to the Hill fraction.
-
-        Args:
-            V: Membrane voltage in mV (ignored).
-            ca_i: Intracellular Ca²⁺ concentration in mM.
-
-        Returns:
-            The rate in 1/ms.
-        """
-        return (1.0 - _hill(V, ca_i)) / _TAU_Q_MS
-
-
 def _expression_rates() -> tuple[Rate, Rate]:
     """Build the Ca²⁺ gate's rates from rate expressions.
 
@@ -91,27 +50,6 @@ def _expression_rates() -> tuple[Rate, Rate]:
         ``(alpha, beta)``.
     """
     return inf_tau(Hill(_KD_MM, _HILL_N), _TAU_Q_MS)
-
-
-def _adapter_rates() -> tuple[Rate, Rate]:
-    """Build the Ca²⁺ gate's rates from declared plain-function adapters.
-
-    Returns:
-        ``(alpha, beta)``.
-    """
-    return (
-        CalciumDependentFn(lambda V, ca: _hill(V, ca) / _TAU_Q_MS),
-        CalciumDependentFn(lambda V, ca: (1.0 - _hill(V, ca)) / _TAU_Q_MS),
-    )
-
-
-def _undeclared_rates() -> tuple[Rate, Rate]:
-    """Build the Ca²⁺ gate's rates from ``Rate`` subclasses that declare nothing.
-
-    Returns:
-        ``(alpha, beta)``.
-    """
-    return _UndeclaredHillAlpha(), _UndeclaredHillBeta()
 
 
 def _calcium_gated_neuron(q_rates: tuple[Rate, Rate]) -> Neuron:
@@ -133,8 +71,8 @@ def _calcium_gated_neuron(q_rates: tuple[Rate, Rate]) -> Neuron:
             GatingVariable(
                 "o",
                 1,
-                VoltageOnlyFn(lambda V, ca: 1.0),
-                VoltageOnlyFn(lambda V, ca: 0.0),
+                Const(1.0),
+                Const(0.0),
             ),
         ),
         reversal_spec=NernstSpec(IonSpecies.CALCIUM),
@@ -152,22 +90,14 @@ def _calcium_gated_neuron(q_rates: tuple[Rate, Rate]) -> Neuron:
     )
 
 
-@pytest.mark.parametrize(
-    "make_rates",
-    [_expression_rates, _adapter_rates, _undeclared_rates],
-    ids=["expression", "adapter", "undeclared"],
-)
-def test_voltage_clamp_gate_follows_calcium_as_it_rises(make_rates) -> None:
+def test_voltage_clamp_gate_follows_calcium_as_it_rises() -> None:
     """A Ca²⁺-gated gate tracks the Ca²⁺ that accumulates during a step.
 
     Starting from resting Ca²⁺ with the gate closed and held at 0 mV, the
     Ca²⁺ channel raises Ca²⁺ well above ``kd``, so the gate opens.  A gate
     whose rates were frozen at the starting Ca²⁺ would stay closed.
-
-    Args:
-        make_rates: Builds the gate's rates in one of the supported ways.
     """
-    neuron = _calcium_gated_neuron(make_rates())
+    neuron = _calcium_gated_neuron(_expression_rates())
     assert neuron.calcium_dynamics is not None
     result = simulate_voltage_clamp_from_state(
         neuron,
@@ -182,33 +112,43 @@ def test_voltage_clamp_gate_follows_calcium_as_it_rises(make_rates) -> None:
     assert result["q"][-1] == pytest.approx(_hill(0.0, ca_end), abs=1e-3)
 
 
-def test_declaring_a_calcium_free_rate_as_calcium_dependent_changes_nothing() -> None:
-    """Voltage clamp gives the same trace however a Ca²⁺-free rate is declared.
+def test_adding_a_calcium_term_that_contributes_nothing_changes_nothing() -> None:
+    """Voltage clamp gives the same trace when a Ca²⁺-free rate reads ca_i.
 
-    The HH K⁺ gate's rates do not read ca_i; wrapping them as
-    Ca²⁺-dependent only changes how often they are evaluated.
+    The HH K⁺ gate's rates do not read ca_i; adding a term that is zero for
+    every ca_i makes them Ca²⁺-dependent without changing their values.
     """
 
-    def neuron_with(wrap) -> Neuron:
-        """Build an HH K⁺ channel whose rates are wrapped by *wrap*.
+    def neuron_with(add_term: bool) -> Neuron:
+        """Build an HH K⁺ channel, optionally with a zero Ca²⁺-dependent term.
 
         Args:
-            wrap: ``VoltageOnlyFn`` or ``CalciumDependentFn``.
+            add_term: Whether to add ``0 * Hill`` to each rate.
 
         Returns:
             The neuron.
         """
+
+        def rate(r: Rate) -> Rate:
+            """Return the rate, plus a Ca²⁺-dependent term that is zero.
+
+            Args:
+                r: The rate to extend.
+
+            Returns:
+                The rate, or the rate plus ``0 * Hill`` when *add_term*.
+            """
+            return r + 0.0 * Hill(1.0, 1) if add_term else r
+
         channel = IonChannel(
             name="K",
             g_max=36.0,
-            gating_variables=(GatingVariable("n", 4, wrap(alpha_n), wrap(beta_n)),),
+            gating_variables=(GatingVariable("n", 4, rate(alpha_n), rate(beta_n)),),
             reversal_spec=NernstSpec(IonSpecies.POTASSIUM),
         )
         return Neuron(channels=(channel,))
 
     protocol = np.concatenate([np.full(400, -80.0), np.full(800, 10.0)])
-    declared_free = simulate_voltage_clamp(neuron_with(VoltageOnlyFn), protocol)
-    declared_dependent = simulate_voltage_clamp(
-        neuron_with(CalciumDependentFn), protocol
-    )
-    np.testing.assert_array_equal(declared_free, declared_dependent)
+    plain = simulate_voltage_clamp(neuron_with(False), protocol)
+    with_term = simulate_voltage_clamp(neuron_with(True), protocol)
+    np.testing.assert_array_equal(plain, with_term)

@@ -34,7 +34,7 @@ from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS, make_squid_giant_axon
 from neuroclamp.presets.protocols import PROTOCOL_PRESETS, build_protocol_from_preset
 from neuroclamp.protocols import step_current
-from neuroclamp.rates import VoltageOnlyFn
+from neuroclamp.rates import Const
 
 
 def _hh_with(*extras: IonChannel, **overrides: object) -> Neuron:
@@ -47,8 +47,8 @@ def _hh_with(*extras: IonChannel, **overrides: object) -> Neuron:
 _CA_GATE = GatingVariable(
     name="ca_gate",
     power=1,
-    alpha=VoltageOnlyFn(lambda _V, _ca_i: 0.1),
-    beta=VoltageOnlyFn(lambda _V, _ca_i: 0.1),
+    alpha=Const(0.1),
+    beta=Const(0.1),
 )
 
 _MOCK_CALCIUM_CHANNEL = IonChannel(

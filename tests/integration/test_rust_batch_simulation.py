@@ -17,7 +17,7 @@ import neuroclamp as nc
 from neuroclamp import Neuron
 from neuroclamp.channels import GatingVariable, IonChannel, IonSpecies, NernstSpec
 from neuroclamp.constants import CURRENT_CLAMP
-from neuroclamp.rates import ExpLinear, VoltageOnlyFn
+from neuroclamp.rates import ExpLinear, Rate
 from tests.parity._golden import tolerance_band
 
 # Every multi-sweep protocol preset, in both clamp modes.
@@ -209,12 +209,28 @@ def test_rust_batch_validates_every_protocol(simulate_fn, bad) -> None:
         list(BATCH[simulate_fn](neuron, [good, bad], backend="rust"))
 
 
+class _OpaqueRate(Rate):
+    """A custom rate that no expression form describes, so it cannot be lowered."""
+
+    def __call__(self, V: float, ca_i: float) -> float:
+        """Return a constant rate.
+
+        Args:
+            V: Membrane voltage in mV (ignored).
+            ca_i: Intracellular Ca²⁺ concentration in mM (ignored).
+
+        Returns:
+            0.1 per ms.
+        """
+        return 0.1
+
+
 def test_rust_batch_rejects_uncompilable_rates() -> None:
-    """A neuron with a plain-callable rate cannot run a Rust batch."""
+    """A neuron with a custom rate cannot run a Rust batch."""
     gate = GatingVariable(
         name="w",
         power=1,
-        alpha=VoltageOnlyFn(lambda v, ca: 0.1),
+        alpha=_OpaqueRate(),
         beta=ExpLinear(0.01, -55.0, 10.0),
     )
     neuron = Neuron(

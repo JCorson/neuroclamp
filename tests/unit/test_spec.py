@@ -40,7 +40,6 @@ from neuroclamp.rates import (
     Max,
     Rate,
     Sigmoid,
-    VoltageOnlyFn,
     inf_tau,
 )
 from neuroclamp.utils import SAFE_COSH_CLIP, SAFE_EXP_CLIP_MAX, SAFE_EXP_CLIP_MIN
@@ -408,9 +407,25 @@ def test_non_finite_neuron_constant_is_rejected() -> None:
         lower(neuron)
 
 
-def test_callable_adapter_is_rejected_with_its_location() -> None:
-    """A plain-callable rate cannot be lowered; the error names channel and gate."""
-    opaque = VoltageOnlyFn(lambda v, ca: 0.1)
+class _OpaqueRate(Rate):
+    """A custom rate that no expression form describes, so it cannot be lowered."""
+
+    def __call__(self, V: float, ca_i: float) -> float:
+        """Return a constant rate.
+
+        Args:
+            V: Membrane voltage in mV (ignored).
+            ca_i: Intracellular Ca²⁺ concentration in mM (ignored).
+
+        Returns:
+            0.1 per ms.
+        """
+        return 0.1
+
+
+def test_custom_rate_is_rejected_with_its_location() -> None:
+    """A custom rate cannot be lowered; the error names channel and gate."""
+    opaque = _OpaqueRate()
     neuron = Neuron(
         channels=(_channel("Kx", (_gate("w", opaque, ExpLinear(0.01, -55.0, 10.0)),)),)
     )
@@ -418,10 +433,10 @@ def test_callable_adapter_is_rejected_with_its_location() -> None:
         lower(neuron)
 
 
-def test_callable_adapter_inside_an_expression_is_rejected() -> None:
-    """An adapter nested inside an otherwise standard expression is rejected."""
-    rate = Exp(1.0, -60.0, 10.0) + VoltageOnlyFn(lambda v, ca: 0.1)
-    with pytest.raises(UnloweredRateError, match="VoltageOnlyFn"):
+def test_custom_rate_inside_an_expression_is_rejected() -> None:
+    """A custom rate nested inside an otherwise standard expression is rejected."""
+    rate = Exp(1.0, -60.0, 10.0) + _OpaqueRate()
+    with pytest.raises(UnloweredRateError, match="_OpaqueRate"):
         lower_expr(rate)
 
 

@@ -6,6 +6,7 @@ import copy
 import math
 import pickle
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import cast
 
 import pytest
@@ -22,7 +23,6 @@ from neuroclamp.channels.auxiliary import _alpha_qSK, _beta_qSK
 from neuroclamp.electrochemistry import boltzmann_cosh_rates
 from neuroclamp.rates import (
     Add,
-    CalciumDependentFn,
     Const,
     Div,
     Exp,
@@ -35,7 +35,6 @@ from neuroclamp.rates import (
     Sech,
     Sigmoid,
     Sub,
-    VoltageOnlyFn,
     inf_tau,
 )
 
@@ -56,39 +55,20 @@ class _UnmarkedRate(Rate):
         return 0.1
 
 
-def _const(V: float, ca_i: float) -> float:
-    """Return a constant rate for use in adapters.
-
-    Args:
-        V: Membrane voltage in mV (ignored).
-        ca_i: Intracellular Ca²⁺ concentration in mM (ignored).
-
-    Returns:
-        0.2 per ms.
-    """
-    return 0.2
-
-
 def test_voltage_only_rates_do_not_use_calcium() -> None:
-    """``VoltageOnlyFn`` and Boltzmann-cosh rates report no Ca²⁺ dependence."""
+    """Boltzmann-cosh rates report no Ca²⁺ dependence."""
     alpha, beta = boltzmann_cosh_rates(
         half=-40.0, slope=8.0, tau_scale=5.0, tau_floor=0.1
     )
-    assert VoltageOnlyFn(_const).uses_calcium is False
     assert alpha.uses_calcium is False
     assert beta.uses_calcium is False
-
-
-def test_calcium_dependent_rate_uses_calcium() -> None:
-    """``CalciumDependentFn`` reports a Ca²⁺ dependence."""
-    assert CalciumDependentFn(_const).uses_calcium is True
 
 
 def test_unmarked_rate_defaults_to_using_calcium() -> None:
     """A ``Rate`` that does not declare its Ca²⁺ use is treated as Ca²⁺-dependent.
 
-    This is the conservative default: such a rate is never tabulated in
-    voltage clamp, so it cannot be cached with a wrong ca_i.
+    This is the conservative default: the rate is assumed to read ca_i unless
+    it says otherwise.
     """
     assert _UnmarkedRate().uses_calcium is True
 
@@ -234,37 +214,54 @@ def test_exp_linear_with_negated_k_and_s_gives_the_mirrored_form() -> None:
     assert rate(40.0, 0.0) == pytest.approx(0.28 * 5.0)
 
 
-def _plateau(V: float, ca_i: float) -> float:
-    """Return a constant voltage-only test rate.
+@dataclass(frozen=True)
+class _Plateau(Rate):
+    """A custom voltage-only rate that is constant at 0.5 per ms."""
 
-    Args:
-        V: Membrane voltage in mV (ignored).
-        ca_i: Intracellular Ca²⁺ concentration in mM (ignored).
+    @property
+    def uses_calcium(self) -> bool:
+        """Report that this rate does not read ca_i.
 
-    Returns:
-        0.5 per ms.
-    """
-    return 0.5
+        Returns:
+            Always ``False``.
+        """
+        return False
+
+    def __call__(self, V: float, ca_i: float) -> float:
+        """Return the constant rate.
+
+        Args:
+            V: Membrane voltage in mV (ignored).
+            ca_i: Intracellular Ca²⁺ concentration in mM (ignored).
+
+        Returns:
+            0.5 per ms.
+        """
+        return 0.5
 
 
-def _ca_linear(V: float, ca_i: float) -> float:
-    """Return a test rate proportional to ca_i.
+@dataclass(frozen=True)
+class _CaLinear(Rate):
+    """A custom Ca²⁺-dependent rate proportional to ca_i."""
 
-    Args:
-        V: Membrane voltage in mV (ignored).
-        ca_i: Intracellular Ca²⁺ concentration in mM.
+    def __call__(self, V: float, ca_i: float) -> float:
+        """Return a rate proportional to ca_i.
 
-    Returns:
-        ``2 · ca_i`` per ms.
-    """
-    return 2.0 * ca_i
+        Args:
+            V: Membrane voltage in mV (ignored).
+            ca_i: Intracellular Ca²⁺ concentration in mM.
+
+        Returns:
+            ``2 · ca_i`` per ms.
+        """
+        return 2.0 * ca_i
 
 
-def test_expressions_combine_with_adapter_rates() -> None:
-    """Adapters can be operands of expressions on either side of an operator."""
+def test_expressions_combine_with_custom_rates() -> None:
+    """Custom rates can be operands of expressions on either side of an operator."""
     sig = Sigmoid(1.0, -40.0, 8.0)
-    voltage_only = VoltageOnlyFn(_plateau)
-    ca_dependent = CalciumDependentFn(_ca_linear)
+    voltage_only = _Plateau()
+    ca_dependent = _CaLinear()
 
     product = sig * voltage_only
     assert product == Mul(sig, voltage_only)
@@ -348,30 +345,47 @@ def test_hill_rejects_non_positive_parameters(kd: float, n: int) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _scaled_v(V: float, ca_i: float) -> float:
-    """A voltage-only rate written as a plain function.
+@dataclass(frozen=True)
+class _ScaledV(Rate):
+    """A custom voltage-only rate that grows linearly with voltage."""
 
-    Args:
-        V: Membrane voltage in mV.
-        ca_i: Intracellular Ca²⁺ concentration in mM (ignored).
+    @property
+    def uses_calcium(self) -> bool:
+        """Report that this rate does not read ca_i.
 
-    Returns:
-        A rate that grows linearly with voltage.
-    """
-    return 0.01 * (V + 100.0)
+        Returns:
+            Always ``False``.
+        """
+        return False
+
+    def __call__(self, V: float, ca_i: float) -> float:
+        """Return a rate that grows linearly with voltage.
+
+        Args:
+            V: Membrane voltage in mV.
+            ca_i: Intracellular Ca²⁺ concentration in mM (ignored).
+
+        Returns:
+            ``0.01 · (V + 100)`` per ms.
+        """
+        return 0.01 * (V + 100.0)
 
 
-def _ca_rate(V: float, ca_i: float) -> float:
-    """A Ca²⁺-dependent rate written as a plain function.
+@dataclass(frozen=True)
+class _CaRate(Rate):
+    """A custom Ca²⁺-dependent rate proportional to ca_i."""
 
-    Args:
-        V: Membrane voltage in mV (ignored).
-        ca_i: Intracellular Ca²⁺ concentration in mM.
+    def __call__(self, V: float, ca_i: float) -> float:
+        """Return a rate proportional to ca_i.
 
-    Returns:
-        A rate proportional to ca_i.
-    """
-    return 50.0 * ca_i
+        Args:
+            V: Membrane voltage in mV (ignored).
+            ca_i: Intracellular Ca²⁺ concentration in mM.
+
+        Returns:
+            ``50 · ca_i`` per ms.
+        """
+        return 50.0 * ca_i
 
 
 _COMPILED_CASES: list[Expr] = [
@@ -392,7 +406,7 @@ _COMPILED_CASES: list[Expr] = [
         Max(Sech(10.0, -20.0, 20.0), Const(1.0)),
     ),
     20.0 + Sigmoid(180.0, -50.0, 5.0) - 2 * Exp(1.0, -60.0, 30.0),
-    VoltageOnlyFn(_scaled_v) * Sigmoid(1.0, -40.0, 8.0) + CalciumDependentFn(_ca_rate),
+    _ScaledV() * Sigmoid(1.0, -40.0, 8.0) + _CaRate(),
 ]
 
 
@@ -431,25 +445,28 @@ def test_compiled_expressions_still_pickle_copy_and_compare() -> None:
 def test_attribute_error_inside_an_expression_propagates_once() -> None:
     """An ``AttributeError`` raised while evaluating is not a cache miss.
 
-    The wrapped function runs once per call and its error reaches the caller
+    The custom rate runs once per call and its error reaches the caller
     unchained, rather than triggering a recompile and a second evaluation.
     """
     calls: list[float] = []
 
-    def _broken(V: float, ca_i: float) -> float:
-        """Record the call, then fail the way a buggy user function might.
+    class _Broken(Rate):
+        """A custom rate that fails the way a buggy user function might."""
 
-        Args:
-            V: Membrane voltage in mV.
-            ca_i: Intracellular Ca²⁺ concentration in mM (ignored).
+        def __call__(self, V: float, ca_i: float) -> float:
+            """Record the call, then fail.
 
-        Raises:
-            AttributeError: Always.
-        """
-        calls.append(V)
-        raise AttributeError("bug in user code")
+            Args:
+                V: Membrane voltage in mV.
+                ca_i: Intracellular Ca²⁺ concentration in mM (ignored).
 
-    expr = VoltageOnlyFn(_broken) * Sigmoid(1.0, -40.0, 8.0)
+            Raises:
+                AttributeError: Always.
+            """
+            calls.append(V)
+            raise AttributeError("bug in user code")
+
+    expr = _Broken() * Sigmoid(1.0, -40.0, 8.0)
     for attempt in range(1, 3):
         with pytest.raises(AttributeError, match="bug in user code") as info:
             expr(-30.0, 0.0)
