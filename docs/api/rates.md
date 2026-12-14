@@ -20,11 +20,13 @@ h_alpha, h_beta = inf_tau(
 h = GatingVariable("h", power=1, alpha=h_alpha, beta=h_beta)
 ```
 
-Every built-in channel defines its rates this way.
+Every built-in channel defines its rates this way, and the simulation runs
+only rates built from these forms.
 
-Kinetics that no expression form covers can wrap a plain function with
-`VoltageOnlyFn` or `CalciumDependentFn`, which can also appear inside an
-expression.
+A custom `Rate` subclass can also appear inside an expression. It evaluates in
+Python, for example in steady-state curves and equilibrium solves, but cannot be
+simulated: the simulation functions raise a `TypeError` naming the channel and
+gate.
 
 The first call to an expression compiles the whole tree into one Python
 function, so expressions run as fast as hand-written rate functions.
