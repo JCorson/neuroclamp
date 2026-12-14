@@ -258,12 +258,10 @@ def test_batch_preserves_order() -> None:
 
 
 def test_batch_with_calcium_channels() -> None:
-    """simulate_batch works with channels using boltzmann_cosh_rates (issue #105).
+    """simulate_batch works with channels using boltzmann_cosh_rates.
 
-    ICaL uses rate functions produced by boltzmann_cosh_rates. Before the fix,
-    these were unpicklable closures that caused simulate_batch (which relies on
-    ProcessPoolExecutor) to raise AttributeError. This test runs an IV curve
-    simulation with ICaL to verify the fix.
+    ICaL uses rate expressions produced by boltzmann_cosh_rates. This test runs
+    an IV curve simulation with ICaL on the batch thread pool.
     """
     ical = neuroclamp.channels.make_ical_channel()
     cd = neuroclamp.CalciumDynamics()

@@ -9,8 +9,9 @@ Both clamp modes use a unified gating-state dictionary that covers all channels
 
 import functools
 import logging
+import os
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from typing import TYPE_CHECKING, Literal, cast
 
 import numpy as np
@@ -1200,20 +1201,18 @@ def simulate_batch(
     ] = simulate_voltage_clamp,
     max_workers: int | None = None,
 ) -> Iterator[SimulationResult]:
-    """Run any simulation function over many protocols on a process pool.
+    """Run any simulation function over many protocols on a thread pool.
 
     Each protocol runs independently, with fresh initial conditions, exactly
-    as ``simulate_fn(neuron, protocol)`` would, in its own worker process.
-    Results are yielded in protocol order as they complete, so callers can
-    process them progressively.  For the two clamp runners,
-    :func:`simulate_current_clamp_batch` and
-    :func:`simulate_voltage_clamp_batch` do the same and can also run on the
-    compiled Rust core.
-
-    Where worker processes start with ``spawn`` or ``forkserver`` (the
-    default on macOS and Windows, and on Linux from Python 3.14), they import
-    the main module, so a script must make this call under
-    ``if __name__ == "__main__":``.
+    as ``simulate_fn(neuron, protocol)`` would, on its own thread.  Results
+    are yielded in protocol order as they complete, so callers can process
+    them progressively.  The threads run in parallel because the compiled
+    simulation core releases the GIL.  Nothing is pickled and worker
+    processes are not started, so scripts need no ``if __name__ ==
+    "__main__":`` guard and *simulate_fn* may be any callable.  For the two
+    clamp runners, :func:`simulate_current_clamp_batch` and
+    :func:`simulate_voltage_clamp_batch` do the same in one call to the
+    compiled core.
 
     ``max_workers`` is checked when ``simulate_batch`` is called; the
     simulations start when the returned iterator is first advanced.  An empty
@@ -1225,10 +1224,9 @@ def simulate_batch(
             *simulate_fn*: a sequence of 1-D arrays, which may differ in
             length, or a 2-D array with one protocol per row.
         simulate_fn: The simulation function to apply to each protocol.
-            Defaults to :func:`simulate_voltage_clamp`.  It must be picklable,
-            since it runs in worker processes.
-        max_workers: Maximum number of worker processes.  ``None`` (default)
-            uses the CPU count.
+            Defaults to :func:`simulate_voltage_clamp`.
+        max_workers: Maximum number of threads.  ``None`` (default) uses the
+            CPU count.
 
     Returns:
         An iterator over structured arrays in the same order as *protocols*,
@@ -1238,7 +1236,7 @@ def simulate_batch(
         ValueError: If ``max_workers`` is less than 1.
     """
     _check_max_workers(max_workers)
-    return _simulate_batch_pool(neuron, list(protocols), simulate_fn, max_workers)
+    return _simulate_batch_threads(neuron, list(protocols), simulate_fn, max_workers)
 
 
 def simulate_current_clamp_batch(
@@ -1370,6 +1368,33 @@ def _check_max_workers(max_workers: int | None) -> None:
     """
     if max_workers is not None and max_workers < 1:
         raise ValueError(f"max_workers must be at least 1, got {max_workers}.")
+
+
+def _simulate_batch_threads(
+    neuron: "Neuron",
+    protocols: Sequence[np.ndarray],
+    simulate_fn: Callable[["Neuron", np.ndarray], SimulationResult],
+    max_workers: int | None,
+) -> Iterator[SimulationResult]:
+    """Run a protocol family on a thread pool, yielding results in order.
+
+    Args:
+        neuron: The conductance-based neuron model to simulate.
+        protocols: One protocol array per sweep.
+        simulate_fn: The simulation function to apply to each protocol.
+        max_workers: Maximum number of threads; ``None`` uses the CPU count.
+
+    Yields:
+        One structured array per protocol, in order.
+    """
+    if not protocols:
+        return
+    with ThreadPoolExecutor(max_workers=max_workers or os.cpu_count()) as executor:
+        futures = [
+            executor.submit(simulate_fn, neuron, protocol) for protocol in protocols
+        ]
+        for future in futures:
+            yield future.result()
 
 
 def _simulate_batch_pool(

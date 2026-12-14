@@ -18,8 +18,7 @@ Rates can be written two ways:
   plain ``(V, ca_i) -> float`` callables, for kinetics no expression form
   covers.  The caller declares the Ca²⁺ dependence by choosing the adapter.
 
-All rate types are frozen dataclasses, matching the picklability contract
-relied on by :func:`~neuroclamp.clamp_simulations.simulate_batch`.
+All rate types are frozen dataclasses, so they compare by value and pickle.
 """
 
 import functools
@@ -180,9 +179,8 @@ class Expr(Rate):
     :attr:`uses_calcium` is derived from the tree: an expression reads ca_i
     exactly when it contains a :class:`Hill` node or a rate (such as a
     :class:`CalciumDependentFn`) that reports ``uses_calcium``.  Because the
-    structure is plain data, expressions compare by value, pickle for
-    :func:`~neuroclamp.clamp_simulations.simulate_batch`, and can be inspected
-    or translated by other tools.
+    structure is plain data, expressions compare by value, pickle, and can
+    be inspected or translated by other tools.
     """
 
     # The compiled function, set on first call.  This bare annotation adds no
