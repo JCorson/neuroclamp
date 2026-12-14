@@ -120,6 +120,9 @@ def test_voltage_clamp_gates_relax_exponentially() -> None:
         np.testing.assert_allclose(
             result[gate.name][:400], x_hold, rtol=0.0, atol=1e-12, err_msg=gate.name
         )
+        # The tolerance covers RK4 truncation at the fixed step: about 4.7e-7
+        # for gate a's fast relaxation (k * dt of about 0.11).  A wrong onset
+        # sample or phi would be off by about 1e-2.
         np.testing.assert_allclose(
             result[gate.name], expected, rtol=0.0, atol=1e-6, err_msg=gate.name
         )
@@ -130,6 +133,46 @@ def test_voltage_clamp_gates_relax_exponentially() -> None:
         result["IX"], 10.0 * open_fraction * (result["voltage"] - e_x), rtol=1e-6
     )
     np.testing.assert_allclose(result["Itotal"], result["IX"], rtol=1e-6)
+
+
+def test_current_clamp_gate_relaxation_follows_q10_closed_form() -> None:
+    """A current-clamp gate at fixed voltage relaxes at rate phi * (alpha + beta)."""
+    gate = GatingVariable("x", 1, *inf_tau(Sigmoid(1.0, -60.0, -8.0), 4.0))
+    gated = IonChannel(
+        "X",
+        g_max=0.0,
+        gating_variables=(gate,),
+        reversal_spec=NernstSpec(IonSpecies.POTASSIUM),
+    )
+    leak = IonChannel(
+        "L",
+        g_max=0.1,
+        gating_variables=(),
+        reversal_spec=NernstSpec(IonSpecies.POTASSIUM),
+    )
+    base = Neuron(channels=(gated, leak))
+    e_leak = base.reversal_potentials["L"]
+    neuron = dataclasses.replace(base, v_rest=e_leak, Q10=3.0, T_ref=base.T - 10.0)
+    phi = neuron.q10_factor
+    assert phi == pytest.approx(3.0)
+
+    alpha = gate.alpha(e_leak, neuron.Ca_in)
+    beta = gate.beta(e_leak, neuron.Ca_in)
+    x_inf = alpha / (alpha + beta)
+    x0 = 0.2
+    assert abs(x0 - x_inf) > 0.1
+
+    result = nc.simulate_current_clamp_from_state(
+        neuron, np.zeros(2401), e_leak, {"x": x0}
+    )
+
+    t = np.arange(2401) * _DT
+    np.testing.assert_allclose(result["time"], t, rtol=0.0, atol=1e-9)
+    np.testing.assert_allclose(result["voltage"], e_leak, rtol=0.0, atol=1e-12)
+    expected = x_inf + (x0 - x_inf) * np.exp(-t * phi * (alpha + beta))
+    assert result["x"][0] == pytest.approx(x0, abs=1e-12)
+    # RK4 truncation here is about 3e-10; ignoring phi would be off by about 0.3.
+    np.testing.assert_allclose(result["x"], expected, rtol=0.0, atol=1e-8)
 
 
 def _hodgkin_huxley_neuron() -> Neuron:
@@ -174,7 +217,9 @@ def _hodgkin_huxley_neuron() -> Neuron:
     return dataclasses.replace(base, T_ref=base.T)
 
 
-def _constant_current_voltage(neuron: Neuron, dt: float, duration_ms: float):
+def _constant_current_voltage(
+    neuron: Neuron, dt: float, duration_ms: float
+) -> np.ndarray:
     """Integrate a constant current step from steady state at a given dt.
 
     Args:
