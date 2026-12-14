@@ -63,18 +63,10 @@ jobs:
           exit 1
 
       - name: Check the app runs on the compiled core
-        # backend="auto" falls back to Python silently, so check directly that
-        # the image has the extension and the app's backend resolves to Rust.
+        # neuroclamp fails to import without the compiled core; check the
+        # image has it.
         run: |
-          docker exec neuroclamp python -c "
-          import neuroclamp
-          from neuroclamp import _core
-          from neuroclamp_ui.constants import SIMULATION_BACKEND
-          neuron = neuroclamp.NEURON_PRESETS['Squid Giant Axon (Classic HH)']()
-          engine = neuroclamp.resolve_backend(neuron, SIMULATION_BACKEND)
-          assert engine == 'rust', engine
-          print('compiled core:', _core.__file__)
-          "
+          docker exec neuroclamp python -c "import neuroclamp, neuroclamp._core as core; print('compiled core:', core.__file__)"
 
       - name: Smoke-test HTTP routes
         run: |
