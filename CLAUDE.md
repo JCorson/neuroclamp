@@ -55,7 +55,7 @@ Use a `@dataclass(frozen=True)` for a record of named fields, such as a function
 
 ## Architecture
 
-- `neuroclamp/` — the core library, **no Reflex dependency**; Python on top of the compiled core. All simulation logic lives here. Notable subpackages: `neuroclamp/analysis/` (post-hoc metrics: AP metrics, F-I, G-V, I-V, passive properties, burst metrics, etc.) and `neuroclamp/protocols/` (current/voltage protocol builders).
+- `neuroclamp/` — the core library, **no Reflex dependency**; Python on top of the compiled core. All model, protocol and analysis logic lives here; time stepping runs in `rust/`. Notable subpackages: `neuroclamp/analysis/` (post-hoc metrics: AP metrics, F-I, G-V, I-V, passive properties, burst metrics, etc.) and `neuroclamp/protocols/` (current/voltage protocol builders).
 - `rust/` — the compiled simulation core (current and voltage clamp), a Rust crate built into the extension module `neuroclamp._core`. It integrates a neuron described as data: `neuroclamp/_spec.py` lowers a `Neuron` to a JSON model spec (whose format it documents), and `neuroclamp/_rust_backend.py` runs it. Every simulation runs on it; there is no Python integrator. Model evaluation stays in Python (`_hh_derivatives`, `_initialize_gating_variables` and `_steady_state_calcium` in `clamp_simulations.py`, used by equilibrium, and `Rate.__call__`), and `rust/src/expr.rs` evaluates rates with the same operations so that Python-computed initial states are steady states of the compiled model.
 - `neuroclamp_ui/` — Reflex application. State is split across `neuroclamp_ui/state/` (neuron, protocol, simulation, analysis, visibility, log); components are Python functions returning `rx.Component`.
 
