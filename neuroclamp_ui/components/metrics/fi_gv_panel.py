@@ -7,9 +7,9 @@ The :func:`_iv_curve_tab` composer also reuses the calcium-transient summary
 when calcium dynamics were active.
 """
 
-import plotly.graph_objects as go
 import reflex as rx
 
+from neuroclamp_ui.components.metrics._plot import analysis_plot
 from neuroclamp_ui.components.metrics.calcium_panel import _ca_transient_summary
 from neuroclamp_ui.state.analysis import AnalysisState
 
@@ -23,10 +23,7 @@ def _ap_fi_plot() -> rx.Component:
         A compact Plotly F-I figure inside a flex container.
     """
     return rx.flex(
-        rx.plotly(
-            data=AnalysisState.fi_figure.to(go.Figure),
-            width="100%",
-        ),
+        analysis_plot(AnalysisState.fi_figure),
         direction="column",
         width="100%",
         flex_shrink="0",
@@ -42,10 +39,7 @@ def _gv_plot() -> rx.Component:
         A bordered flex container with the g-V Plotly figure.
     """
     return rx.flex(
-        rx.plotly(
-            data=AnalysisState.gv_figure.to(go.Figure),
-            width="100%",
-        ),
+        analysis_plot(AnalysisState.gv_figure),
         direction="column",
         width="100%",
         flex_shrink="0",
@@ -64,10 +58,7 @@ def _inactivation_plot() -> rx.Component:
         the I-V curve.
     """
     return rx.flex(
-        rx.plotly(
-            data=AnalysisState.inactivation_figure.to(go.Figure),
-            width="100%",
-        ),
+        analysis_plot(AnalysisState.inactivation_figure),
         direction="column",
         width="100%",
         flex_shrink="0",
@@ -84,10 +75,7 @@ def _tau_v_plot() -> rx.Component:
         below the g-V curve.
     """
     return rx.flex(
-        rx.plotly(
-            data=AnalysisState.tau_v_figure.to(go.Figure),
-            width="100%",
-        ),
+        analysis_plot(AnalysisState.tau_v_figure),
         direction="column",
         width="100%",
         flex_shrink="0",
@@ -123,10 +111,7 @@ def _iv_curve_tab() -> rx.Component:
                 ),
                 rx.cond(
                     AnalysisState.has_iv_data,
-                    rx.plotly(
-                        data=AnalysisState.iv_figure.to(go.Figure),
-                        width="100%",
-                    ),
+                    analysis_plot(AnalysisState.iv_figure),
                     rx.box(),
                 ),
                 rx.cond(

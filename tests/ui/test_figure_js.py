@@ -1,5 +1,6 @@
 """Behavior tests for the Plotly-JS render helpers in ``_figure_js``."""
 
+import json
 import os
 import re
 
@@ -10,7 +11,7 @@ import pytest
 os.environ.setdefault("PYTEST_CURRENT_TEST", "test_figure_js.py::setup")
 pytest.importorskip("reflex")
 
-from neuroclamp_ui.constants import HOVER_READOUT_ID  # noqa: E402
+from neuroclamp_ui.constants import HOVER_READOUT_ID, PLOT_CONFIG  # noqa: E402
 from neuroclamp_ui.state._figure_js import (  # noqa: E402
     _HOVER_READOUT_JS,
     _render_fetch_figure_js,
@@ -46,6 +47,7 @@ def test_no_stale_placeholder_tokens_remain_after_render() -> None:
         "/*API_URL*/",
         "/*TOKEN*/",
         "/*DARK_AXIS_STYLE*/",
+        "/*PLOT_CONFIG*/",
         "/*POST_JS*/",
     ):
         assert placeholder not in fetch_js
@@ -124,3 +126,17 @@ def test_sweep_highlight_js_reads_uniform_time_axis() -> None:
     sweep_js = _render_sweep_highlight_js(selected_sweep=-1)
     for token in ("_fd.x0", "_fd.dx", "_fd._length"):
         assert token in sweep_js
+
+
+def test_fetch_figure_js_passes_plot_config_to_plotly() -> None:
+    """The main trace plot gets the shared Plotly config, Share button hidden.
+
+    The trace plot is drawn by ``Plotly.react`` in ``fetch_figure.js`` rather
+    than by ``rx.plotly``, so the config has to reach it through the template.
+    """
+    js = _render_fetch_figure_js(
+        token="abcdef", post_js="", api_url="http://example.test"
+    )
+    config = json.dumps(PLOT_CONFIG)
+    assert '"showSendToCloud": false' in config
+    assert f"Object.assign({{ responsive: true }}, {config})" in js

@@ -14,6 +14,7 @@ per-analysis content lives in sibling modules:
 - :mod:`neuroclamp_ui.components.metrics.fi_gv_panel` — F-I, g-V, τ-V, I-V tab
 - :mod:`neuroclamp_ui.components.metrics.impedance_panel` — chirp impedance profile
 - :mod:`neuroclamp_ui.components.metrics.sfa_hyperpol_panel` — SFA/sag plots
+- :mod:`neuroclamp_ui.components.metrics._plot` — shared analysis-plot component
 - :mod:`neuroclamp_ui.components.metrics._row` — shared dict-to-row helper
 
 Selected private helpers are re-exported so existing tests keep working.

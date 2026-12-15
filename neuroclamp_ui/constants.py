@@ -118,3 +118,11 @@ DARK_AXIS_STYLE: dict[str, str] = {
     "zerolinecolor": "rgba(255,255,255,0.2)",
     "tickcolor": "rgba(255,255,255,0.4)",
 }
+
+PLOT_CONFIG: dict[str, bool] = {"showSendToCloud": False}
+"""Plotly config passed to every plot, both ``rx.plotly`` and ``js/fetch_figure.js``.
+
+plotly.js 4 shows a "Share chart" modebar button by default, which uploads the
+figure to Plotly Cloud. ``showSendToCloud: False`` hides it so that simulation
+data never leaves the user's machine by accident.
+"""

@@ -5,9 +5,9 @@ plane plot) and the multi-tab composer that binds the AP, Bursts, and
 Calcium views together for the current-clamp pane.
 """
 
-import plotly.graph_objects as go
 import reflex as rx
 
+from neuroclamp_ui.components.metrics._plot import analysis_plot
 from neuroclamp_ui.components.metrics._row import RowColumn, metrics_row
 from neuroclamp_ui.components.metrics.burst_panel import (
     _ap_bursts_tab,
@@ -157,10 +157,7 @@ def _ap_phase_plane_plot() -> rx.Component:
         A flex container holding the phase-plane Plotly figure.
     """
     return rx.flex(
-        rx.plotly(
-            data=AnalysisState.phase_plane_figure.to(go.Figure),
-            width="100%",
-        ),
+        analysis_plot(AnalysisState.phase_plane_figure),
         direction="column",
         width="100%",
         flex_shrink="0",
