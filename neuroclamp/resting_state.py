@@ -1,21 +1,18 @@
-"""Where the app starts a current-clamp run: the cell's resting potential.
+"""Where a current-clamp run starts: the cell's resting potential.
 
 The resting potential is not a parameter of the cell. It is the voltage at
 which the total membrane current is zero, fixed by the reversal potentials and
-the conductances. The app therefore starts each run there, computed from the
-neuron the user has configured, so a run with no stimulus is flat from its
-first sample, even after a change to a concentration or a conductance. When
-the currents cancel at more than one voltage, the app picks the stable one
-nearest the preset's voltage.
+the conductances. A run started there, computed from the neuron as configured,
+is flat from its first sample when there is no stimulus, even after a change to
+a concentration or a conductance. When the currents cancel at more than one
+voltage, the stable one nearest the preset's voltage is used.
 
 A pacemaking cell (Purkinje, SNc dopaminergic, subthalamic, thalamic
 reticular) also has a zero-current point, but it is unstable: the cell fires
 away from it. Started there, with its Na⁺ channels inactivated at the
 depolarized voltage, such a cell can go into depolarization block and no
-longer fire. The app starts these cells from their preset's ``v_rest``
-instead, as it does whenever no zero-current point is found.
-
-This module has no Reflex dependency so that it can be tested directly.
+longer fire. These cells start from their preset's ``v_rest`` instead, as does
+any neuron for which no zero-current point is found.
 """
 
 import dataclasses
@@ -26,8 +23,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from neuroclamp import find_resting_equilibrium
-from neuroclamp.neuron import Neuron
+from .equilibrium import find_resting_equilibrium
+from .neuron import Neuron
 
 logger = logging.getLogger(__name__)
 
@@ -65,15 +62,15 @@ def find_starting_point(neuron: Neuron) -> StartingPoint:
     run starts there; when there is none, or it is unstable, the run starts
     from ``neuron.v_rest``, with a DEBUG log record saying why. It is DEBUG
     because the fallback is expected (every pacemaker takes it) and because
-    the zero-current display evaluates this on every slider change.
+    an interactive caller may evaluate this on every parameter change.
 
     The result is cached per neuron: :class:`~neuroclamp.Neuron` is frozen and
-    compares by value, so a change to any parameter is a new key, and
-    continuous mode, which rebuilds the neuron every iteration, pays only for
-    a lookup. The cache also makes the log record appear once per neuron.
+    compares by value, so a change to any parameter is a new key, and a
+    caller that rebuilds an identical neuron pays only for a lookup. The cache
+    also makes the log record appear once per neuron.
 
     Args:
-        neuron: The neuron as configured in the app.
+        neuron: The configured neuron.
 
     Returns:
         The starting point for a run of *neuron*.
@@ -113,7 +110,7 @@ def start_at_rest(neuron: Neuron) -> Neuron:
     unaffected: they start from the first command voltage.
 
     Args:
-        neuron: The neuron as configured in the app.
+        neuron: The configured neuron.
 
     Returns:
         A copy of *neuron* with the starting voltage and Ca²⁺ set.

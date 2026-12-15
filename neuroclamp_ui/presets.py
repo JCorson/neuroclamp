@@ -48,7 +48,7 @@ _NEURON_SCALAR_META: tuple[Field[Any], ...] = tuple(
 NEURON_SCALAR_FIELDS: tuple[str, ...] = tuple(f.name for f in _NEURON_SCALAR_META)
 
 # ``v_rest`` is the voltage a run starts from, not a parameter of the cell:
-# the app derives it from the neuron (see ``neuroclamp_ui.resting_state``),
+# the app derives it from the neuron (see ``neuroclamp.resting_state``),
 # so it has no state var or slider.
 _DERIVED_SCALAR_FIELDS: frozenset[str] = frozenset({"v_rest"})
 

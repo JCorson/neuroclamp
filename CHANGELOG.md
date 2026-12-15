@@ -12,6 +12,11 @@ listed under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- `start_at_rest()`, `find_starting_point()` and `StartingPoint`: set a neuron to
+  start a current-clamp run at its resting potential, as the web app does.
+
 ### Changed
 
 - **Breaking:** a neuron whose channels share a gate name, or that has a
