@@ -33,6 +33,9 @@ listed under **Changed** or **Removed**.
 - **Breaking:** `neuroclamp.rates.VoltageOnlyFn`, `CalciumDependentFn`,
   `VoltageOnlyRate` and `CalciumDependentRate`. Build rates from the expression
   forms. A rate not built from them raises `TypeError` when simulated.
+
+### Security
+
 - The app's plot toolbars no longer show a *Share chart* button, which could
   upload a plot's data to Plotly Cloud.
 

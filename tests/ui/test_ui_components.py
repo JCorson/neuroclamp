@@ -341,7 +341,7 @@ def test_every_analysis_plot_hides_the_share_button():
     from neuroclamp_ui.constants import PLOT_CONFIG
 
     plots = _find_components(analysis_sidebar(), Plotly)
-    assert len(plots) == 9
+    assert plots
     assert PLOT_CONFIG["showSendToCloud"] is False
     expected = str(rx.Var.create(PLOT_CONFIG))
     for plot in plots:

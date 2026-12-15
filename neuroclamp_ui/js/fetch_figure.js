@@ -103,7 +103,7 @@ setTimeout(async function () {
       gd,
       fig.data,
       _layout,
-      Object.assign({ responsive: true }, /*PLOT_CONFIG*/),
+      Object.assign({}, /*PLOT_CONFIG*/, { responsive: true }),
     );
     /*POST_JS*/
   } catch (err) {

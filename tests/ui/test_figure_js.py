@@ -137,6 +137,4 @@ def test_fetch_figure_js_passes_plot_config_to_plotly() -> None:
     js = _render_fetch_figure_js(
         token="abcdef", post_js="", api_url="http://example.test"
     )
-    config = json.dumps(PLOT_CONFIG)
-    assert '"showSendToCloud": false' in config
-    assert f"Object.assign({{ responsive: true }}, {config})" in js
+    assert json.dumps(PLOT_CONFIG) in js
