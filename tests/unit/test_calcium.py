@@ -15,7 +15,7 @@ from neuroclamp.channels import (
     IonSpecies,
     NernstSpec,
 )
-from neuroclamp.rates import VoltageOnlyFn
+from neuroclamp.rates import Const
 
 # ---------------------------------------------------------------------------
 # Minimal calcium channel for use in tests.
@@ -24,8 +24,8 @@ from neuroclamp.rates import VoltageOnlyFn
 _CA_GATE = GatingVariable(
     name="ca_gate",
     power=1,
-    alpha=VoltageOnlyFn(lambda V, ca_i: 0.1),
-    beta=VoltageOnlyFn(lambda V, ca_i: 0.1),
+    alpha=Const(0.1),
+    beta=Const(0.1),
 )
 
 _MOCK_CALCIUM_CHANNEL = IonChannel(
@@ -125,8 +125,8 @@ def test_plain_ion_channel_does_not_carry_calcium() -> None:
     gv = GatingVariable(
         name="x",
         power=1,
-        alpha=VoltageOnlyFn(lambda V, ca_i: 0.01),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.01),
+        alpha=Const(0.01),
+        beta=Const(0.01),
     )
     ch = IonChannel(
         name="test_ch",

@@ -10,6 +10,7 @@ the last bit means the spec dropped or reordered something.
 
 from __future__ import annotations
 
+import inspect
 import json
 import math
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from typing import Any
 import pytest
 
 import neuroclamp as nc
+import neuroclamp.channels
 from neuroclamp import Neuron
 from neuroclamp._spec import SPEC_VERSION, UnloweredRateError, lower, lower_expr
 from neuroclamp.calcium import CalciumDynamics
@@ -28,7 +30,6 @@ from neuroclamp.channels import (
     NernstSpec,
 )
 from neuroclamp.channels.base import _CA_NERNST_FLOOR
-from neuroclamp.clamp_simulations import _clip_state
 from neuroclamp.electrochemistry import nernst_potential
 from neuroclamp.rates import (
     Const,
@@ -40,7 +41,6 @@ from neuroclamp.rates import (
     Max,
     Rate,
     Sigmoid,
-    VoltageOnlyFn,
     inf_tau,
 )
 from neuroclamp.utils import SAFE_COSH_CLIP, SAFE_EXP_CLIP_MAX, SAFE_EXP_CLIP_MIN
@@ -408,9 +408,25 @@ def test_non_finite_neuron_constant_is_rejected() -> None:
         lower(neuron)
 
 
-def test_callable_adapter_is_rejected_with_its_location() -> None:
-    """A plain-callable rate cannot be lowered; the error names channel and gate."""
-    opaque = VoltageOnlyFn(lambda v, ca: 0.1)
+class _OpaqueRate(Rate):
+    """A custom rate that no expression form describes, so it cannot be lowered."""
+
+    def __call__(self, V: float, ca_i: float) -> float:
+        """Return a constant rate.
+
+        Args:
+            V: Membrane voltage in mV (ignored).
+            ca_i: Intracellular Ca²⁺ concentration in mM (ignored).
+
+        Returns:
+            0.1 per ms.
+        """
+        return 0.1
+
+
+def test_custom_rate_is_rejected_with_its_location() -> None:
+    """A custom rate cannot be lowered; the error names channel and gate."""
+    opaque = _OpaqueRate()
     neuron = Neuron(
         channels=(_channel("Kx", (_gate("w", opaque, ExpLinear(0.01, -55.0, 10.0)),)),)
     )
@@ -418,10 +434,10 @@ def test_callable_adapter_is_rejected_with_its_location() -> None:
         lower(neuron)
 
 
-def test_callable_adapter_inside_an_expression_is_rejected() -> None:
-    """An adapter nested inside an otherwise standard expression is rejected."""
-    rate = Exp(1.0, -60.0, 10.0) + VoltageOnlyFn(lambda v, ca: 0.1)
-    with pytest.raises(UnloweredRateError, match="VoltageOnlyFn"):
+def test_custom_rate_inside_an_expression_is_rejected() -> None:
+    """A custom rate nested inside an otherwise standard expression is rejected."""
+    rate = Exp(1.0, -60.0, 10.0) + _OpaqueRate()
+    with pytest.raises(UnloweredRateError, match="_OpaqueRate"):
         lower_expr(rate)
 
 
@@ -501,17 +517,34 @@ def test_calcium_blocks_reproduce_e_ca_and_dynamics() -> None:
         ] == cd.derivative(i_ca, ca)
 
 
-def test_numerical_bounds_match_the_integrator() -> None:
-    """The spec's clip bound covers exp and cosh, and V bounds match RK4's."""
+def test_numerical_bounds_are_the_documented_ones() -> None:
+    """The spec's clip bound covers exp and cosh, and V is bounded to ±150 mV."""
     spec = lower(nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]())
     assert spec["exp_clip"] == SAFE_EXP_CLIP_MAX == -SAFE_EXP_CLIP_MIN == SAFE_COSH_CLIP
     assert spec["v_clamp_mv"] == [-150.0, 150.0]
 
 
-def test_state_bounds_match_the_integrator() -> None:
-    """``gate_bounds`` and ``ca_floor_mm`` reproduce the integrator's clipping."""
+def test_state_bounds_are_the_unit_interval_and_zero_calcium() -> None:
+    """Gates are bounded to [0, 1] and Ca²⁺ is floored at zero."""
     spec = lower(nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]())
-    lo, hi = spec["gate_bounds"]
-    state = {"a": -0.25, "b": 0.5, "c": 1.25}
-    assert _clip_state(state) == {k: max(lo, min(hi, x)) for k, x in state.items()}
+    assert spec["gate_bounds"] == [0.0, 1.0]
     assert spec["ca_floor_mm"] == 0.0
+
+
+@pytest.mark.parametrize(
+    "factory_name",
+    [n for n in nc.channels.__all__ if n.startswith("make_")],
+)
+def test_every_builtin_channel_factory_lowers(factory_name: str) -> None:
+    """Each built-in channel, built with its defaults, lowers to a model spec.
+
+    Factories whose ``g_max`` has no default are given a conductance of 1.
+
+    Args:
+        factory_name: Name of a ``make_*`` factory in ``neuroclamp.channels``.
+    """
+    factory = getattr(nc.channels, factory_name)
+    parameter = inspect.signature(factory).parameters["g_max"]
+    channel = factory() if parameter.default is not parameter.empty else factory(1.0)
+    spec = lower(Neuron(channels=(channel,)))
+    assert [c["name"] for c in spec["channels"]] == [channel.name]

@@ -13,7 +13,7 @@ import logging
 import time
 import uuid
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 import plotly.graph_objects as go
@@ -133,7 +133,6 @@ class _SimResult:
         default_factory=_AnalysisFigures
     )
     # Where the run's time went, for the "Simulation complete" log line.
-    backend: str = ""
     simulation_ms: float = 0.0
     figure_ms: float = 0.0
     total_ms: float = 0.0
@@ -175,8 +174,8 @@ def _compute_simulation(
     protocol parameters so the caller can propagate the error to
     :attr:`~SimulationState.error_message`.
 
-    The result also records which backend ran and how long the simulation,
-    the figure and the whole call took, so the caller can report where the
+    The result also records how long the simulation, the figure and the whole
+    call took, so the caller can report where the
     time went.
 
     Args:
@@ -205,7 +204,6 @@ def _compute_simulation(
         :meth:`~SimulationState._do_apply_simulation`.
     """
     start = time.perf_counter()
-    backend = neuroclamp.resolve_backend(neuron, constants.SIMULATION_BACKEND)
     times = _PhaseTimes()
     result = _simulate_and_analyze(
         neuron,
@@ -221,7 +219,6 @@ def _compute_simulation(
         protocol_type,
         start_frequency,
         end_frequency,
-        backend=backend,
         times=times,
     )
     figure_start = time.perf_counter()
@@ -230,7 +227,6 @@ def _compute_simulation(
     return dataclasses.replace(
         result,
         analysis_figures=analysis_figures,
-        backend=backend,
         simulation_ms=times.simulation_ms,
         figure_ms=times.figure_ms,
         total_ms=(time.perf_counter() - start) * 1000.0,
@@ -330,7 +326,6 @@ def _simulate_and_analyze(
     start_frequency: float = 0.0,
     end_frequency: float = 0.0,
     *,
-    backend: Literal["python", "rust"],
     times: _PhaseTimes,
 ) -> _SimResult:
     """Do the work of :func:`_compute_simulation`: simulate, plot, and analyze.
@@ -354,7 +349,6 @@ def _simulate_and_analyze(
             chirp protocol.
         end_frequency: Chirp sweep end frequency (Hz); only used for the chirp
             protocol.
-        backend: The resolved simulation backend.
         times: Filled in with the time spent simulating and building the
             figure.
 
@@ -372,7 +366,7 @@ def _simulate_and_analyze(
 
     if is_multi:
         start = time.perf_counter()
-        results = list(batch_fn(neuron, [p for p, _ in protocols], backend=backend))
+        results = list(batch_fn(neuron, [p for p, _ in protocols]))
         times.simulation_ms = (time.perf_counter() - start) * 1000.0
         new_sweeps: list[Sweep] = []
         for sweep_result, (protocol, label) in zip(results, protocols, strict=True):
@@ -494,7 +488,7 @@ def _simulate_and_analyze(
     # Single sweep
     stimulus, _ = protocols[0]
     start = time.perf_counter()
-    result = sim_fn(neuron, stimulus, backend=backend)
+    result = sim_fn(neuron, stimulus)
     times.simulation_ms = (time.perf_counter() - start) * 1000.0
     sweep = Sweep.from_result(result, stimulus, "", "", mode)
 

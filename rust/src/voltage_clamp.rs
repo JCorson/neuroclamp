@@ -1,10 +1,10 @@
 //! Fixed-step RK4 voltage-clamp integrator.
 //!
-//! A port of `_simulate_voltage_clamp_core` and `_rk4_step_voltage_clamp` in
-//! `neuroclamp/clamp_simulations.py`, following its order of floating-point
-//! operations so the two backends agree to within rounding.
+//! The order of floating-point operations is part of the contract: the
+//! model spec documented in `neuroclamp/_spec.py` fixes it, so results are
+//! reproducible to the last bit.
 //!
-//! Integrator contract (shared with the Python backend):
+//! Integrator contract:
 //! - V is prescribed: step `i` advances the state with every RK4 stage at
 //!   `v_protocol[i]`, and records the currents at that voltage.
 //! - The Q10 factor multiplies each rate before the gate equation:
@@ -27,8 +27,7 @@ impl Model {
     /// Evaluate every voltage-only gate's φ-scaled rates at `v`.
     ///
     /// V is constant across a voltage-clamp step's RK4 stages, so these are
-    /// computed once per step and reused by all four stages, the same values
-    /// the Python backend reads from its precomputed tables. Entries for
+    /// computed once per step and reused by all four stages. Entries for
     /// Ca²⁺-dependent gates are left untouched; they are evaluated per stage.
     fn voltage_only_rates(&self, v: f64, out: &mut [Rates]) {
         let phi = self.spec.phi;

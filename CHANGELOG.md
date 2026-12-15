@@ -12,6 +12,28 @@ listed under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a neuron whose channels share a gate name, or that has a
+  non-finite parameter, raises `ValueError` when simulated.
+- `simulate_batch()` runs on threads, so a script no longer needs an
+  `if __name__ == "__main__":` guard and `simulate_fn` need not be picklable.
+- **Breaking:** the `max_workers` argument of `simulate_batch()`,
+  `simulate_current_clamp_batch()` and `simulate_voltage_clamp_batch()` is
+  renamed `max_threads`, since it caps the number of threads.
+
+### Removed
+
+- **Breaking:** the Python integrator. Every simulation runs on the compiled
+  core `neuroclamp._core`, which every wheel includes. `import neuroclamp`
+  raises `ImportError` without it, and installing from source needs a Rust
+  toolchain.
+- **Breaking:** the `backend` argument of every simulation, `_from_state` and
+  `_batch` function, and `resolve_backend()`.
+- **Breaking:** `neuroclamp.rates.VoltageOnlyFn`, `CalciumDependentFn`,
+  `VoltageOnlyRate` and `CalciumDependentRate`. Build rates from the expression
+  forms. A rate not built from them raises `TypeError` when simulated.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

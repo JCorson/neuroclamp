@@ -52,8 +52,8 @@ A gate whose rates are the pair built by :func:`~neuroclamp.rates.inf_tau`
 lowers to the ``inf_tau`` form, so a backend evaluates ``inf`` and ``tau``
 once for both rates: ``alpha = inf / tau`` and ``beta = (1 - inf) / tau``.
 Each gate obeys ``dx/dt = phi * (alpha * (1 - x) - beta * x)``.  The two
-clamp modes of the Python integrator round this differently, and a backend
-that must match Python to the last bit follows the same order:
+clamp modes round this differently, and the rounding order is part of the
+contract:
 
 - Current clamp: ``phi * (alpha * (1 - x) - beta * x)``.
 - Voltage clamp: ``(phi * alpha) * (1 - x) - (phi * beta) * x``, with
@@ -74,17 +74,15 @@ some channel carries Ca²⁺.  ``calcium_dynamics`` is ``null`` when Ca²⁺ is
 held constant, and otherwise gives
 ``d[Ca]/dt = -alpha_ca * I_Ca - (ca_i - ca_rest) / tau_ca``.  With
 ``calcium_dynamics`` null, Ca²⁺ stays at the initial value passed with the
-state; the Python integrator starts it at the neuron's ``Ca_in``.
+state; the simulation functions start it at the neuron's ``Ca_in``.
 
 Every number in the spec is finite, so the spec is strict JSON.
 
-Only the built-in expression forms can be lowered.  A gate that uses a plain
-callable adapter (:class:`~neuroclamp.rates.VoltageOnlyFn`,
-:class:`~neuroclamp.rates.CalciumDependentFn`), a custom
-:class:`~neuroclamp.rates.Rate`, or a subclass of a built-in form makes
-:func:`lower` raise :class:`UnloweredRateError`; such neurons run only on the
-Python backend.  A whole-number gate power or Hill coefficient is required
-for the same reason: the spec stores both as integers.
+Only the built-in expression forms can be lowered.  A gate that uses a custom
+:class:`~neuroclamp.rates.Rate` or a subclass of a built-in form makes
+:func:`lower` raise :class:`UnloweredRateError`; such neurons cannot be
+simulated.  A whole-number gate power or Hill coefficient is required for the
+same reason: the spec stores both as integers.
 """
 
 from __future__ import annotations
@@ -94,7 +92,6 @@ from dataclasses import fields
 from typing import Any
 
 from .channels.base import _CA_NERNST_FLOOR, GatingVariable
-from .clamp_simulations import _V_CLAMP_MAX, _V_CLAMP_MIN
 from .electrochemistry import F, R
 from .neuron import Neuron
 from .rates import (
@@ -119,6 +116,13 @@ from .utils import SAFE_EXP_CLIP_MAX
 #: Version of the spec format :func:`lower` produces.
 SPEC_VERSION = 3
 
+#: Membrane-voltage bounds applied by the current-clamp integrator (mV).
+#: Physiological voltages span ~[-90, +60] mV; ±150 mV covers all reversal
+#: potentials (Ca²⁺ ~+120 mV, Na⁺ ~+60 mV, K⁺ ~-90 mV) with margin while
+#: preventing numerical runaway during extreme stimulus inputs.
+_V_CLAMP_MIN: float = -150.0
+_V_CLAMP_MAX: float = 150.0
+
 # Classes lowered to an ``op`` node of the same name.  Membership is by exact
 # type: a subclass may override ``evaluate``, so lowering it as its base form
 # could silently change the model.
@@ -130,8 +134,9 @@ class UnloweredRateError(TypeError):
     """A rate cannot be expressed in the model spec.
 
     Raised by :func:`lower` for a rate that is not built from the standard
-    expression forms, such as a plain callable wrapped in
-    :class:`~neuroclamp.rates.VoltageOnlyFn`.
+    expression forms, such as a custom :class:`~neuroclamp.rates.Rate`
+    subclass.  It is a :class:`TypeError`, so the simulation functions raise
+    it for such a neuron.
     """
 
 
@@ -181,7 +186,8 @@ def lower_expr(rate: Rate) -> dict[str, Any]:
         return {"op": "Div", "a": one_minus_inf, "b": tau}
     raise UnloweredRateError(
         f"{cls.__name__} is not a built-in rate expression, so it cannot be"
-        " lowered; build the rate from the forms in neuroclamp.rates"
+        " simulated; build the rate from the expression forms in"
+        " neuroclamp.rates"
     )
 
 
@@ -270,8 +276,8 @@ def lower(neuron: Neuron) -> dict[str, Any]:
         UnloweredRateError: If any gate's rate is not built from the standard
             expression forms, or a gate's power is not a whole number.  The
             message names the channel and gate.
-        ValueError: If two channels have gates with the same name (the Python
-            integrator keys gate state by name, so such gates would share one
+        ValueError: If two channels have gates with the same name (gate state
+            and result fields are keyed by name, so such gates would share one
             state variable, which the spec cannot express), or if a
             conductance, reversal potential, or other neuron constant is not
             finite.

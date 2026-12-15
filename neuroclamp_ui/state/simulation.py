@@ -184,14 +184,13 @@ def _continuous_run(
     Returns:
         A no-argument callable that runs the simulation, for an executor.
     """
-    backend = constants.SIMULATION_BACKEND
     if prior_state is None:
         run = (
             neuroclamp.simulate_current_clamp
             if mode == CURRENT_CLAMP
             else neuroclamp.simulate_voltage_clamp
         )
-        return functools.partial(run, neuron, stimulus, backend=backend)
+        return functools.partial(run, neuron, stimulus)
     v, gating, ca_i = prior_state
     if mode == CURRENT_CLAMP:
         return functools.partial(
@@ -201,7 +200,6 @@ def _continuous_run(
             v,
             gating,
             ca_i,
-            backend=backend,
         )
     return functools.partial(
         neuroclamp.simulate_voltage_clamp_from_state,
@@ -209,7 +207,6 @@ def _continuous_run(
         stimulus,
         gating,
         ca_i,
-        backend=backend,
     )
 
 
@@ -831,7 +828,7 @@ class SimulationState(rx.State):
                     # switch during the previous simulation iteration can leave
                     # _cont_gating with a different set of variable names (e.g.
                     # 'r' from an Ih channel the new neuron does not have), which
-                    # would raise KeyError inside _simulate_*_core.
+                    # would make the simulation raise a ValueError.
                     _cur_gv = frozenset(gv.name for gv in neuron.all_gating_variables)
                     _stored_gv = frozenset(self._cont_gating.keys())
                     use_prior_state = self._cont_has_state and _cur_gv == _stored_gv
@@ -1025,11 +1022,10 @@ class SimulationState(rx.State):
                 0.0,
             )
             logger.info(
-                "Simulation complete: %.0f ms (simulation %.0f ms on %s, "
+                "Simulation complete: %.0f ms (simulation %.0f ms, "
                 "analysis %.0f ms, figure %.0f ms)",
                 elapsed,
                 _sim_result.simulation_ms,
-                _sim_result.backend,
                 analysis_ms,
                 _sim_result.figure_ms,
             )

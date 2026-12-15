@@ -181,13 +181,11 @@ jobs:
           uv pip install --python "$venv" "$wheel"
           echo "VENV=$venv" >> "$GITHUB_ENV"
 
-      - name: Run a simulation on both backends and the CLI
+      - name: Run a simulation and the CLI
         working-directory: ${{ runner.temp }}
         run: |
           uv run --no-project --python "$VENV" python -I - <<'EOF'
           import importlib.util
-
-          import numpy as np
 
           import neuroclamp
           from neuroclamp import simulate_current_clamp, step_current
@@ -197,13 +195,9 @@ jobs:
           result = simulate_current_clamp(neuron, current_external=stimulus)
           aps = neuroclamp.analyze_aps(result["time"], result["voltage"])
           assert aps.spike_count >= 1, aps.spike_count
-          rust = simulate_current_clamp(neuron, stimulus, backend="rust")
-          np.testing.assert_allclose(
-              rust["voltage"], result["voltage"], rtol=1e-9, atol=1e-9
-          )
           for module in ("reflex", "plotly", "rxconfig"):
               assert importlib.util.find_spec(module) is None, module
-          print("core library OK:", aps.spike_count, "spikes; Rust backend matches")
+          print("core library OK:", aps.spike_count, "spikes")
           EOF
           uv run --no-project --python "$VENV" neuroclamp --help
           uv run --no-project --python "$VENV" neuroclamp --version

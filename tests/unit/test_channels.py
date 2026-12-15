@@ -96,7 +96,7 @@ from neuroclamp.channels import (
 from neuroclamp.electrochemistry import nernst_potential
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_squid_giant_axon
-from neuroclamp.rates import CalciumDependentFn, Rate, VoltageOnlyFn
+from neuroclamp.rates import Const, Hill, Rate
 
 
 def _hh_with(*extras: IonChannel, **overrides: Any) -> Neuron:
@@ -226,8 +226,8 @@ def _make_simple_channel(g_max: float = 1.0) -> IonChannel:
     gv = GatingVariable(
         name="x",
         power=1,
-        alpha=VoltageOnlyFn(lambda V, ca_i: 0.1),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.1),
+        alpha=Const(0.1),
+        beta=Const(0.1),
     )
     return IonChannel(
         name="test",
@@ -253,8 +253,8 @@ def test_base_ion_channel_power_two():
     gv = GatingVariable(
         name="y",
         power=2,
-        alpha=VoltageOnlyFn(lambda V, ca_i: 0.1),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.1),
+        alpha=Const(0.1),
+        beta=Const(0.1),
     )
     ch = IonChannel(
         name="pow2",
@@ -303,8 +303,8 @@ def _make_ca_channel(g_max: float = 1.0) -> IonChannel:
     gv = GatingVariable(
         name="d",
         power=1,
-        alpha=VoltageOnlyFn(lambda V, ca_i: 0.1),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.1),
+        alpha=Const(0.1),
+        beta=Const(0.1),
     )
     return IonChannel(
         name="CaTest",
@@ -443,14 +443,14 @@ def test_base_ion_channel_duplicate_gating_names_raises():
     gv1 = GatingVariable(
         name="x",
         power=1,
-        alpha=VoltageOnlyFn(lambda V, ca_i: 0.1),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.1),
+        alpha=Const(0.1),
+        beta=Const(0.1),
     )
     gv2 = GatingVariable(
         name="x",
         power=2,
-        alpha=VoltageOnlyFn(lambda V, ca_i: 0.2),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.2),
+        alpha=Const(0.2),
+        beta=Const(0.2),
     )
     with pytest.raises(ValueError, match="names must be unique"):
         IonChannel(
@@ -473,8 +473,8 @@ def test_hh_duplicate_with_existing_na_raises():
     gv = GatingVariable(
         name="r",
         power=1,
-        alpha=VoltageOnlyFn(lambda V, ca_i: 0.1),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.1),
+        alpha=Const(0.1),
+        beta=Const(0.1),
     )
     ch = IonChannel(
         name="Na",
@@ -1207,8 +1207,8 @@ def test_calcium_gating_variable_steady_state_depends_on_ca():
     cg = GatingVariable(
         name="q_test2",
         power=1,
-        alpha=CalciumDependentFn(lambda V, ca_i: ca_i / (ca_i + 0.001)),
-        beta=CalciumDependentFn(lambda V, ca_i: 1.0 - ca_i / (ca_i + 0.001)),
+        alpha=Hill(0.001, 1),
+        beta=1.0 - Hill(0.001, 1),
     )
     V = -65.0
     ca_low = 1e-4
@@ -1509,11 +1509,10 @@ def test_trn_na_h_v_half_shift_evaluates_at_shifted_voltage():
 
 
 def test_trn_na_shifted_h_rate_survives_pickle_round_trip():
-    """Shifted h rates pickle cleanly (simulate_batch ships them to workers).
+    """Shifted h rates pickle cleanly.
 
-    The shift is a frozen dataclass rather than a closure specifically so
-    simulate_batch can pickle the channel when handing it to a worker
-    process; a closure would raise PicklingError here.
+    The shift is a frozen dataclass rather than a closure so that the channel
+    can be pickled and copied; a closure would raise PicklingError here.
     """
     shift = 5.0
     h = _gate(make_trn_na_channel(g_max=1.0, h_v_half_shift=shift), "h")

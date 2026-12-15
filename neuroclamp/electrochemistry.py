@@ -149,8 +149,7 @@ def boltzmann_cosh_rates(
     :class:`~neuroclamp.rates.Sigmoid` steady state and a floored
     :class:`~neuroclamp.rates.Sech` time constant, so the rates are ordinary
     rate expressions: callable as ``(V, ca_i) -> float`` (``ca_i`` is
-    ignored), comparable by value, and picklable for
-    :func:`~neuroclamp.clamp_simulations.simulate_batch`.
+    ignored), comparable by value, and picklable.
 
     Args:
         half: Half-activation voltage in mV.

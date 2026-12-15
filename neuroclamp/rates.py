@@ -2,24 +2,19 @@
 
 Every alpha/beta rate attached to a :class:`~neuroclamp.channels.GatingVariable`
 is an instance of :class:`Rate`.  :attr:`Rate.uses_calcium` reports whether a
-rate's output depends on ca_i.  The voltage-clamp optimizer tabulates rates
-that do not read ca_i over the prescribed voltage protocol; Ca²⁺-dependent
-rates are evaluated scalar-wise in the RK4 loop.  The abstract subclasses
-:class:`VoltageOnlyRate` and :class:`CalciumDependentRate` fix
-``uses_calcium`` to ``False`` and ``True`` respectively.
+rate's output depends on ca_i.
 
-Rates can be written two ways:
+A rate is written as an **expression** (:class:`Expr` and its subclasses): a
+small tree of standard forms, for example ``inf_tau(Sigmoid(1.0, -40.0, 8.0),
+0.2)``.  Expressions are plain data, so they can be compared, pickled, and
+inspected, they report :attr:`~Rate.uses_calcium` automatically, and the
+simulation functions lower the built-in forms and their combinations to the
+compiled core.  A custom :class:`Rate` subclass, a custom :class:`Expr`
+subclass, or a subclass of a built-in form evaluates in Python (for example in
+steady-state curves and equilibrium solves) but cannot be simulated: the
+simulation functions raise a :class:`TypeError` naming the channel and gate.
 
-- **Expressions** (:class:`Expr` and its subclasses) describe a rate as a
-  small tree of standard forms, for example ``inf_tau(Sigmoid(1.0, -40.0,
-  8.0), 0.2)``.  They are plain data, so they can be compared, pickled, and
-  inspected, and they report :attr:`~Rate.uses_calcium` automatically.
-- **Adapters** :class:`VoltageOnlyFn` and :class:`CalciumDependentFn` wrap
-  plain ``(V, ca_i) -> float`` callables, for kinetics no expression form
-  covers.  The caller declares the Ca²⁺ dependence by choosing the adapter.
-
-All rate types are frozen dataclasses, matching the picklability contract
-relied on by :func:`~neuroclamp.clamp_simulations.simulate_batch`.
+All rate types are frozen dataclasses, so they compare by value and pickle.
 """
 
 import functools
@@ -39,9 +34,9 @@ class Rate(ABC):
     def uses_calcium(self) -> bool:
         """Whether the rate's output depends on ca_i.
 
-        Rates that do not read ca_i are tabulated over the prescribed voltage
-        protocol in voltage clamp.  The base class conservatively reports
-        ``True``, so a rate is only tabulated when it says it is safe to.
+        In voltage clamp, a rate that does not read ca_i is evaluated once per
+        step instead of at every RK4 stage.  The base class conservatively
+        reports ``True``.
 
         Returns:
             ``True`` if the rate may depend on ca_i.
@@ -59,94 +54,6 @@ class Rate(ABC):
         Returns:
             The rate in 1/ms.
         """
-
-
-class VoltageOnlyRate(Rate):
-    """Base class for rates whose output is independent of ca_i.
-
-    Subclasses are safe to tabulate over a prescribed voltage protocol.
-    """
-
-    @property
-    def uses_calcium(self) -> bool:
-        """Report that the rate does not read ca_i.
-
-        Returns:
-            Always ``False``.
-        """
-        return False
-
-
-class CalciumDependentRate(Rate):
-    """Base class for rates whose output depends on ca_i.
-
-    Subclasses must be evaluated scalar-wise at the current (V, ca_i).
-    """
-
-    @property
-    def uses_calcium(self) -> bool:
-        """Report that the rate reads ca_i.
-
-        Returns:
-            Always ``True``.
-        """
-        return True
-
-
-@dataclass(frozen=True)
-class VoltageOnlyFn(VoltageOnlyRate):
-    """Adapter wrapping a plain callable as a :class:`VoltageOnlyRate`.
-
-    .. warning::
-        Wrapping a function that *does* depend on ``ca_i`` in
-        ``VoltageOnlyFn`` causes silent numerical errors: the voltage-clamp
-        precompute pass evaluates the rate with ``ca_i=0.0`` and caches the
-        result.  Use :class:`CalciumDependentFn` for any rate that reads
-        ``ca_i``.
-
-    Attributes:
-        fn: Plain ``(V, ca_i) -> float`` callable.  Must be independent of
-            ``ca_i`` — wrap Ca²⁺-dependent functions with
-            :class:`CalciumDependentFn` instead.
-    """
-
-    fn: Callable[[float, float], float]
-
-    def __call__(self, V: float, ca_i: float) -> float:
-        """Delegate to the wrapped callable.
-
-        Args:
-            V: Membrane voltage in mV.
-            ca_i: Intracellular Ca²⁺ concentration in mM (ignored).
-
-        Returns:
-            The rate in 1/ms.
-        """
-        return self.fn(V, ca_i)
-
-
-@dataclass(frozen=True)
-class CalciumDependentFn(CalciumDependentRate):
-    """Adapter wrapping a plain callable as a :class:`CalciumDependentRate`.
-
-    Attributes:
-        fn: Plain ``(V, ca_i) -> float`` callable whose output depends on
-            ``ca_i``.
-    """
-
-    fn: Callable[[float, float], float]
-
-    def __call__(self, V: float, ca_i: float) -> float:
-        """Delegate to the wrapped callable.
-
-        Args:
-            V: Membrane voltage in mV.
-            ca_i: Intracellular Ca²⁺ concentration in mM.
-
-        Returns:
-            The rate in 1/ms.
-        """
-        return self.fn(V, ca_i)
 
 
 # ---------------------------------------------------------------------------
@@ -173,16 +80,15 @@ class Expr(Rate):
 
         tau_h = 1.0 / (Exp(0.128, -38.0, -18.0) + Sigmoid(4.0, -15.0, 5.0))
 
-    An operand can also be a :class:`VoltageOnlyFn` or
-    :class:`CalciumDependentFn`, so a term no form covers can be combined
-    with the standard forms.
+    An operand can also be any other :class:`Rate`, such as a custom subclass,
+    which evaluates in Python (for example in steady-state curves) but cannot
+    be simulated.
 
     :attr:`uses_calcium` is derived from the tree: an expression reads ca_i
-    exactly when it contains a :class:`Hill` node or a rate (such as a
-    :class:`CalciumDependentFn`) that reports ``uses_calcium``.  Because the
-    structure is plain data, expressions compare by value, pickle for
-    :func:`~neuroclamp.clamp_simulations.simulate_batch`, and can be inspected
-    or translated by other tools.
+    exactly when it contains a :class:`Hill` node or a rate that reports
+    ``uses_calcium``.  Because the
+    structure is plain data, expressions compare by value, pickle, and can
+    be inspected or translated by other tools.
     """
 
     # The compiled function, set on first call.  This bare annotation adds no
@@ -263,8 +169,9 @@ class Expr(Rate):
         without also overriding ``_source`` is not inlined: the compiled
         function calls its ``evaluate`` instead (see :meth:`_Emitter.source`),
         so an ``Expr`` subclass defined outside this module, or a subclass of
-        a built-in form, only needs ``evaluate``.  The default here does the
-        same.
+        a built-in form, evaluates in Python with only ``evaluate``.  The
+        default here does the same.  Such a subclass cannot be simulated,
+        because lowering accepts only the exact built-in types.
 
         Args:
             emit: Collects the names the generated source refers to.
@@ -407,9 +314,8 @@ class Expr(Rate):
 def _coerce(value: object) -> Rate | None:
     """Convert an operand to a rate node, or ``None`` if it is not one.
 
-    Rates (expressions and the :class:`VoltageOnlyFn` /
-    :class:`CalciumDependentFn` adapters) pass through unchanged; real numbers
-    become :class:`Const`.
+    Rates (expressions and custom :class:`Rate` subclasses) pass through
+    unchanged; real numbers become :class:`Const`.
 
     Args:
         value: The operand to convert.

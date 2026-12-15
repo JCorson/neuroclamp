@@ -92,49 +92,31 @@ channel, and the gating variables. Related entry points:
   protocol family (a 2-D array, or a list of arrays that may differ in
   length), one sweep per protocol, in parallel.
 - `simulate_batch` — run any simulation function over many protocols on a
-  process pool.
+  thread pool.
 
-A script that runs a process pool (`simulate_batch`, or a batch function on the
-Python backend) must start it under an `if __name__ == "__main__":` guard on
-macOS and Windows, and on Linux from Python 3.14. There each worker process
-imports the script, which fails without the guard. The batch functions on the
-Rust backend use threads and need no guard.
+Every runner integrates with the compiled simulation core, `neuroclamp._core`,
+which every published wheel includes. `import neuroclamp` raises an
+`ImportError` if the core is missing, as in a source checkout that has not been
+built; installing from source needs a Rust toolchain.
 
-```python
-if __name__ == "__main__":
-    results = list(neuroclamp.simulate_batch(neuron, protocols))
-```
-
-### Compiled simulation
-
-Every runner above simulates with an integrator compiled in Rust by default.
-A single run is typically 30 to 90 times faster than with the Python
-integrator, and a batch family typically 35 to 80 times faster than the Python
-process pool. The `backend` argument chooses:
-
-- `"auto"` (default): Rust when the neuron can be compiled, Python otherwise.
-- `"rust"`: always Rust; raises if the neuron cannot be compiled.
-- `"python"`: always the Python integrator.
+The clamp batch functions run the whole family in one call to the core, with
+its sweeps in parallel on a thread pool. `max_threads` caps the number of
+threads, and `None` uses one per core. The results are yielded once every sweep
+has finished. `simulate_batch` takes an arbitrary `simulate_fn` and yields results
+in protocol order as they complete. Both use threads, so a script needs no
+`if __name__ == "__main__":` guard and nothing is pickled.
 
 ```python
-result = neuroclamp.simulate_current_clamp(neuron, stimulus)  # Rust if possible
-result = neuroclamp.simulate_voltage_clamp(neuron, command, backend="python")
-print(neuroclamp.resolve_backend(neuron))  # "rust" or "python"
+results = list(neuroclamp.simulate_voltage_clamp_batch(neuron, protocols))
+results = list(neuroclamp.simulate_batch(neuron, protocols))
 ```
 
-With the batch functions, the Rust backend runs the whole family in one call,
-its sweeps in parallel on a thread pool instead of in separate processes.
-`max_workers` caps the number of threads, as it caps the number of processes
-for the pool. The results are yielded once every sweep has finished, rather
-than one by one as with the process pool. `simulate_batch` runs on the process
-pool only, since it takes an arbitrary `simulate_fn`.
-
-Both backends give results with the same fields that agree to within
-rounding. The Rust backend needs every gate's rates to be built from the rate
-expressions in `neuroclamp.rates`, as all built-in channels are. A gate that
-wraps a plain Python function in `VoltageOnlyFn` or `CalciumDependentFn` runs
-on Python under `"auto"`, and raises a `TypeError` naming the channel and gate
-with `backend="rust"`.
+Every gate's rates must be built from the expression forms in
+`neuroclamp.rates`, as all built-in channels do. A custom `Rate` subclass
+evaluates in Python, for example in steady-state curves, but the simulation
+functions raise a `TypeError` naming the channel and gate. They raise a
+`ValueError` for a neuron whose channels share a gate name or that has a
+non-finite parameter.
 
 ## Analysis
 

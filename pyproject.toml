@@ -93,7 +93,6 @@ replace-imports-with-any = ["reflex.**", "plotly.**", "neuroclamp_ui.**", "starl
 # build or read structured arrays.
 [[tool.ty.overrides]]
 include = [
-    "neuroclamp/clamp_simulations.py",
     "tests/ui/test_plotting.py",
     "tests/ui/test_state.py",
     "tests/unit/test_burst_metrics.py",

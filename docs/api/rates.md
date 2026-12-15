@@ -20,17 +20,23 @@ h_alpha, h_beta = inf_tau(
 h = GatingVariable("h", power=1, alpha=h_alpha, beta=h_beta)
 ```
 
-Every built-in channel defines its rates this way.
+Every built-in channel defines its rates this way, and the simulation runs
+only rates built from these forms.
 
-Kinetics that no expression form covers can wrap a plain function with
-`VoltageOnlyFn` or `CalciumDependentFn`, which can also appear inside an
-expression.
+A custom `Rate` subclass can also appear inside an expression. It evaluates in
+Python, for example in steady-state curves and equilibrium solves, but cannot be
+simulated: the simulation functions raise a `TypeError` naming the channel and
+gate.
 
 The first call to an expression compiles the whole tree into one Python
 function, so expressions run as fast as hand-written rate functions.
 (A very deep tree is split into several compiled functions that call each
-other.) `Expr.evaluate()` computes a node directly from its definition and is
-the only method a custom `Expr` subclass, or a subclass of a built-in form,
-needs to override.
+other.) `Expr.evaluate()` computes a node directly from its definition.
+
+A custom `Expr` subclass, or a subclass of a built-in form, overrides
+`evaluate()` and evaluates in Python in the same way, for example in
+steady-state curves and equilibrium solves, but cannot be simulated: the
+simulation functions raise a `TypeError` naming the channel and gate. Only the
+built-in forms and their combinations are simulated.
 
 ::: neuroclamp.rates

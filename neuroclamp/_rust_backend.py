@@ -1,20 +1,19 @@
 """Current- and voltage-clamp simulation on the compiled Rust core.
 
 :func:`simulate_current_clamp_rust` and :func:`simulate_voltage_clamp_rust`
-are what the library's simulation entry points run with ``backend="rust"``,
-and their ``*_batch_rust`` counterparts are what
+are what the library's simulation entry points run, and their
+``*_batch_rust`` counterparts are what
 :func:`~neuroclamp.simulate_current_clamp_batch` and
 :func:`~neuroclamp.simulate_voltage_clamp_batch` run, with the sweeps in
 parallel on the core's thread pool.  Each lowers the neuron to a model spec
 (:func:`neuroclamp._spec.lower`), integrates it in ``neuroclamp._core``, and
-returns the same structured arrays the Python backend does, with the same
-fields in the same order.
+returns a structured array whose fields are ``time``, ``voltage``, one
+current per channel, ``Itotal``, one field per gate, and ``ca_i`` when the
+neuron has Ca²⁺ dynamics.
 
-The Rust integrators follow the Python integrators' order of floating-point
-operations, so the two agree to within rounding.  The remaining differences
-come from integer powers above 2 (gate powers and Hill coefficients), which
-Rust computes by repeated multiplication instead of C ``pow``; they are of
-order 1e-12 relative.
+The integrators perform the floating-point operations in the order the spec
+documents.  Integer powers above 2 (gate powers and Hill coefficients) are
+computed by repeated multiplication instead of C ``pow``.
 """
 
 from __future__ import annotations
@@ -25,16 +24,15 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
+from . import _core
 from ._spec import lower
 from .constants import SIM_SAMPLING_FREQ
 
 if TYPE_CHECKING:
-    from . import _core
     from .clamp_simulations import SimulationResult
     from .neuron import Neuron
 
-# The same expression as the Python backend's time step, so both use the
-# identical dt and time axis.
+# The integration time step in ms and the spacing of the result's time axis.
 _DT_MS = 1.0 / SIM_SAMPLING_FREQ * 1000.0
 
 
@@ -58,7 +56,7 @@ def simulate_current_clamp_rust(
             the neuron has no Ca²⁺ dynamics.
 
     Returns:
-        Structured array with the same fields as the Python backend's.
+        Structured array with one element per time step.
 
     Raises:
         neuroclamp._spec.UnloweredRateError: If a gate's rate is not built
@@ -145,7 +143,7 @@ def simulate_voltage_clamp_rust(
             the neuron has no Ca²⁺ dynamics.
 
     Returns:
-        Structured array with the same fields as the Python backend's.
+        Structured array with one element per time step.
 
     Raises:
         neuroclamp._spec.UnloweredRateError: If a gate's rate is not built
@@ -232,8 +230,6 @@ def _prepare(
         ValueError: If gate names repeat across channels, or the keys of a
             gating state are not exactly the neuron's gate names.
     """
-    from . import _core
-
     spec = lower(neuron)
     gates = neuron.all_gating_variables
     expected = sorted(g.name for g in gates)
@@ -254,7 +250,7 @@ def _to_structured(neuron: Neuron, columns: np.ndarray) -> SimulationResult:
     The Rust core returns the columns ``voltage``, one current per channel,
     ``Itotal``, one value per gate, and ``ca_i`` with Ca²⁺ dynamics, in both
     clamp modes.  The result has the same fields in the same order, after a
-    ``time`` field, matching the Python backend.
+    ``time`` field.
 
     Every field is a float64, so the structured array is a view of a plain 2-D
     table that has one column per field.  The block is copied into that table in

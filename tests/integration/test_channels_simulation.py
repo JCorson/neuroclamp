@@ -36,7 +36,7 @@ from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_dopaminergic, make_squid_giant_axon
 from neuroclamp.protocols import step_current, step_voltage
-from neuroclamp.rates import CalciumDependentFn, VoltageOnlyFn
+from neuroclamp.rates import Const, Hill
 
 
 def _hh_with(*extras: IonChannel, **overrides: Any) -> Neuron:
@@ -193,8 +193,8 @@ def test_multiple_optional_channels_coexist():
     gv2 = GatingVariable(
         name="q",
         power=1,
-        alpha=VoltageOnlyFn(lambda V, ca_i: 0.05),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.05),
+        alpha=Const(0.05),
+        beta=Const(0.05),
     )
     ch2 = IonChannel(
         name="q",
@@ -594,8 +594,8 @@ def test_calcium_gating_variable_in_integrator():
     cg = GatingVariable(
         name="q_test",
         power=1,
-        alpha=CalciumDependentFn(lambda V, ca_i: 0.1 * ca_i if ca_i > 0 else 0.0),
-        beta=VoltageOnlyFn(lambda V, ca_i: 0.1),
+        alpha=0.1 * Hill(1e-3, 1),
+        beta=Const(0.1),
     )
     ch = IonChannel(
         name="Test",
@@ -859,8 +859,7 @@ def test_voltage_clamp_with_ican_extra_columns():
     assert "fn" in result.dtype.names
 
 
-@pytest.mark.parametrize("backend", ["python", "rust"])
-def test_snc_kv4_step_matches_snc_a_current(backend):
+def test_snc_kv4_step_matches_snc_a_current():
     """A −100 → −40 mV step reproduces the SNc A-current of Haddjeri-Hopkins 2021.
 
     Haddjeri-Hopkins et al. (2021) evoke I_A in mouse SNc DA neurons with a
@@ -870,9 +869,6 @@ def test_snc_kv4_step_matches_snc_a_current(backend):
     and leaves a small window current.  The channel is added to the SNc
     dopaminergic preset, whose rates are held at their 35 °C reference
     (Q10 = 1).
-
-    Args:
-        backend: Simulation backend.
     """
     base = make_dopaminergic()
     neuron = dataclasses.replace(
@@ -884,7 +880,7 @@ def test_snc_kv4_step_matches_snc_a_current(backend):
         step_start=500.0,
         holding_voltage=-100.0,
     )
-    result = simulate_voltage_clamp(neuron, protocol, backend=backend)
+    result = simulate_voltage_clamp(neuron, protocol)
     per_ms = int(SIM_SAMPLING_FREQ / 1000)
     current = np.asarray(result["IKv4"])[500 * per_ms :]
     peak = int(np.argmax(current))

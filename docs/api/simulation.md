@@ -19,8 +19,6 @@ plus the electrochemistry and equilibrium helpers.
 
 ::: neuroclamp.simulate_batch
 
-::: neuroclamp.resolve_backend
-
 ## Result
 
 ::: neuroclamp.SimulationResult
