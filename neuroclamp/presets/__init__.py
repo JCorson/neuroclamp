@@ -44,6 +44,7 @@ from .protocols import (
     PROTOCOL_PRESETS,
     build_protocol_from_preset,
     carries_sodium,
+    resolve_protocol_preset,
 )
 from .purkinje import make_purkinje
 from .squid import make_squid_giant_axon
@@ -86,6 +87,7 @@ __all__ = [
     "PROTOCOL_PRESET_NAMES",
     "build_protocol_from_preset",
     "carries_sodium",
+    "resolve_protocol_preset",
     "make_ca1_pyramidal",
     "make_cortical_pyramidal",
     "make_dopaminergic",

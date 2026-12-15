@@ -11,7 +11,7 @@ from neuroclamp.constants import (
     INACTIVATION_PROTOCOL,
     SIM_SAMPLING_FREQ,
 )
-from neuroclamp.presets import NEURON_PROTOCOL_ADJUSTMENTS, PROTOCOL_PRESETS
+from neuroclamp.presets import PROTOCOL_PRESETS, resolve_protocol_preset
 from neuroclamp.protocols.builders import build_current_protocol, build_voltage_protocol
 from neuroclamp_ui import constants
 from neuroclamp_ui.state._common import _make_float_setter, _set_float
@@ -218,9 +218,7 @@ class ProtocolState(rx.State):
         """
         if name not in PROTOCOL_PRESETS:
             return
-        config = dict(PROTOCOL_PRESETS[name])
-        adjustments = NEURON_PROTOCOL_ADJUSTMENTS.get(neuron_type, {}).get(name, {})
-        config.update(adjustments)
+        config = resolve_protocol_preset(name, neuron_type)
         for key, value in config.items():
             setattr(self, key, value)
         self.active_protocol_preset = name

@@ -18,6 +18,10 @@ listed under **Changed** or **Removed**.
   start a current-clamp run at its resting potential, as the web app does.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol
   preset blocks, such as every non-Na⁺ channel for Na+ Channel Activation.
+- `resolve_protocol_preset()`: the parameters of a protocol preset with a
+  neuron's adjustments and your overrides applied.
+- `build_current_protocol()` takes a `seed`, which makes a Noise protocol
+  reproducible.
 
 ### Changed
 

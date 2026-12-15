@@ -182,6 +182,47 @@ PROTOCOL_CHANNEL_BLOCKS: dict[str, Callable[[Neuron], tuple[str, ...]]] = {
 }
 
 
+def resolve_protocol_preset(
+    preset_name: str,
+    neuron_preset: str | None = None,
+    **overrides: Any,
+) -> dict[str, Any]:
+    """Merge a protocol preset with a neuron's adjustments and overrides.
+
+    Starts from :data:`PROTOCOL_PRESETS`, applies any neuron-specific
+    adjustments from :data:`NEURON_PROTOCOL_ADJUSTMENTS` when *neuron_preset*
+    is supplied, then applies the *overrides*.
+
+    Args:
+        preset_name: Key in :data:`PROTOCOL_PRESETS`.
+        neuron_preset: Optional key in :data:`NEURON_PRESETS`.
+        **overrides: Values that replace any preset or neuron-adjustment value.
+
+    Returns:
+        A new dict holding ``clamp_mode``, ``protocol_type`` and the builder
+        parameters that the preset sets.
+
+    Raises:
+        KeyError: If *preset_name* is not in :data:`PROTOCOL_PRESETS`.
+    """
+    # Deferred import: NEURON_PROTOCOL_ADJUSTMENTS lives in the parent package,
+    # which itself re-exports this function.
+    from neuroclamp.presets import NEURON_PROTOCOL_ADJUSTMENTS
+
+    if preset_name not in PROTOCOL_PRESETS:
+        raise KeyError(
+            f"Unknown protocol preset {preset_name!r}. "
+            f"Available: {list(PROTOCOL_PRESETS)}"
+        )
+
+    config: dict[str, Any] = dict(PROTOCOL_PRESETS[preset_name])
+    if neuron_preset is not None:
+        neuron_adjustments = NEURON_PROTOCOL_ADJUSTMENTS.get(neuron_preset, {})
+        config.update(neuron_adjustments.get(preset_name, {}))
+    config.update(overrides)
+    return config
+
+
 def build_protocol_from_preset(
     preset_name: str,
     neuron_preset: str | None = None,
@@ -190,10 +231,8 @@ def build_protocol_from_preset(
 ) -> np.ndarray:
     """Build a protocol array from a named preset.
 
-    Looks up *preset_name* in :data:`PROTOCOL_PRESETS`, applies any
-    neuron-specific adjustments from :data:`NEURON_PROTOCOL_ADJUSTMENTS` when
-    *neuron_preset* is supplied, then applies any caller-supplied *overrides*
-    before dispatching to :func:`build_current_protocol` or
+    Resolves the parameters with :func:`resolve_protocol_preset`, then
+    dispatches to :func:`build_current_protocol` or
     :func:`build_voltage_protocol`.
 
     Args:
@@ -215,29 +254,14 @@ def build_protocol_from_preset(
         ValueError: If the resolved parameters are invalid for the chosen
             protocol type.
     """
-    # Deferred imports avoid circular dependencies at module load time:
-    # neuroclamp.protocols.builders pulls in heavy numerical code, and
-    # NEURON_PROTOCOL_ADJUSTMENTS lives in the parent package which itself
-    # re-exports this function.
-    from neuroclamp.presets import NEURON_PROTOCOL_ADJUSTMENTS
+    # Deferred import avoids a circular dependency at module load time:
+    # neuroclamp.protocols.builders pulls in heavy numerical code.
     from neuroclamp.protocols.builders import (
         build_current_protocol,
         build_voltage_protocol,
     )
 
-    if preset_name not in PROTOCOL_PRESETS:
-        raise KeyError(
-            f"Unknown protocol preset {preset_name!r}. "
-            f"Available: {list(PROTOCOL_PRESETS)}"
-        )
-
-    config: dict[str, Any] = dict(PROTOCOL_PRESETS[preset_name])
-
-    if neuron_preset is not None:
-        neuron_adjustments = NEURON_PROTOCOL_ADJUSTMENTS.get(neuron_preset, {})
-        config.update(neuron_adjustments.get(preset_name, {}))
-
-    config.update(overrides)
+    config = resolve_protocol_preset(preset_name, neuron_preset, **overrides)
 
     clamp_mode: str = config.pop("clamp_mode", "Current Clamp")
     protocol_type: str = config.pop("protocol_type", "Step")

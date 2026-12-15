@@ -116,6 +116,7 @@ from .presets import (
     PROTOCOL_PRESETS,
     build_protocol_from_preset,
     carries_sodium,
+    resolve_protocol_preset,
 )
 from .protocols import (
     build_current_protocol,
@@ -214,6 +215,7 @@ __all__ = [
     "PROTOCOL_PRESETS",
     "build_protocol_from_preset",
     "carries_sodium",
+    "resolve_protocol_preset",
     "SimulationResult",
     "simulate_voltage_clamp",
     "simulate_current_clamp",

@@ -4,6 +4,8 @@ These tests call build_current_protocol and build_voltage_protocol directly,
 requiring no Reflex runtime.
 """
 
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -268,7 +270,7 @@ def test_preset_produces_valid_protocol(preset_name: str) -> None:
     mode = config.get("clamp_mode", "Current Clamp")
     protocol_type = config.get("protocol_type", "Step")
     sampling_frequency = float(config.get("sampling_frequency", SAMPLING_FREQUENCY))
-    kwargs = {
+    kwargs: dict[str, Any] = {
         k: float(v)
         for k, v in config.items()
         if k not in _NON_BUILDER_KEYS and isinstance(v, (int, float))
