@@ -6,6 +6,8 @@
 //   API_URL          -> base URL from Reflex config (no trailing slash)
 //   TOKEN            -> uuid4 hex identifying the figure in the store
 //   DARK_AXIS_STYLE  -> JSON object of axis color overrides
+//   PLOT_CONFIG      -> JSON object of Plotly config options shared with
+//                       the rx.plotly analysis plots
 //   POST_JS          -> additional JS to run after Plotly.react (visibility
 //                       reapply, hover, sweep highlight)
 //
@@ -97,7 +99,12 @@ setTimeout(async function () {
 
     // The mount is a plain HTML div (not a react-plotly.js component), so
     // Plotly.react's output is not wiped by a subsequent React re-render.
-    await Plotly.react(gd, fig.data, _layout, { responsive: true });
+    await Plotly.react(
+      gd,
+      fig.data,
+      _layout,
+      Object.assign({}, /*PLOT_CONFIG*/, { responsive: true }),
+    );
     /*POST_JS*/
   } catch (err) {
     console.error("[neuroclamp] fetch figure error:", err);

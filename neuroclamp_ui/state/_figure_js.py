@@ -32,7 +32,7 @@ _HOVER_READOUT_JS: str = (_JS_DIR / "hover_readout.js").read_text()
 
 #: Client-side fetch-and-swap for side-channel figure delivery.  Placeholder
 #: tokens (``/*API_URL*/``, ``/*TOKEN*/``, ``/*DARK_AXIS_STYLE*/``,
-#: ``/*POST_JS*/``) are substituted per call in
+#: ``/*PLOT_CONFIG*/``, ``/*POST_JS*/``) are substituted per call in
 #: :func:`_render_fetch_figure_js`.
 _FETCH_FIGURE_JS: str = (_JS_DIR / "fetch_figure.js").read_text()
 
@@ -97,6 +97,7 @@ def _render_fetch_figure_js(token: str, post_js: str, api_url: str) -> str:
         _FETCH_FIGURE_JS.replace("/*API_URL*/", api_url)
         .replace("/*TOKEN*/", token)
         .replace("/*DARK_AXIS_STYLE*/", json.dumps(constants.DARK_AXIS_STYLE))
+        .replace("/*PLOT_CONFIG*/", json.dumps(constants.PLOT_CONFIG))
         .replace("/*POST_JS*/", post_js)
     )
 

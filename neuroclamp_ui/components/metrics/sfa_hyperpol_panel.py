@@ -4,9 +4,9 @@ These are small embedded Plotly figures shown inside the AP analysis tab
 when the corresponding data is available.
 """
 
-import plotly.graph_objects as go
 import reflex as rx
 
+from neuroclamp_ui.components.metrics._plot import analysis_plot
 from neuroclamp_ui.state.analysis import AnalysisState
 
 
@@ -20,10 +20,7 @@ def _hyperpolarization_plot() -> rx.Component:
         A compact Plotly sag/rebound figure inside a flex container.
     """
     return rx.flex(
-        rx.plotly(
-            data=AnalysisState.hyperpolarization_figure.to(go.Figure),
-            width="100%",
-        ),
+        analysis_plot(AnalysisState.hyperpolarization_figure),
         direction="column",
         width="100%",
         flex_shrink="0",
@@ -43,10 +40,7 @@ def _ap_sfa_plot() -> rx.Component:
         A compact Plotly SFA figure inside a flex container.
     """
     return rx.flex(
-        rx.plotly(
-            data=AnalysisState.sfa_figure.to(go.Figure),
-            width="100%",
-        ),
+        analysis_plot(AnalysisState.sfa_figure),
         direction="column",
         width="100%",
         flex_shrink="0",

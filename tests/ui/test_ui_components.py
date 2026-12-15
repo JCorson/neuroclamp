@@ -310,3 +310,39 @@ def test_tau_v_plot_helper_renders_without_error():
     from neuroclamp_ui.components.metrics import _tau_v_plot
 
     _tau_v_plot()
+
+
+def _find_components(component, cls) -> list:
+    """Collect every instance of ``cls`` in a component tree.
+
+    Args:
+        component: Root Reflex component to walk.
+        cls: Component class to collect.
+
+    Returns:
+        The matching components, in depth-first order.
+    """
+    found = [component] if isinstance(component, cls) else []
+    for child in getattr(component, "children", []):
+        found.extend(_find_components(child, cls))
+    return found
+
+
+def test_every_analysis_plot_hides_the_share_button():
+    """Each analysis-sidebar plot gets the shared config with Share hidden.
+
+    plotly.js 4 shows a "Share chart" button that uploads the figure to Plotly
+    Cloud unless the config sets ``showSendToCloud`` to false.
+    """
+    import reflex as rx
+    from reflex_components_plotly.plotly import Plotly
+
+    from neuroclamp_ui.components.metrics import analysis_sidebar
+    from neuroclamp_ui.constants import PLOT_CONFIG
+
+    plots = _find_components(analysis_sidebar(), Plotly)
+    assert plots
+    assert PLOT_CONFIG["showSendToCloud"] is False
+    expected = str(rx.Var.create(PLOT_CONFIG))
+    for plot in plots:
+        assert str(plot.config) == expected
