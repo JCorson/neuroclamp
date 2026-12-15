@@ -64,8 +64,8 @@ class ChannelInfo:
         g_max_ms_per_cm2: Maximal conductance in mS/cm².
         reversal_kind: ``"Nernst"`` with the ion, or ``"GHK"``.
         reversal_potential_mv: Reversal potential in mV.  For a Ca²⁺ channel
-            it is the value at the resting intracellular Ca²⁺ of the neuron's
-            ``Ca_in``; during a run it follows the live concentration.
+            it is the value at the neuron's ``Ca_in``; during a run it follows
+            the live intracellular concentration.
         carries_calcium: Whether the channel carries Ca²⁺.
         gating_variables: Names of the channel's gates.
     """

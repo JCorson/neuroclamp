@@ -4,3 +4,20 @@ The package depends only on :mod:`neuroclamp`. Its tools are plain typed
 functions whose results convert to JSON, so that a protocol server or an agent
 loop can expose them without further adaptation.
 """
+
+from .results import ToolError, to_jsonable
+from .tools import (
+    describe_preset,
+    describe_protocol_preset,
+    list_presets,
+    list_protocol_presets,
+)
+
+__all__ = [
+    "ToolError",
+    "describe_preset",
+    "describe_protocol_preset",
+    "list_presets",
+    "list_protocol_presets",
+    "to_jsonable",
+]
