@@ -23,6 +23,7 @@ from neuroclamp.constants import (
 from neuroclamp.presets import NEURON_PRESETS
 from neuroclamp_agent import (
     RunSummary,
+    ToolError,
     default_registry,
     run_current_clamp,
     run_voltage_clamp,
@@ -146,3 +147,24 @@ def test_noise_run_can_be_repeated_from_its_spec() -> None:
     assert isinstance(again, RunSummary)
     assert again.sweeps == first.sweeps
     assert again.run_id != first.run_id
+
+
+def test_run_that_reaches_the_voltage_bound_is_rejected() -> None:
+    """A cut-off trace is an error, not a run with spikes, and is not stored."""
+    result = run_current_clamp(SQUID_GIANT_AXON, min_stimulus=-40.0, max_stimulus=-40.0)
+
+    assert isinstance(result, ToolError)
+    assert result.error == "simulation_unstable"
+    assert default_registry().ids() == ()
+
+
+def test_overriding_a_blocked_channel_unblocks_it() -> None:
+    """A channel given its conductance back is not recorded as blocked."""
+    summary = run_voltage_clamp(
+        SQUID_GIANT_AXON,
+        NA_CHANNEL_ACTIVATION,
+        parameter_overrides={"g_K": 36.0},
+    )
+
+    assert isinstance(summary, RunSummary)
+    assert summary.spec.blocked_channels == ("KL",)

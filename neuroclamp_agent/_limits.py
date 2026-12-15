@@ -26,6 +26,13 @@ MAX_VOLTAGE_MV: float = 200.0
 #: Largest injected current magnitude in µA/cm².
 MAX_CURRENT_UA_PER_CM2: float = 1000.0
 
+#: Membrane voltage magnitude in mV at which the integrator holds a
+#: current-clamp trace.  A trace that reaches it is not a solution of the
+#: model: it is cut off, and can swing between the two bounds in a way that
+#: looks like spiking.  The limits above do not prevent this, because the
+#: current that causes it depends on the neuron, so finished runs are checked.
+VOLTAGE_BOUND_MV: float = 150.0
+
 _DURATIONS = ("pre_stimulus_duration", "stimulus_duration", "post_stimulus_duration")
 _TIMES = (*_DURATIONS, "pulse_width", "pulse_interval")
 _FREQUENCIES = ("frequency", "start_frequency", "end_frequency")
@@ -56,6 +63,9 @@ def check_protocol(
             f"{MAX_SWEEP_DURATION_MS:g} ms, got {total:g} ms."
         )
 
+    if protocol_type in ("Chirp", "Sinusoidal") and params["stimulus_duration"] <= 0:
+        return _out_of_range(f"A {protocol_type} needs a positive stimulus_duration.")
+
     error = _check_levels(clamp_mode, params)
     if error is not None:
         return error
@@ -70,9 +80,10 @@ def check_protocol(
         step = params["stimulus_step"]
         if span > 0 and step > 0:
             # Compared before rounding: a tiny step makes the ratio overflow int.
-            if span / step > MAX_SWEEPS - 0.5:
+            ratio = span / step
+            sweeps = round(ratio) + 1 if ratio < MAX_SWEEPS else MAX_SWEEPS + 1
+            if sweeps > MAX_SWEEPS:
                 return _out_of_range(f"A run is limited to {MAX_SWEEPS} sweeps.")
-            sweeps = round(span / step) + 1
             if sweeps * total > MAX_RUN_DURATION_MS:
                 return _out_of_range(
                     f"A run is limited to {MAX_RUN_DURATION_MS:g} ms over all "

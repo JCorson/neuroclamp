@@ -48,7 +48,7 @@ def test_describe_protocol_preset_names_blocked_channels() -> None:
 
     assert isinstance(without, ProtocolPresetDetail)
     assert isinstance(with_neuron, ProtocolPresetDetail)
-    assert without.blocked_channels == ()
+    assert without.blocked_channels is None
     assert with_neuron.blocked_channels
     assert not any(name.startswith("Na") for name in with_neuron.blocked_channels)
 

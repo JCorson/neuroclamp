@@ -3,7 +3,7 @@
 import pytest
 
 from neuroclamp import nernst_potential
-from neuroclamp.constants import SQUID_GIANT_AXON, THALAMIC_RELAY
+from neuroclamp.constants import PURKINJE, SQUID_GIANT_AXON, THALAMIC_RELAY
 from neuroclamp.presets import NEURON_PRESET_NAMES, NEURON_PRESETS
 from neuroclamp_agent import ToolError, describe_preset, list_presets, to_jsonable
 from neuroclamp_agent.results import PresetDetail
@@ -65,3 +65,24 @@ def test_describe_unknown_preset_lists_valid_names() -> None:
     assert isinstance(result, ToolError)
     assert result.error == "unknown_preset"
     assert result.valid_values == tuple(NEURON_PRESET_NAMES)
+
+
+def test_describe_pacemaker_separates_zero_current_and_start_voltage() -> None:
+    """A pacemaker starts at its preset voltage, not at the unstable point."""
+    detail = describe_preset(PURKINJE)
+
+    assert isinstance(detail, PresetDetail)
+    assert not detail.resting_stable
+    assert detail.start_voltage_mv == NEURON_PRESETS[PURKINJE]().v_rest
+    assert detail.zero_current_potential_mv != detail.start_voltage_mv
+
+
+def test_calcium_in_is_offered_only_without_calcium_dynamics() -> None:
+    """``Ca_in`` cannot be overridden where a run would ignore it."""
+    squid = describe_preset(SQUID_GIANT_AXON)
+    relay = describe_preset(THALAMIC_RELAY)
+
+    assert isinstance(squid, PresetDetail)
+    assert isinstance(relay, PresetDetail)
+    assert "Ca_in" in squid.overridable_parameters
+    assert "Ca_in" not in relay.overridable_parameters

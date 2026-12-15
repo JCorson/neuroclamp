@@ -37,7 +37,7 @@ from neuroclamp.protocols.builders import (
     build_voltage_protocol,
 )
 
-from .._limits import check_protocol
+from .._limits import VOLTAGE_BOUND_MV, check_protocol
 from .._overrides import apply_overrides
 from ..registry import RunRecord, default_registry
 from ..results import RunSpec, RunSummary, SweepSummary, ToolError
@@ -134,6 +134,55 @@ def _summarize_sweep(
     )
 
 
+def _check_types(
+    neuron_preset: object,
+    protocol_preset: object,
+    protocol_type: object,
+    arguments: Mapping[str, object],
+    noise_seed: object,
+    parameter_overrides: object,
+) -> ToolError | None:
+    """Check that the arguments of a run tool have the declared types.
+
+    A caller that does not enforce the type hints can send anything, and the
+    tools answer with an error record instead of raising.
+
+    Args:
+        neuron_preset: Neuron preset name.
+        protocol_preset: Protocol preset name, or ``None``.
+        protocol_type: Waveform type, or ``None``.
+        arguments: Builder arguments of the tool; ``None`` means not given.
+        noise_seed: Seed of a Noise protocol, or ``None``.
+        parameter_overrides: Neuron parameters to replace, or ``None``.
+
+    Returns:
+        ``None`` when the types are right, otherwise the error.
+    """
+    problem = None
+    if not isinstance(neuron_preset, str):
+        problem = "neuron_preset must be a string."
+    elif not isinstance(protocol_preset, str | None):
+        problem = "protocol_preset must be a string."
+    elif not isinstance(protocol_type, str | None):
+        problem = "protocol_type must be a string."
+    elif any(
+        value is not None
+        and (isinstance(value, bool) or not isinstance(value, int | float))
+        for value in arguments.values()
+    ):
+        problem = "Protocol values must be numbers."
+    elif noise_seed is not None and (
+        isinstance(noise_seed, bool) or not isinstance(noise_seed, int)
+    ):
+        problem = "noise_seed must be an integer."
+    elif parameter_overrides is not None and not (
+        isinstance(parameter_overrides, Mapping)
+        and all(isinstance(name, str) for name in parameter_overrides)
+    ):
+        problem = "parameter_overrides must map parameter names to numbers."
+    return None if problem is None else ToolError("invalid_argument", problem)
+
+
 def _run(
     clamp_mode: str,
     neuron_preset: str,
@@ -157,6 +206,16 @@ def _run(
     Returns:
         The run summary, or why the run could not be carried out.
     """
+    error = _check_types(
+        neuron_preset,
+        protocol_preset,
+        protocol_type,
+        arguments,
+        noise_seed,
+        parameter_overrides,
+    )
+    if error is not None:
+        return error
     if neuron_preset not in NEURON_PRESETS:
         return unknown_preset(neuron_preset)
 
@@ -185,14 +244,21 @@ def _run(
     protocol_type = protocol_type or "Step"
 
     params = _builder_defaults(clamp_mode)
-    try:
-        params.update({name: float(str(value)) for name, value in config.items()})
-    except ValueError:
-        return ToolError("invalid_protocol", "Protocol values must be numbers.")
+    params.update(
+        {
+            name: float(value)
+            for name, value in config.items()
+            if isinstance(value, (int, float))
+        }
+    )
     error = check_protocol(clamp_mode, protocol_type, params)
     if error is not None:
         return error
 
+    if noise_seed is not None and protocol_type != "Noise":
+        return ToolError(
+            "invalid_protocol", f"noise_seed has no effect on a {protocol_type}."
+        )
     noise: dict[str, int] = {}
     if protocol_type == "Noise":
         if noise_seed is not None and noise_seed < 0:
@@ -223,6 +289,8 @@ def _run(
     if isinstance(configured, ToolError):
         return configured
     neuron = configured
+    # An override replaces the block, so that channel is not blocked in the run.
+    blocked = tuple(name for name in blocked if f"g_{name}" not in overrides)
 
     notes: list[str] = []
     if clamp_mode == CURRENT_CLAMP:
@@ -237,6 +305,16 @@ def _run(
         results = _simulate(clamp_mode, neuron, stimulus)
     except (TypeError, ValueError) as exc:
         return ToolError("simulation_failed", str(exc))
+
+    if clamp_mode == CURRENT_CLAMP and not all(
+        np.all(np.abs(result["voltage"]) < VOLTAGE_BOUND_MV) for result in results
+    ):
+        return ToolError(
+            "simulation_unstable",
+            f"The membrane voltage reached the simulator's ±{VOLTAGE_BOUND_MV:g} mV "
+            "limit, so the trace and any spikes in it are not physiological. "
+            "Inject less current, or override conductances and capacitance less.",
+        )
 
     levels: list[float] | list[None] = [None] * len(results)
     if protocol_type in ("Step", "Inactivation"):
@@ -310,6 +388,10 @@ def run_current_clamp(
     given here replace the preset's.  Values left out come from the preset,
     including the neuron's adjustments to it, or else from the defaults of
     :func:`neuroclamp.build_current_protocol`.
+
+    A sweep lasts at most 10 s, and a run at most 64 sweeps and 60 s in all.
+    Currents are limited to ±1000 µA/cm², and a run whose voltage reaches
+    ±150 mV is rejected as unphysiological.
 
     Args:
         neuron_preset: Neuron preset name, as returned by ``list_presets``.
@@ -398,6 +480,9 @@ def run_voltage_clamp(
     including the neuron's adjustments to it, or else from the defaults of
     :func:`neuroclamp.build_voltage_protocol`.  The "Na+ Channel Activation"
     preset also blocks every channel that does not carry Na⁺.
+
+    A sweep lasts at most 10 s, and a run at most 64 sweeps and 60 s in all.
+    Command voltages are limited to ±200 mV.
 
     Args:
         neuron_preset: Neuron preset name, as returned by ``list_presets``.

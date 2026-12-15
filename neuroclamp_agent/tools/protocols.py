@@ -94,12 +94,19 @@ def describe_protocol_preset(
         The preset's values, the values a run on that neuron uses and the
         channels it blocks; or an error for an unknown name.
     """
-    if name not in PROTOCOL_PRESETS:
+    if not isinstance(name, str) or name not in PROTOCOL_PRESETS:
         return unknown_protocol_preset(name)
-    if neuron_preset is not None and neuron_preset not in NEURON_PRESETS:
+    if neuron_preset is not None and (
+        not isinstance(neuron_preset, str) or neuron_preset not in NEURON_PRESETS
+    ):
         return unknown_preset(neuron_preset)
     base = PROTOCOL_PRESETS[name]
     block = PROTOCOL_CHANNEL_BLOCKS.get(name)
+    blocked: tuple[str, ...] | None = ()
+    if block is not None:
+        blocked = (
+            None if neuron_preset is None else block(NEURON_PRESETS[neuron_preset]())
+        )
     return ProtocolPresetDetail(
         name=name,
         clamp_mode=base["clamp_mode"],
@@ -108,7 +115,5 @@ def describe_protocol_preset(
         base_params=_builder_params(base),
         neuron_preset=neuron_preset,
         effective_params=_builder_params(resolve_protocol_preset(name, neuron_preset)),
-        blocked_channels=()
-        if block is None or neuron_preset is None
-        else block(NEURON_PRESETS[neuron_preset]()),
+        blocked_channels=blocked,
     )

@@ -48,6 +48,20 @@ from neuroclamp_agent import ToolError, run_current_clamp, run_voltage_clamp
         ),
         ({"protocol_type": "Pulse Train", "pulse_interval": 0.0}, "out_of_range"),
         ({"protocol_type": "Sinusoidal", "frequency": 0.0}, "out_of_range"),
+        ({"protocol_type": "Chirp", "stimulus_duration": 0.0}, "out_of_range"),
+        (
+            {"min_stimulus": 0.0, "max_stimulus": 63.5, "stimulus_step": 1.0},
+            "out_of_range",
+        ),
+        ({"neuron_preset": ["x"]}, "invalid_argument"),
+        ({"protocol_preset": 3}, "invalid_argument"),
+        ({"min_stimulus": "5"}, "invalid_argument"),
+        ({"min_stimulus": True}, "invalid_argument"),
+        ({"protocol_type": "Noise", "noise_seed": "42"}, "invalid_argument"),
+        ({"protocol_type": "Noise", "noise_seed": 1.5}, "invalid_argument"),
+        ({"noise_seed": 5}, "invalid_protocol"),
+        ({"parameter_overrides": "C_m"}, "invalid_argument"),
+        ({"parameter_overrides": {"T_ref": 300.0}}, "unknown_parameter"),
     ],
 )
 def test_run_current_clamp_rejects_bad_requests(

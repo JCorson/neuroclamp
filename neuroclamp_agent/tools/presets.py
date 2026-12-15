@@ -77,18 +77,18 @@ def list_presets() -> PresetList:
 
 
 def describe_preset(name: str) -> PresetDetail | ToolError:
-    """Describe a neuron preset's channels, membrane and resting state.
+    """Describe a neuron preset's channels, membrane and starting state.
 
     Args:
         name: Neuron preset name, as returned by ``list_presets``.
 
     Returns:
         Channels with maximal conductances and reversal potentials,
-        capacitance, temperature, ion concentrations, resting potential,
+        capacitance, temperature, ion concentrations, starting voltage,
         per-protocol adjustments, and the parameters a run can override; or an
         error for an unknown name.
     """
-    if name not in NEURON_PRESETS:
+    if not isinstance(name, str) or name not in NEURON_PRESETS:
         return unknown_preset(name)
     neuron = NEURON_PRESETS[name]()
     start = find_starting_point(neuron)
@@ -110,13 +110,14 @@ def describe_preset(name: str) -> PresetDetail | ToolError:
         else CalciumDynamicsInfo(
             float(calcium.alpha_ca), float(calcium.tau_ca), float(calcium.ca_rest)
         ),
-        resting_potential_mv=None
+        zero_current_potential_mv=None
         if start.zero_current_v is None
         else float(start.zero_current_v),
         resting_stable=start.stable,
+        start_voltage_mv=float(start.v),
         protocol_adjustments={
             protocol: {key: float(value) for key, value in values.items()}
-            for protocol, values in NEURON_PROTOCOL_ADJUSTMENTS[name].items()
+            for protocol, values in NEURON_PROTOCOL_ADJUSTMENTS.get(name, {}).items()
         },
         overridable_parameters=overridable_parameters(neuron),
     )

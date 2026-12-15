@@ -126,10 +126,12 @@ class PresetDetail:
         t_ref_k: Temperature in Kelvin at which the rate constants apply.
         concentrations_mm: Ion concentrations in mM, keyed by parameter name.
         calcium_dynamics: Ca²⁺ dynamics, or ``None``.
-        resting_potential_mv: Zero-current potential in mV, or ``None`` when
-            none was found.
+        zero_current_potential_mv: Voltage in mV at which the total current is
+            zero, or ``None`` when none was found.
         resting_stable: Whether the cell rests there.  ``False`` for a
             pacemaker, which fires without a stimulus.
+        start_voltage_mv: Voltage in mV a current-clamp run starts from: the
+            zero-current potential when stable, else the preset's ``v_rest``.
         protocol_adjustments: Builder values this neuron changes, keyed by
             protocol-preset name.
         overridable_parameters: Parameters a run can override, keyed by name.
@@ -145,8 +147,9 @@ class PresetDetail:
     t_ref_k: float
     concentrations_mm: dict[str, float]
     calcium_dynamics: CalciumDynamicsInfo | None
-    resting_potential_mv: float | None
+    zero_current_potential_mv: float | None
     resting_stable: bool
+    start_voltage_mv: float
     protocol_adjustments: dict[str, dict[str, float]]
     overridable_parameters: dict[str, ParameterRange]
     ok: bool = True
@@ -195,7 +198,8 @@ class ProtocolPresetDetail:
         neuron_preset: Neuron the values are adjusted for, or ``None``.
         effective_params: Builder values a run uses before any override.
         blocked_channels: Channels of that neuron the protocol sets to zero
-            conductance.
+            conductance.  ``None`` when the protocol blocks channels but no
+            neuron was given to name them.
         ok: Always ``True``.
     """
 
@@ -206,7 +210,7 @@ class ProtocolPresetDetail:
     base_params: dict[str, float]
     neuron_preset: str | None
     effective_params: dict[str, float]
-    blocked_channels: tuple[str, ...]
+    blocked_channels: tuple[str, ...] | None
     ok: bool = True
 
 
@@ -225,7 +229,9 @@ class RunSpec:
         blocked_channels: Channels the protocol preset set to zero.
         noise_seed: Seed of a Noise protocol, or ``None``.
         sampling_frequency_hz: Sampling frequency in Hz.
-        initial_voltage_mv: Voltage in mV the run started from.
+        initial_voltage_mv: Voltage in mV the run started from.  A
+            voltage-clamp sweep starts at its own first command voltage; this
+            is that of the first sweep.
         initial_ca_i_mm: Starting intracellular Ca²⁺ in mM for a
             current-clamp run of a neuron with Ca²⁺ dynamics, else ``None``.
         neuroclamp_version: Version of the simulator.
@@ -254,7 +260,8 @@ class SweepSummary:
         stimulus: Level that distinguishes this sweep of a step family, in
             µA/cm² (current clamp) or mV (voltage clamp; the conditioning
             voltage for inactivation).  ``None`` for other waveforms.
-        spike_count: Spikes in a current-clamp sweep, ``None`` in voltage clamp.
+        spike_count: Spikes in the whole current-clamp sweep, including any
+            before or after the stimulus; ``None`` in voltage clamp.
         v_min_mv: Lowest membrane voltage in mV.
         v_max_mv: Highest membrane voltage in mV.
         i_total_min_ua_per_cm2: Most negative total ionic current in µA/cm² of a

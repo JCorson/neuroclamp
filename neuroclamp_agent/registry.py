@@ -23,7 +23,7 @@ DEFAULT_MAX_RUNS: int = 32
 DEFAULT_MAX_BYTES: int = 1024**3
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class RunRecord:
     """A stored run.
 
