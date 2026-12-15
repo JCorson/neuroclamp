@@ -29,6 +29,9 @@ WHEEL_REQUIRED: dict[str, int] = {
     "neuroclamp/__init__.py": 1,
     "neuroclamp/py.typed": 1,
     "neuroclamp/presets/*.py": 1,
+    "neuroclamp_agent/__init__.py": 1,
+    "neuroclamp_agent/py.typed": 1,
+    "neuroclamp_agent/tools/__init__.py": 1,
     "neuroclamp_ui/__init__.py": 1,
     "neuroclamp_ui/help_content/*.md": 5,
     "neuroclamp_ui/js/*.js": 4,
@@ -60,8 +63,12 @@ FORBIDDEN_TOP_LEVEL: tuple[str, ...] = (
     "assets",
 )
 
-#: Distributions that may only be required under the ``ui`` extra.
-UI_ONLY_REQUIREMENTS: tuple[str, ...] = ("reflex", "plotly", "platformdirs")
+#: Extras the wheel must provide, each with the distributions that may only be
+#: required under it.
+EXTRA_ONLY_REQUIREMENTS: dict[str, tuple[str, ...]] = {
+    "ui": ("reflex", "plotly", "platformdirs"),
+    "agent": (),
+}
 
 
 def _single(dist_dir: Path, pattern: str) -> Path:
@@ -132,10 +139,13 @@ def check_wheel(wheel: Path) -> list[str]:
     for requirement in metadata.get_all("Requires-Dist") or []:
         name = _requirement_name(requirement)
         marker = requirement.partition(";")[2].replace("'", '"').replace(" ", "")
-        if name in UI_ONLY_REQUIREMENTS and marker != 'extra=="ui"':
-            failures.append(f"wheel: {name} is required outside the ui extra")
-    if "ui" not in (metadata.get_all("Provides-Extra") or []):
-        failures.append("wheel: missing the ui extra")
+        for extra, only in EXTRA_ONLY_REQUIREMENTS.items():
+            if name in only and marker != f'extra=="{extra}"':
+                failures.append(f"wheel: {name} is required outside the {extra} extra")
+    provided = metadata.get_all("Provides-Extra") or []
+    for extra in EXTRA_ONLY_REQUIREMENTS:
+        if extra not in provided:
+            failures.append(f"wheel: missing the {extra} extra")
     return failures
 
 
@@ -161,6 +171,8 @@ def check_sdist(sdist: Path) -> list[str]:
         path.match("neuroclamp_ui/help_content/screenshots/*.png") for path in relative
     ):
         failures.append("sdist: missing the help-page screenshots")
+    if Path("neuroclamp_agent/__init__.py") not in relative:
+        failures.append("sdist: missing the neuroclamp_agent package")
     for required in SDIST_RUST_SOURCES:
         if Path(required) not in relative:
             failures.append(f"sdist: missing the Rust source {required}")

@@ -188,6 +188,7 @@ jobs:
           import importlib.util
 
           import neuroclamp
+          import neuroclamp_agent  # noqa: F401
           from neuroclamp import simulate_current_clamp, step_current
 
           neuron = neuroclamp.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()

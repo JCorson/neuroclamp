@@ -36,6 +36,9 @@ ui = [
     "plotly>=6.9.0",
     "reflex[pydantic]>=0.12.0",
 ]
+# Tools for agent-driven experiments (neuroclamp_agent). The tool functions need
+# only the core dependencies.
+agent = []
 
 [project.scripts]
 neuroclamp = "neuroclamp_ui.cli:main"
@@ -53,13 +56,13 @@ build-backend = "maturin"
 
 # maturin compiles the Rust crate in rust/ into the extension module
 # neuroclamp._core and packages it with the pure-Python neuroclamp package
-# (found next to this file, as the first part of module-name) and
-# neuroclamp_ui. The sdist also carries the Rust sources, so building from it
+# (found next to this file, as the first part of module-name), neuroclamp_ui and
+# neuroclamp_agent. The sdist also carries the Rust sources, so building from it
 # needs a Rust toolchain; the published wheels do not.
 [tool.maturin]
 manifest-path = "rust/Cargo.toml"
 module-name = "neuroclamp._core"
-python-packages = ["neuroclamp_ui"]
+python-packages = ["neuroclamp_ui", "neuroclamp_agent"]
 include = [{ path = "CHANGELOG.md", format = "sdist" }]
 exclude = ["**/__pycache__/**", "**/*.py[cod]"]
 
@@ -74,7 +77,7 @@ ignore = []
 convention = "google"
 
 [tool.ty.src]
-include = ["./neuroclamp", "./neuroclamp_ui", "./tests"]
+include = ["./neuroclamp", "./neuroclamp_agent", "./neuroclamp_ui", "./tests"]
 
 [[tool.ty.overrides]]
 include = [

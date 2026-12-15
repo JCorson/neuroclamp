@@ -1113,7 +1113,7 @@ requires-dist = [
     { name = "reflex", extras = ["pydantic"], marker = "extra == 'ui'", specifier = ">=0.12.0" },
     { name = "scipy", specifier = ">=1.18.0" },
 ]
-provides-extras = ["ui"]
+provides-extras = ["ui", "agent"]
 
 [package.metadata.requires-dev]
 browser = [{ name = "playwright", specifier = ">=1.49.0" }]
