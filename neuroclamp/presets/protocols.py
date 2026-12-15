@@ -7,10 +7,12 @@ neuron-specific adjustments and forwards the result to the appropriate
 builder.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 
+from neuroclamp.channels import IonChannel, IonSpecies, NernstSpec
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CURRENT_CLAMP,
@@ -25,6 +27,7 @@ from neuroclamp.constants import (
     SUBTHRESHOLD_RESPONSE,
     VOLTAGE_CLAMP,
 )
+from neuroclamp.neuron import Neuron
 
 PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
     ACTION_POTENTIAL: {
@@ -140,6 +143,43 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
 }
 
 PROTOCOL_PRESET_NAMES: list[str] = list(PROTOCOL_PRESETS.keys())
+
+
+def carries_sodium(channel: IonChannel) -> bool:
+    """Return whether *channel* carries Na⁺ through a Nernst reversal.
+
+    Args:
+        channel: An ion channel.
+
+    Returns:
+        ``True`` if the channel's reversal is the Na⁺ Nernst potential.
+        Mixed-cation channels such as Ih, which use the Goldman equation,
+        return ``False`` although they pass some Na⁺.
+    """
+    spec = channel.reversal_spec
+    return isinstance(spec, NernstSpec) and spec.species is IonSpecies.SODIUM
+
+
+def _non_sodium_channels(neuron: Neuron) -> tuple[str, ...]:
+    """Name the channels of *neuron* that do not carry Na⁺.
+
+    Args:
+        neuron: The neuron whose channels are examined.
+
+    Returns:
+        Channel names, in the neuron's channel order.
+    """
+    return tuple(ch.name for ch in neuron.channels if not carries_sodium(ch))
+
+
+#: Channels a protocol preset blocks, keyed by protocol-preset name.  Each
+#: value takes the neuron and returns the names of the channels to set to zero
+#: conductance, so the block follows whichever channels the cell has.  Na+
+#: channel activation leaves only the Na⁺ currents, as a TEA/4-AP/Cd²⁺/Cs⁺
+#: cocktail does in a voltage-clamp experiment.
+PROTOCOL_CHANNEL_BLOCKS: dict[str, Callable[[Neuron], tuple[str, ...]]] = {
+    NA_CHANNEL_ACTIVATION: _non_sodium_channels,
+}
 
 
 def build_protocol_from_preset(

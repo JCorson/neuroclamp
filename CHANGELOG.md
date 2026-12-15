@@ -16,6 +16,8 @@ listed under **Changed** or **Removed**.
 
 - `start_at_rest()`, `find_starting_point()` and `StartingPoint`: set a neuron to
   start a current-clamp run at its resting potential, as the web app does.
+- `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol
+  preset blocks, such as every non-Na⁺ channel for Na+ Channel Activation.
 
 ### Changed
 

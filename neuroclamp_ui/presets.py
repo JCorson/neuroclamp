@@ -11,7 +11,6 @@ from dataclasses import Field
 from dataclasses import fields as dc_fields
 from typing import Any
 
-from neuroclamp.channels import IonChannel, IonSpecies, NernstSpec
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     DEFAULT_G_CAV13,
@@ -33,7 +32,7 @@ from neuroclamp.constants import (
     SQUID_GIANT_AXON,
 )
 from neuroclamp.neuron import Neuron
-from neuroclamp.presets import NEURON_PRESETS
+from neuroclamp.presets import NEURON_PRESETS, PROTOCOL_CHANNEL_BLOCKS
 from neuroclamp_ui.channels import CHANNELS
 
 # Enumerate Neuron scalar fields once; derived constants reuse this tuple.
@@ -188,30 +187,12 @@ DEFAULT_NEURON_PRESET: str = SQUID_GIANT_AXON
 DEFAULT_PROTOCOL_PRESET: str = ACTION_POTENTIAL
 
 
-def _is_sodium_carrying(channel: IonChannel) -> bool:
-    """Return True if ``channel`` carries Na⁺ ions through a Nernst reversal.
-
-    Used by the Na+ Channel Activation protocol override to decide which
-    sliders to leave alone (Na, NaL, INaP, INaR, INaP_SNc) versus zero
-    (every K-, Ca-, or Goldman-mixed-cation channel).
-
-    Args:
-        channel: An ion channel from a Neuron preset.
-
-    Returns:
-        ``True`` iff ``channel.reversal_spec`` is a ``NernstSpec`` with
-        species ``IonSpecies.SODIUM``.  ``GoldmanSpec`` channels (Ih)
-        return ``False`` even though they pass some Na⁺.
-    """
-    spec = channel.reversal_spec
-    return isinstance(spec, NernstSpec) and spec.species is IonSpecies.SODIUM
-
-
 def _na_channel_activation_override(neuron_preset_name: str) -> dict[str, Any]:
     """Build the Na+ Channel Activation slider override for ``neuron_preset_name``.
 
-    Walks the active preset's channels and emits ``{"<ui_id>_g_max": 0.0}``
-    for every channel that does NOT carry sodium.  Channels not in
+    Emits ``{"<ui_id>_g_max": 0.0}`` for every channel that
+    :data:`neuroclamp.presets.PROTOCOL_CHANNEL_BLOCKS` blocks, which is every
+    channel that does not carry sodium.  Channels not in
     :data:`CHANNEL_NAME_TO_ID` (i.e. with no UI slider) are skipped.
 
     Args:
@@ -227,10 +208,8 @@ def _na_channel_activation_override(neuron_preset_name: str) -> dict[str, Any]:
     if factory is None:
         return {}
     overrides: dict[str, Any] = {}
-    for ch in factory().channels:
-        if _is_sodium_carrying(ch):
-            continue
-        ui_id = CHANNEL_NAME_TO_ID.get(ch.name)
+    for name in PROTOCOL_CHANNEL_BLOCKS[NA_CHANNEL_ACTIVATION](factory()):
+        ui_id = CHANNEL_NAME_TO_ID.get(name)
         if ui_id is not None:
             overrides[f"{ui_id}_g_max"] = 0.0
     return overrides

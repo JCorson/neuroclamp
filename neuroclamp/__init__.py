@@ -111,9 +111,11 @@ from .presets import (
     NEURON_PRESET_NAMES,
     NEURON_PRESETS,
     NEURON_PROTOCOL_ADJUSTMENTS,
+    PROTOCOL_CHANNEL_BLOCKS,
     PROTOCOL_PRESET_NAMES,
     PROTOCOL_PRESETS,
     build_protocol_from_preset,
+    carries_sodium,
 )
 from .protocols import (
     build_current_protocol,
@@ -207,9 +209,11 @@ __all__ = [
     "NEURON_PRESET_NAMES",
     "NEURON_PRESETS",
     "NEURON_PROTOCOL_ADJUSTMENTS",
+    "PROTOCOL_CHANNEL_BLOCKS",
     "PROTOCOL_PRESET_NAMES",
     "PROTOCOL_PRESETS",
     "build_protocol_from_preset",
+    "carries_sodium",
     "SimulationResult",
     "simulate_voltage_clamp",
     "simulate_current_clamp",

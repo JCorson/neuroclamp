@@ -39,9 +39,11 @@ from .cortical import make_cortical_pyramidal
 from .dopaminergic import make_dopaminergic
 from .fast_spiking import make_fast_spiking_interneuron
 from .protocols import (
+    PROTOCOL_CHANNEL_BLOCKS,
     PROTOCOL_PRESET_NAMES,
     PROTOCOL_PRESETS,
     build_protocol_from_preset,
+    carries_sodium,
 )
 from .purkinje import make_purkinje
 from .squid import make_squid_giant_axon
@@ -79,9 +81,11 @@ __all__ = [
     "NEURON_PRESETS",
     "NEURON_PRESET_NAMES",
     "NEURON_PROTOCOL_ADJUSTMENTS",
+    "PROTOCOL_CHANNEL_BLOCKS",
     "PROTOCOL_PRESETS",
     "PROTOCOL_PRESET_NAMES",
     "build_protocol_from_preset",
+    "carries_sodium",
     "make_ca1_pyramidal",
     "make_cortical_pyramidal",
     "make_dopaminergic",
