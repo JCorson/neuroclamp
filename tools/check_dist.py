@@ -31,7 +31,7 @@ WHEEL_REQUIRED: dict[str, int] = {
     "neuroclamp/presets/*.py": 1,
     "neuroclamp_agent/__init__.py": 1,
     "neuroclamp_agent/py.typed": 1,
-    "neuroclamp_agent/tools/__init__.py": 1,
+    "neuroclamp_agent/tools/*.py": 4,
     "neuroclamp_ui/__init__.py": 1,
     "neuroclamp_ui/help_content/*.md": 5,
     "neuroclamp_ui/js/*.js": 4,

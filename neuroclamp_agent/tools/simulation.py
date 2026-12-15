@@ -1,0 +1,451 @@
+"""Tools that run current-clamp and voltage-clamp simulations.
+
+A run reproduces what the web app does: the protocol preset is merged with the
+neuron's adjustments, channels the preset blocks are set to zero, and a
+current-clamp run starts at the cell's resting state.
+"""
+
+import dataclasses
+import inspect
+import random
+from collections.abc import Callable, Mapping
+from importlib.metadata import PackageNotFoundError, version
+from typing import Literal
+
+import numpy as np
+
+from neuroclamp import (
+    SimulationResult,
+    analyze_aps_from_result,
+    find_starting_point,
+    simulate_current_clamp,
+    simulate_current_clamp_batch,
+    simulate_voltage_clamp,
+    simulate_voltage_clamp_batch,
+    start_at_rest,
+)
+from neuroclamp.constants import CURRENT_CLAMP, SIM_SAMPLING_FREQ, VOLTAGE_CLAMP
+from neuroclamp.neuron import Neuron
+from neuroclamp.presets import (
+    NEURON_PRESETS,
+    PROTOCOL_CHANNEL_BLOCKS,
+    PROTOCOL_PRESETS,
+    resolve_protocol_preset,
+)
+from neuroclamp.protocols.builders import (
+    build_current_protocol,
+    build_voltage_protocol,
+)
+
+from .._limits import check_protocol
+from .._overrides import apply_overrides
+from ..registry import RunRecord, default_registry
+from ..results import RunSpec, RunSummary, SweepSummary, ToolError
+from .presets import unknown_preset
+from .protocols import unknown_protocol_preset
+
+CurrentProtocolType = Literal[
+    "Step", "Ramp", "Pulse Train", "Sinusoidal", "Chirp", "Noise"
+]
+VoltageProtocolType = Literal["Step", "Ramp", "Pulse Train", "Inactivation"]
+
+_BUILDERS: dict[str, Callable[..., np.ndarray]] = {
+    CURRENT_CLAMP: build_current_protocol,
+    VOLTAGE_CLAMP: build_voltage_protocol,
+}
+_TOOL_NAMES = {CURRENT_CLAMP: "run_current_clamp", VOLTAGE_CLAMP: "run_voltage_clamp"}
+
+
+def _simulator_version() -> str:
+    """Return the installed neuroclamp version.
+
+    Returns:
+        The version, or ``"0+unknown"`` when the package is imported from a
+        source tree without being installed.
+    """
+    try:
+        return version("neuroclamp")
+    except PackageNotFoundError:
+        return "0+unknown"
+
+
+def _builder_defaults(clamp_mode: str) -> dict[str, float]:
+    """Return the default of every numeric argument of a protocol builder.
+
+    Args:
+        clamp_mode: ``"Current Clamp"`` or ``"Voltage Clamp"``.
+
+    Returns:
+        Argument names and defaults, without the noise seed.
+    """
+    parameters = inspect.signature(_BUILDERS[clamp_mode]).parameters.values()
+    return {
+        p.name: float(p.default)
+        for p in parameters
+        if p.default is not inspect.Parameter.empty and p.name != "seed"
+    }
+
+
+def _simulate(
+    clamp_mode: str, neuron: Neuron, stimulus: np.ndarray
+) -> tuple[SimulationResult, ...]:
+    """Run every sweep of a stimulus.
+
+    Args:
+        clamp_mode: ``"Current Clamp"`` or ``"Voltage Clamp"``.
+        neuron: The neuron to simulate.
+        stimulus: Command array of shape ``(n_sweeps, n_samples)``.
+
+    Returns:
+        One result per sweep.
+    """
+    current = clamp_mode == CURRENT_CLAMP
+    if len(stimulus) == 1:
+        single = simulate_current_clamp if current else simulate_voltage_clamp
+        return (single(neuron, stimulus[0]),)
+    batch = simulate_current_clamp_batch if current else simulate_voltage_clamp_batch
+    return tuple(batch(neuron, stimulus))
+
+
+def _summarize_sweep(
+    clamp_mode: str, index: int, level: float | None, result: SimulationResult
+) -> SweepSummary:
+    """Reduce one sweep to its headline measurements.
+
+    Args:
+        clamp_mode: ``"Current Clamp"`` or ``"Voltage Clamp"``.
+        index: Position of the sweep.
+        level: Step level that distinguishes the sweep, if any.
+        result: The simulated sweep.
+
+    Returns:
+        The summary.
+    """
+    current = clamp_mode == CURRENT_CLAMP
+    voltage = result["voltage"]
+    return SweepSummary(
+        index=index,
+        stimulus=level,
+        spike_count=analyze_aps_from_result(result).spike_count if current else None,
+        v_min_mv=float(voltage.min()),
+        v_max_mv=float(voltage.max()),
+        i_total_min_ua_per_cm2=None if current else float(result["Itotal"].min()),
+        i_total_max_ua_per_cm2=None if current else float(result["Itotal"].max()),
+    )
+
+
+def _run(
+    clamp_mode: str,
+    neuron_preset: str,
+    protocol_preset: str | None,
+    protocol_type: str | None,
+    arguments: Mapping[str, float | None],
+    noise_seed: int | None,
+    parameter_overrides: Mapping[str, float] | None,
+) -> RunSummary | ToolError:
+    """Resolve, validate, simulate and store one run.
+
+    Args:
+        clamp_mode: ``"Current Clamp"`` or ``"Voltage Clamp"``.
+        neuron_preset: Neuron preset name.
+        protocol_preset: Protocol preset name, or ``None``.
+        protocol_type: Waveform type, or ``None`` for the preset's or "Step".
+        arguments: Builder arguments of the tool; ``None`` means not given.
+        noise_seed: Seed of a Noise protocol.
+        parameter_overrides: Neuron parameters to replace.
+
+    Returns:
+        The run summary, or why the run could not be carried out.
+    """
+    if neuron_preset not in NEURON_PRESETS:
+        return unknown_preset(neuron_preset)
+
+    given = {name: value for name, value in arguments.items() if value is not None}
+    if protocol_preset is None:
+        config: dict[str, object] = dict(given)
+    else:
+        if protocol_preset not in PROTOCOL_PRESETS:
+            return unknown_protocol_preset(protocol_preset)
+        config = resolve_protocol_preset(protocol_preset, neuron_preset, **given)
+        mode = config.pop("clamp_mode")
+        if mode != clamp_mode:
+            return ToolError(
+                "wrong_clamp_mode",
+                f"{protocol_preset!r} is a {mode} protocol; "
+                f"use {_TOOL_NAMES[str(mode)]}.",
+            )
+        preset_type = str(config.pop("protocol_type"))
+        if protocol_type not in (None, preset_type):
+            return ToolError(
+                "invalid_protocol",
+                f"{protocol_preset!r} is a {preset_type} protocol, not "
+                f"{protocol_type}.  Leave out protocol_type or protocol_preset.",
+            )
+        protocol_type = preset_type
+    protocol_type = protocol_type or "Step"
+
+    params = _builder_defaults(clamp_mode)
+    try:
+        params.update({name: float(str(value)) for name, value in config.items()})
+    except ValueError:
+        return ToolError("invalid_protocol", "Protocol values must be numbers.")
+    error = check_protocol(clamp_mode, protocol_type, params)
+    if error is not None:
+        return error
+
+    noise: dict[str, int] = {}
+    if protocol_type == "Noise":
+        if noise_seed is not None and noise_seed < 0:
+            return ToolError("out_of_range", "noise_seed must not be negative.")
+        noise["seed"] = random.randrange(2**31) if noise_seed is None else noise_seed
+    try:
+        stimulus = _BUILDERS[clamp_mode](
+            protocol_type=protocol_type,
+            sampling_frequency=SIM_SAMPLING_FREQ,
+            **params,
+            **noise,
+        )
+    except (TypeError, ValueError) as exc:
+        return ToolError("invalid_protocol", str(exc))
+
+    neuron = NEURON_PRESETS[neuron_preset]()
+    block = PROTOCOL_CHANNEL_BLOCKS.get(protocol_preset or "")
+    blocked = () if block is None else block(neuron)
+    neuron = dataclasses.replace(
+        neuron,
+        channels=tuple(
+            dataclasses.replace(ch, g_max=0.0) if ch.name in blocked else ch
+            for ch in neuron.channels
+        ),
+    )
+    overrides = dict(parameter_overrides or {})
+    configured = apply_overrides(neuron, overrides)
+    if isinstance(configured, ToolError):
+        return configured
+    neuron = configured
+
+    notes: list[str] = []
+    if clamp_mode == CURRENT_CLAMP:
+        if not find_starting_point(neuron).stable:
+            notes.append(
+                "This neuron has no stable resting potential, so the run started "
+                f"from {neuron.v_rest:g} mV and it may fire without a stimulus."
+            )
+        neuron = start_at_rest(neuron)
+
+    try:
+        results = _simulate(clamp_mode, neuron, stimulus)
+    except (TypeError, ValueError) as exc:
+        return ToolError("simulation_failed", str(exc))
+
+    levels: list[float] | list[None] = [None] * len(results)
+    if protocol_type in ("Step", "Inactivation"):
+        levels = np.linspace(
+            params["min_stimulus"], params["max_stimulus"], len(results)
+        ).tolist()
+
+    cd = neuron.calcium_dynamics
+    current = clamp_mode == CURRENT_CLAMP
+    registry = default_registry()
+    summary = RunSummary(
+        run_id=registry.new_run_id(),
+        sweep_count=len(results),
+        duration_ms=params["pre_stimulus_duration"]
+        + params["stimulus_duration"]
+        + params["post_stimulus_duration"],
+        sweeps=tuple(
+            _summarize_sweep(clamp_mode, index, level, result)
+            for index, (level, result) in enumerate(zip(levels, results))
+        ),
+        spec=RunSpec(
+            clamp_mode=clamp_mode,
+            neuron_preset=neuron_preset,
+            parameter_overrides={k: float(v) for k, v in overrides.items()},
+            protocol_preset=protocol_preset,
+            protocol_type=protocol_type,
+            protocol_params=params,
+            blocked_channels=blocked,
+            noise_seed=noise.get("seed"),
+            sampling_frequency_hz=float(SIM_SAMPLING_FREQ),
+            initial_voltage_mv=float(neuron.v_rest if current else stimulus[0, 0]),
+            initial_ca_i_mm=None
+            if not current or cd is None
+            else float(cd.ca_rest if cd.ca_init is None else cd.ca_init),
+            neuroclamp_version=_simulator_version(),
+        ),
+        notes=tuple(notes),
+    )
+    registry.add(RunRecord(neuron, stimulus, results, summary))
+    return summary
+
+
+def run_current_clamp(
+    neuron_preset: str,
+    protocol_preset: str | None = None,
+    protocol_type: CurrentProtocolType | None = None,
+    pre_stimulus_duration: float | None = None,
+    stimulus_duration: float | None = None,
+    post_stimulus_duration: float | None = None,
+    min_stimulus: float | None = None,
+    max_stimulus: float | None = None,
+    stimulus_step: float | None = None,
+    start_current: float | None = None,
+    end_current: float | None = None,
+    pulse_amplitude: float | None = None,
+    pulse_width: float | None = None,
+    pulse_interval: float | None = None,
+    dc_offset: float | None = None,
+    amplitude: float | None = None,
+    frequency: float | None = None,
+    start_frequency: float | None = None,
+    end_frequency: float | None = None,
+    mean_current: float | None = None,
+    std_current: float | None = None,
+    noise_seed: int | None = None,
+    parameter_overrides: dict[str, float] | None = None,
+) -> RunSummary | ToolError:
+    """Inject current into a neuron and record its membrane voltage.
+
+    Give a protocol preset, a waveform type with its values, or both: values
+    given here replace the preset's.  Values left out come from the preset,
+    including the neuron's adjustments to it, or else from the defaults of
+    :func:`neuroclamp.build_current_protocol`.
+
+    Args:
+        neuron_preset: Neuron preset name, as returned by ``list_presets``.
+        protocol_preset: Current-clamp protocol preset name.
+        protocol_type: Waveform type, "Step" when there is no preset.
+        pre_stimulus_duration: Time before the stimulus in ms.
+        stimulus_duration: Stimulus time in ms.
+        post_stimulus_duration: Time after the stimulus in ms.
+        min_stimulus: Step current in µA/cm², or the lowest of a family.
+        max_stimulus: Highest step current of a family in µA/cm².
+        stimulus_step: Increment between sweeps of a family in µA/cm².
+        start_current: Ramp start in µA/cm².
+        end_current: Ramp end in µA/cm².
+        pulse_amplitude: Pulse train amplitude in µA/cm².
+        pulse_width: Pulse width in ms.
+        pulse_interval: Time between pulse starts in ms.
+        dc_offset: Offset of a sinusoid or chirp in µA/cm².
+        amplitude: Amplitude of a sinusoid or chirp in µA/cm².
+        frequency: Sinusoid frequency in Hz.
+        start_frequency: Chirp start frequency in Hz.
+        end_frequency: Chirp end frequency in Hz.
+        mean_current: Noise mean in µA/cm².
+        std_current: Noise standard deviation in µA/cm².
+        noise_seed: Seed of a Noise protocol; drawn and recorded when left out.
+        parameter_overrides: Neuron parameters to replace, keyed as in the
+            ``overridable_parameters`` of ``describe_preset``.
+
+    Returns:
+        A run ID with each sweep's spike count and voltage range, never the
+        traces; or an error saying what to correct.
+    """
+    arguments = {
+        "pre_stimulus_duration": pre_stimulus_duration,
+        "stimulus_duration": stimulus_duration,
+        "post_stimulus_duration": post_stimulus_duration,
+        "min_stimulus": min_stimulus,
+        "max_stimulus": max_stimulus,
+        "stimulus_step": stimulus_step,
+        "start_current": start_current,
+        "end_current": end_current,
+        "pulse_amplitude": pulse_amplitude,
+        "pulse_width": pulse_width,
+        "pulse_interval": pulse_interval,
+        "dc_offset": dc_offset,
+        "amplitude": amplitude,
+        "frequency": frequency,
+        "start_frequency": start_frequency,
+        "end_frequency": end_frequency,
+        "mean_current": mean_current,
+        "std_current": std_current,
+    }
+    return _run(
+        CURRENT_CLAMP,
+        neuron_preset,
+        protocol_preset,
+        protocol_type,
+        arguments,
+        noise_seed,
+        parameter_overrides,
+    )
+
+
+def run_voltage_clamp(
+    neuron_preset: str,
+    protocol_preset: str | None = None,
+    protocol_type: VoltageProtocolType | None = None,
+    pre_stimulus_duration: float | None = None,
+    stimulus_duration: float | None = None,
+    post_stimulus_duration: float | None = None,
+    holding_voltage: float | None = None,
+    min_stimulus: float | None = None,
+    max_stimulus: float | None = None,
+    stimulus_step: float | None = None,
+    start_voltage: float | None = None,
+    end_voltage: float | None = None,
+    pulse_amplitude: float | None = None,
+    pulse_width: float | None = None,
+    pulse_interval: float | None = None,
+    test_pulse_voltage: float | None = None,
+    parameter_overrides: dict[str, float] | None = None,
+) -> RunSummary | ToolError:
+    """Command a neuron's membrane voltage and record its ionic current.
+
+    Give a protocol preset, a waveform type with its values, or both: values
+    given here replace the preset's.  Values left out come from the preset,
+    including the neuron's adjustments to it, or else from the defaults of
+    :func:`neuroclamp.build_voltage_protocol`.  The "Na+ Channel Activation"
+    preset also blocks every channel that does not carry Na⁺.
+
+    Args:
+        neuron_preset: Neuron preset name, as returned by ``list_presets``.
+        protocol_preset: Voltage-clamp protocol preset name.
+        protocol_type: Waveform type, "Step" when there is no preset.
+        pre_stimulus_duration: Time before the stimulus in ms; the
+            conditioning prepulse of an inactivation protocol.
+        stimulus_duration: Stimulus time in ms; the test pulse of an
+            inactivation protocol.
+        post_stimulus_duration: Time after the stimulus in ms.
+        holding_voltage: Holding voltage in mV.
+        min_stimulus: Step voltage in mV, or the lowest of a family.
+        max_stimulus: Highest step voltage of a family in mV.
+        stimulus_step: Increment between sweeps of a family in mV.
+        start_voltage: Ramp start in mV.
+        end_voltage: Ramp end in mV.
+        pulse_amplitude: Pulse train amplitude in mV.
+        pulse_width: Pulse width in ms.
+        pulse_interval: Time between pulse starts in ms.
+        test_pulse_voltage: Test-pulse voltage of an inactivation protocol in mV.
+        parameter_overrides: Neuron parameters to replace, keyed as in the
+            ``overridable_parameters`` of ``describe_preset``.
+
+    Returns:
+        A run ID with each sweep's voltage and total-current range, never the
+        traces; or an error saying what to correct.
+    """
+    arguments = {
+        "pre_stimulus_duration": pre_stimulus_duration,
+        "stimulus_duration": stimulus_duration,
+        "post_stimulus_duration": post_stimulus_duration,
+        "holding_voltage": holding_voltage,
+        "min_stimulus": min_stimulus,
+        "max_stimulus": max_stimulus,
+        "stimulus_step": stimulus_step,
+        "start_voltage": start_voltage,
+        "end_voltage": end_voltage,
+        "pulse_amplitude": pulse_amplitude,
+        "pulse_width": pulse_width,
+        "pulse_interval": pulse_interval,
+        "test_pulse_voltage": test_pulse_voltage,
+    }
+    return _run(
+        VOLTAGE_CLAMP,
+        neuron_preset,
+        protocol_preset,
+        protocol_type,
+        arguments,
+        None,
+        parameter_overrides,
+    )

@@ -14,6 +14,9 @@ listed under **Changed** or **Removed**.
 
 ### Added
 
+- The `neuroclamp_agent` package, installed with the `agent` extra: tool
+  functions that list and describe neuron and protocol presets and run current-
+  and voltage-clamp simulations, returning compact JSON-ready summaries.
 - `start_at_rest()`, `find_starting_point()` and `StartingPoint`: set a neuron to
   start a current-clamp run at its resting potential, as the web app does.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol

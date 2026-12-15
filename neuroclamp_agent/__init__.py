@@ -5,19 +5,28 @@ functions whose results convert to JSON, so that a protocol server or an agent
 loop can expose them without further adaptation.
 """
 
-from .results import ToolError, to_jsonable
+from .registry import RunRecord, RunRegistry, default_registry
+from .results import RunSummary, ToolError, to_jsonable
 from .tools import (
     describe_preset,
     describe_protocol_preset,
     list_presets,
     list_protocol_presets,
+    run_current_clamp,
+    run_voltage_clamp,
 )
 
 __all__ = [
+    "RunRecord",
+    "RunRegistry",
+    "RunSummary",
     "ToolError",
+    "default_registry",
     "describe_preset",
     "describe_protocol_preset",
     "list_presets",
     "list_protocol_presets",
+    "run_current_clamp",
+    "run_voltage_clamp",
     "to_jsonable",
 ]
