@@ -105,7 +105,7 @@ def test_cc_initial_state_gating_continuity(hh_model):
 
 
 def test_cc_initial_state_split_matches_full_run(hh_model):
-    """Splitting a run into two halves via from_state reproduces a single full run.
+    """Splitting a run in two via ``initial_state`` reproduces a single full run.
 
     Concatenating a first-half run (fresh initial conditions) with a second-half
     run (carrying terminal state) must match a single full run over the same
@@ -162,7 +162,7 @@ def test_cc_initial_state_mismatched_gating_keys_raises(hh_model):
     """
     gating = _initialize_gating_variables(hh_model, hh_model.v_rest)
     bad = {**gating, "r": 0.5}  # extra key absent from HH gating variables
-    with pytest.raises(ValueError, match="gating_state keys do not match"):
+    with pytest.raises(ValueError, match="initial_state.gating keys do not match"):
         simulate_current_clamp(
             hh_model,
             _make_steps(1.0),
@@ -170,7 +170,7 @@ def test_cc_initial_state_mismatched_gating_keys_raises(hh_model):
         )
 
     del gating[next(iter(gating))]  # drop one required key
-    with pytest.raises(ValueError, match="gating_state keys do not match"):
+    with pytest.raises(ValueError, match="initial_state.gating keys do not match"):
         simulate_current_clamp(
             hh_model,
             _make_steps(1.0),
@@ -211,9 +211,9 @@ def test_vc_initial_state_gating_continuity(hh_model):
 
 
 def test_vc_initial_state_split_matches_full_run(hh_model):
-    """Splitting a voltage clamp run into two halves via from_state matches a full run.
+    """Splitting a voltage clamp run in two via ``initial_state`` matches a full run.
 
-    Concatenating first-half and second-half runs via from_state must reproduce
+    Concatenating first-half and second-half runs via ``initial_state`` must reproduce
     the terminal state of a single full-duration run.
     """
     hold = -70.0  # holding at rest — stable, easy to reproduce
@@ -263,7 +263,7 @@ def test_vc_initial_state_mismatched_gating_keys_raises(hh_model):
     """
     gating = _initialize_gating_variables(hh_model, hh_model.v_rest)
     bad = {**gating, "r": 0.5}
-    with pytest.raises(ValueError, match="gating_state keys do not match"):
+    with pytest.raises(ValueError, match="initial_state.gating keys do not match"):
         simulate_voltage_clamp(
             hh_model,
             _make_voltage_steps(1.0),
@@ -271,7 +271,7 @@ def test_vc_initial_state_mismatched_gating_keys_raises(hh_model):
         )
 
     del gating[next(iter(gating))]
-    with pytest.raises(ValueError, match="gating_state keys do not match"):
+    with pytest.raises(ValueError, match="initial_state.gating keys do not match"):
         simulate_voltage_clamp(
             hh_model,
             _make_voltage_steps(1.0),

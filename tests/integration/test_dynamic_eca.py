@@ -139,7 +139,7 @@ def test_voltage_clamp_without_ca_dynamics_uses_ca_in() -> None:
 
 
 def test_initial_state_defaults_match_the_fresh_runs() -> None:
-    """Omitting ``initial_ca_i`` starts from the same Ca²⁺ as a fresh run."""
+    """A ``ClampState`` with ``ca_i=None`` starts from the same Ca²⁺ as a fresh run."""
     neuron = _purkinje_without_ca_dynamics()
     n = _n_steps(5)
 

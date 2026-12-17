@@ -155,7 +155,7 @@ def _prepare(
     for gating_state in gating_states:
         if sorted(gating_state) != expected:
             raise ValueError(
-                "gating_state keys do not match the neuron's gating variables: "
+                "initial_state.gating keys do not match the neuron's gating variables: "
                 f"got {sorted(gating_state)}, expected {expected}"
             )
         ordered.append([float(gating_state[g.name]) for g in gates])

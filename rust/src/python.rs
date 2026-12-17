@@ -5,9 +5,11 @@
 //! ```python
 //! from neuroclamp import _core
 //! model = _core.Model(spec_json)
-//! # One 2-D ndarray per sweep.
-//! out = model.simulate_current_clamp_batch(i_ext, v0, gates0, ca0, dt)
-//! out = model.simulate_voltage_clamp_batch(v_protocol, gates0, ca0, dt)
+//! # Each takes a list of sweeps and returns one 2-D ndarray per sweep.
+//! # Current clamp starts every sweep from one state; voltage clamp takes a
+//! # starting gate list and Ca²⁺ value per sweep.
+//! out = model.simulate_current_clamp_batch([i_ext], v0, gates0, ca0, dt)
+//! out = model.simulate_voltage_clamp_batch([v_protocol], [gates0], [ca0], dt)
 //! ```
 //!
 //! Everything numeric lives in the pure-Rust modules; this file only converts

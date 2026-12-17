@@ -13,6 +13,7 @@ Both clamp modes use a unified gating-state dictionary that covers every
 channel.
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -352,12 +353,15 @@ def simulate_voltage_clamp(
     Raises:
         ValueError: If ``voltage_protocol`` is empty, not finite, or not 1-D or
             2-D, if ``max_threads`` is less than 1, if ``initial_state`` does
-            not have exactly the neuron's gate names, if two channels share a
-            gate name, or if a channel parameter is not finite.
+            not have exactly the neuron's gate names or holds NaN or Inf, if
+            two channels share a gate name, or if a channel parameter is not
+            finite.
         TypeError: If a gate's rate is not built from the expression forms in
             :mod:`neuroclamp.rates`; the message names the channel and gate.
     """
     protocol = _check_stimulus("voltage_protocol", voltage_protocol, max_threads)
+    if initial_state is not None:
+        _check_initial_state(initial_state, check_voltage=False)
     sweeps = np.atleast_2d(protocol)
     first_voltages = [float(v) for v in sweeps[:, 0]]
     if initial_state is not None and initial_state.ca_i is not None:
@@ -432,12 +436,15 @@ def simulate_current_clamp(
     Raises:
         ValueError: If ``current_external`` is empty, not finite, or not 1-D or
             2-D, if ``max_threads`` is less than 1, if ``initial_state`` does
-            not have exactly the neuron's gate names, if two channels share a
-            gate name, or if a channel parameter is not finite.
+            not have exactly the neuron's gate names or holds NaN or Inf, if
+            two channels share a gate name, or if a channel parameter is not
+            finite.
         TypeError: If a gate's rate is not built from the expression forms in
             :mod:`neuroclamp.rates`; the message names the channel and gate.
     """
     current = _check_stimulus("current_external", current_external, max_threads)
+    if initial_state is not None:
+        _check_initial_state(initial_state, check_voltage=True)
     if initial_state is None:
         v0 = neuron.v_rest
         ca_i = _default_initial_ca_i(neuron, use_ca_init=True)
@@ -472,11 +479,19 @@ def _check_stimulus(
 
     Raises:
         ValueError: If ``max_threads`` is less than 1, or the stimulus is not
-            1-D or 2-D, is empty, or contains NaN or Inf.
+            a 1-D or 2-D array of numbers (a list of sweeps of different
+            lengths is not), is empty, or contains NaN or Inf.
     """
     if max_threads is not None and max_threads < 1:
         raise ValueError(f"max_threads must be at least 1, got {max_threads}.")
-    array = np.asarray(stimulus, dtype=np.float64)
+    try:
+        array = np.asarray(stimulus, dtype=np.float64)
+    except ValueError as error:
+        raise ValueError(
+            f"{name} must be a 1-D or 2-D array of numbers, and the sweeps of "
+            "a 2-D stimulus must all have the same length. Run sweeps of "
+            "different lengths with one call each."
+        ) from error
     if array.ndim not in (1, 2):
         raise ValueError(f"{name} must be 1-D or 2-D, got shape {array.shape}.")
     if array.size == 0:
@@ -484,3 +499,28 @@ def _check_stimulus(
     if not np.all(np.isfinite(array)):
         raise ValueError(f"{name} must not contain NaN or Inf values.")
     return array
+
+
+def _check_initial_state(initial_state: ClampState, *, check_voltage: bool) -> None:
+    """Reject a starting state that holds NaN or Inf.
+
+    Args:
+        initial_state: State the simulation starts from.
+        check_voltage: Whether to check ``V``.  Voltage clamp ignores it, so
+            only current clamp checks it.
+
+    Raises:
+        ValueError: If ``V`` (when checked), ``ca_i`` or a gating value is
+            NaN or Inf.
+    """
+    if check_voltage and not math.isfinite(initial_state.V):
+        raise ValueError(f"initial_state.V must be finite, got {initial_state.V}.")
+    if initial_state.ca_i is not None and not math.isfinite(initial_state.ca_i):
+        raise ValueError(
+            f"initial_state.ca_i must be finite, got {initial_state.ca_i}."
+        )
+    bad = sorted(
+        name for name, value in initial_state.gating.items() if not math.isfinite(value)
+    )
+    if bad:
+        raise ValueError(f"initial_state.gating values must be finite: {bad}.")

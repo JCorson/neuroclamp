@@ -153,16 +153,71 @@ def test_undeclared_calcium_dependent_rate_is_rejected() -> None:
 def test_mismatched_gating_state_is_rejected() -> None:
     """A run from an explicit state with the wrong gate names raises ``ValueError``."""
     neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
-    with pytest.raises(ValueError, match="gating_state keys"):
+    with pytest.raises(ValueError, match="initial_state.gating keys"):
         nc.simulate_current_clamp(
             neuron, _STIMULUS, initial_state=nc.ClampState(V=-65.0, gating={"m": 0.05})
         )
-    with pytest.raises(ValueError, match="gating_state keys"):
+    with pytest.raises(ValueError, match="initial_state.gating keys"):
         nc.simulate_voltage_clamp(
             neuron,
             _COMMAND,
             initial_state=nc.ClampState(V=float(_COMMAND[0]), gating={"m": 0.05}),
         )
+
+
+def test_sweeps_of_different_lengths_are_rejected() -> None:
+    """A list of sweeps of different lengths names the one-call-each rule."""
+    neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
+    commands = np.array([_COMMAND[:400], _COMMAND], dtype=object)
+    stimuli = np.array([_STIMULUS[:400], _STIMULUS], dtype=object)
+    with pytest.raises(ValueError, match="voltage_protocol .* one call each"):
+        nc.simulate_voltage_clamp(neuron, commands)
+    with pytest.raises(ValueError, match="current_external .* one call each"):
+        nc.simulate_current_clamp(neuron, stimuli)
+
+
+@pytest.mark.parametrize(
+    ("field", "change"),
+    [
+        ("V", {"V": float("nan")}),
+        ("ca_i", {"ca_i": float("inf")}),
+        ("gating", {"gating_m": float("nan")}),
+    ],
+)
+def test_non_finite_initial_state_is_rejected(field, change) -> None:
+    """A starting state holding NaN or Inf raises instead of returning NaN traces.
+
+    Args:
+        field: The ``ClampState`` field the error names.
+        change: The non-finite value to put in the state.
+    """
+    neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
+    state = nc.final_state(nc.simulate_current_clamp(neuron, _STIMULUS), neuron)
+    gating = dict(state.gating)
+    if "gating_m" in change:
+        gating["m"] = change["gating_m"]
+    bad = nc.ClampState(
+        V=change.get("V", state.V), gating=gating, ca_i=change.get("ca_i", state.ca_i)
+    )
+    with pytest.raises(ValueError, match=f"initial_state.{field}"):
+        nc.simulate_current_clamp(neuron, _STIMULUS, initial_state=bad)
+    if field != "V":
+        with pytest.raises(ValueError, match=f"initial_state.{field}"):
+            nc.simulate_voltage_clamp(neuron, _COMMAND, initial_state=bad)
+
+
+def test_voltage_clamp_ignores_a_non_finite_initial_voltage() -> None:
+    """Voltage clamp does not use ``V``, so a NaN there still runs."""
+    neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
+    state = nc.final_state(nc.simulate_voltage_clamp(neuron, _COMMAND), neuron)
+    result = nc.simulate_voltage_clamp(
+        neuron,
+        _COMMAND,
+        initial_state=nc.ClampState(
+            V=float("nan"), gating=state.gating, ca_i=state.ca_i
+        ),
+    )
+    assert np.all(np.isfinite(result["Itotal"]))
 
 
 def test_duplicate_gate_names_are_reported() -> None:
