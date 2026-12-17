@@ -8,11 +8,17 @@ import pytest
 from neuroclamp import (
     analyze_aps_from_result,
     analyze_bursts_from_result,
+    analyze_fi,
+    analyze_hyperpolarization,
+    analyze_passive_properties,
     compute_sfa,
+    estimate_rheobase,
+    run_membrane_test,
 )
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CORTICAL_PYRAMIDAL,
+    FI_CURVE,
     HYPERPOLARIZATION_STEPS,
     IV_CURVE,
     REPETITIVE_FIRING,
@@ -26,6 +32,10 @@ from neuroclamp_agent import (
     ap_metrics,
     burst_metrics,
     default_registry,
+    fi_curve,
+    hyperpolarization,
+    membrane_test,
+    passive_properties,
     run_current_clamp,
     run_voltage_clamp,
     sfa,
@@ -45,6 +55,20 @@ def _empty_registry() -> Iterator[None]:
     default_registry().clear()
     yield
     default_registry().clear()
+
+
+def _window(record: RunRecord) -> tuple[float, float]:
+    """Return the stimulus window of a run.
+
+    Args:
+        record: The run.
+
+    Returns:
+        Start and end of the stimulus in ms.
+    """
+    params = record.summary.spec.protocol_params
+    start = params["pre_stimulus_duration"]
+    return start, start + params["stimulus_duration"]
 
 
 def _run(summary: RunSummary | ToolError) -> RunRecord:
@@ -187,3 +211,144 @@ def test_tools_do_not_modify_the_stored_traces() -> None:
     burst_metrics(record.summary.run_id)
 
     np.testing.assert_array_equal(record.results[0]["voltage"], before)
+
+
+@pytest.mark.parametrize("neuron", _PRESETS)
+def test_fi_curve_matches_the_library(neuron: str) -> None:
+    """Points and rheobase equal those of ``analyze_fi``.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    record = _run(run_current_clamp(neuron, FI_CURVE))
+    levels = [float(sweep.stimulus or 0.0) for sweep in record.summary.sweeps]
+    expected = analyze_fi(
+        record.results[0]["time"],
+        [result["voltage"] for result in record.results],
+        levels,
+        *_window(record),
+    )
+
+    result = fi_curve(record.summary.run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert result.rheobase_ua_per_cm2 == estimate_rheobase(expected)
+    assert result.rheobase_ua_per_cm2 is not None
+    assert [p.current_ua_per_cm2 for p in result.points] == [
+        p.current_step for p in expected.points
+    ]
+    assert [p.spike_count for p in result.points] == [
+        p.spike_count for p in expected.points
+    ]
+    for got, want in zip(result.points, expected.points):
+        assert got.mean_firing_rate_hz == pytest.approx(want.mean_firing_rate)
+    to_jsonable(result)
+
+
+@pytest.mark.parametrize("neuron", [CORTICAL_PYRAMIDAL, THALAMIC_RELAY])
+def test_hyperpolarization_matches_the_library(neuron: str) -> None:
+    """Sag and rebound equal those of ``analyze_hyperpolarization``.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    record = _run(run_current_clamp(neuron, HYPERPOLARIZATION_STEPS))
+    levels = [float(sweep.stimulus or 0.0) for sweep in record.summary.sweeps]
+    expected = analyze_hyperpolarization(
+        record.results[0]["time"],
+        [result["voltage"] for result in record.results],
+        levels,
+        *_window(record),
+    )
+
+    result = hyperpolarization(record.summary.run_id, per_sweep=True)
+
+    assert not isinstance(result, ToolError), result
+    assert result.per_sweep is not None
+    assert [p.sag_amplitude_mv for p in result.per_sweep] == pytest.approx(
+        expected.sag_amplitudes
+    )
+    assert [p.rebound_spike_count for p in result.per_sweep] == (
+        expected.rebound_spike_counts
+    )
+    assert result.largest_sag.sag_amplitude_mv == pytest.approx(
+        max(expected.sag_amplitudes)
+    )
+
+
+def test_thalamic_relay_fires_rebound_spikes() -> None:
+    """The thalamic relay cell's rebound shows up in the summary."""
+    record = _run(run_current_clamp(THALAMIC_RELAY, HYPERPOLARIZATION_STEPS))
+
+    result = hyperpolarization(record.summary.run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert result.max_rebound_spike_count >= 1
+    assert result.current_at_max_rebound_ua_per_cm2 is not None
+
+
+@pytest.mark.parametrize("neuron", _PRESETS)
+def test_passive_properties_match_the_library(neuron: str) -> None:
+    """A subthreshold step gives the measurement of ``analyze_passive_properties``.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    record = _run(
+        run_current_clamp(
+            neuron,
+            pre_stimulus_duration=10.0,
+            stimulus_duration=100.0,
+            post_stimulus_duration=20.0,
+            min_stimulus=-1.0,
+            max_stimulus=-1.0,
+            stimulus_step=0.0,
+        )
+    )
+    expected = analyze_passive_properties(
+        record.results[0]["time"],
+        record.results[0]["voltage"],
+        -1.0,
+        *_window(record),
+        area_cm2=record.neuron.area_cm2,
+    )
+    assert expected is not None
+
+    result = passive_properties(record.summary.run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert result.input_resistance_kohm_cm2 == pytest.approx(expected.input_resistance)
+    assert result.time_constant_ms == pytest.approx(expected.time_constant)
+    assert result.input_resistance_mohm == pytest.approx(expected.input_resistance_mohm)
+    assert (result.input_resistance_mohm is None) == (record.neuron.area_cm2 is None)
+
+
+@pytest.mark.parametrize("neuron", _PRESETS)
+def test_membrane_test_matches_the_library(neuron: str) -> None:
+    """The tool reports ``run_membrane_test`` of the run's neuron.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    record = _run(run_current_clamp(neuron, ACTION_POTENTIAL))
+    expected = run_membrane_test(record.neuron)
+    assert expected is not None
+
+    result = membrane_test(record.summary.run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert result.method == "membrane_test"
+    assert result.input_resistance_kohm_cm2 == pytest.approx(expected.input_resistance)
+    assert result.capacitance_pf == pytest.approx(expected.membrane_capacitance_pf)
+
+
+def test_fi_curve_rejects_a_voltage_clamp_run() -> None:
+    """An I-V run cannot give an F-I curve, and the error says what can."""
+    summary = run_voltage_clamp(SQUID_GIANT_AXON, IV_CURVE)
+    assert isinstance(summary, RunSummary)
+
+    error = fi_curve(summary.run_id)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "incompatible_run"
+    assert error.suggested_protocol_presets == (FI_CURVE,)

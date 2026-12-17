@@ -13,6 +13,10 @@ from neuroclamp_agent import (
     ap_metrics,
     burst_metrics,
     default_registry,
+    fi_curve,
+    hyperpolarization,
+    membrane_test,
+    passive_properties,
     sfa,
     to_jsonable,
 )
@@ -232,3 +236,183 @@ def test_burst_metrics_reject_an_invalid_threshold(threshold: Any) -> None:
 
     assert isinstance(error, ToolError)
     assert error.error == "invalid_argument"
+
+
+def _rc_step(amplitude_mv: float, tau_ms: float = 10.0) -> np.ndarray:
+    """Build the voltage of a passive membrane stepped from -65 mV at 10 ms.
+
+    Args:
+        amplitude_mv: Steady-state deflection in mV.
+        tau_ms: Membrane time constant in ms.
+
+    Returns:
+        The voltage in mV over 130 ms, with the step ending at 110 ms.
+    """
+    time = np.arange(_SAMPLES) * DT_MS
+    voltage = np.full(_SAMPLES, -65.0)
+    on = (time >= 10.0) & (time < 110.0)
+    voltage[on] = -65.0 + amplitude_mv * (1 - np.exp(-(time[on] - 10.0) / tau_ms))
+    return voltage
+
+
+@pytest.mark.parametrize(
+    "kwargs, fragment",
+    [
+        ({"protocol_type": "Ramp", "levels": [None, None]}, "Step family"),
+        ({"levels": [5.0]}, "Step family"),
+        ({"levels": [-4.0, -2.0]}, "hyperpolarization"),
+    ],
+)
+def test_fi_curve_rejects_runs_without_a_depolarizing_family(
+    kwargs: dict[str, Any], fragment: str
+) -> None:
+    """An F-I curve needs a Step family with a positive step.
+
+    Args:
+        kwargs: How the stored run differs from a two-sweep Step family.
+        fragment: Text the error message must contain.
+    """
+    levels = kwargs.pop("levels")
+    run_id = store_run(
+        [np.full(_SAMPLES, -65.0)] * len(levels), levels=levels, **kwargs
+    )
+
+    error = fi_curve(run_id)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "incompatible_run"
+    assert fragment in error.message
+    assert error.suggested_protocol_presets == ("F-I Curve",)
+
+
+def test_fi_curve_locates_the_rheobase_between_steps() -> None:
+    """The first firing step is the rheobase, bracketed by the silent one."""
+    run_id = store_run(
+        [
+            np.full(_SAMPLES, -65.0),
+            _spike_train([30.0, 60.0]),
+            _spike_train([20.0, 40.0, 60.0, 80.0]),
+        ],
+        levels=[0.0, 5.0, 10.0],
+        spike_counts=[0, 2, 4],
+    )
+
+    result = fi_curve(run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert result.rheobase_ua_per_cm2 == 5.0
+    assert [p.spike_count for p in result.points] == [0, 2, 4]
+    assert result.max_mean_firing_rate_hz == pytest.approx(50.0)
+    assert any("between 0 and 5" in note for note in result.notes)
+    to_jsonable(result)
+
+
+def test_fi_curve_without_firing_is_a_result_with_no_rheobase() -> None:
+    """A family that never fires has no rheobase and says to inject more."""
+    run_id = store_run([np.full(_SAMPLES, -65.0)] * 2, levels=[1.0, 2.0])
+
+    result = fi_curve(run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert result.rheobase_ua_per_cm2 is None
+    assert any("max_stimulus" in note for note in result.notes)
+
+
+def test_hyperpolarization_rejects_a_run_without_negative_steps() -> None:
+    """Sag needs a hyperpolarizing step."""
+    run_id = store_run([np.full(_SAMPLES, -65.0)] * 2, levels=[1.0, 2.0])
+
+    error = hyperpolarization(run_id)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "incompatible_run"
+    assert error.suggested_protocol_presets == ("Hyperpolarization Steps",)
+
+
+def test_hyperpolarization_measures_sag_on_negative_steps_only() -> None:
+    """A voltage that sags back during the step has a positive sag."""
+    time = np.arange(_SAMPLES) * DT_MS
+    sagging = _rc_step(-10.0, tau_ms=2.0)
+    late = (time >= 30.0) & (time < 110.0)
+    sagging[late] += 4.0 * (1 - np.exp(-(time[late] - 30.0) / 10.0))
+    run_id = store_run(
+        [sagging, _rc_step(-5.0), _rc_step(5.0)], levels=[-2.0, -1.0, 1.0]
+    )
+
+    result = hyperpolarization(run_id, per_sweep=True)
+
+    assert not isinstance(result, ToolError), result
+    assert result.sweep_count == 2
+    assert result.largest_sag.current_ua_per_cm2 == -2.0
+    assert result.largest_sag.sag_amplitude_mv == pytest.approx(4.0, abs=0.1)
+    assert result.current_at_max_rebound_ua_per_cm2 is None
+    assert result.per_sweep is not None
+    assert len(result.per_sweep) == 2
+    assert any("50 ms" in note for note in result.notes)
+    to_jsonable(result)
+
+
+def test_passive_properties_recover_a_known_rc_membrane() -> None:
+    """A 5 mV deflection to -0.5 µA/cm² with τ = 10 ms gives 10 kΩ·cm², 1 µF/cm²."""
+    run_id = store_run([_rc_step(-5.0)], levels=[-0.5])
+
+    result = passive_properties(run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert result.method == "sweep"
+    assert result.sweep_index == 0
+    assert result.input_resistance_kohm_cm2 == pytest.approx(10.0, rel=1e-2)
+    assert result.time_constant_ms == pytest.approx(10.0, rel=1e-2)
+    assert result.capacitance_uf_per_cm2 == pytest.approx(1.0, rel=2e-2)
+    assert result.input_resistance_mohm is None
+    to_jsonable(result)
+
+
+def test_passive_properties_choose_the_smallest_silent_step() -> None:
+    """The default sweep is the smallest nonzero step that does not fire."""
+    run_id = store_run(
+        [_rc_step(-10.0), _rc_step(-5.0), _spike_train([50.0])],
+        levels=[-1.0, -0.5, 0.5],
+        spike_counts=[0, 0, 1],
+    )
+
+    result = passive_properties(run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert result.sweep_index == 1
+
+
+@pytest.mark.parametrize(
+    "kwargs, sweep",
+    [
+        ({"params": {"pre_stimulus_duration": 0.0}}, None),
+        ({"spike_counts": [1]}, None),
+        ({"spike_counts": [1]}, 0),
+    ],
+)
+def test_passive_properties_reject_runs_without_a_passive_step(
+    kwargs: dict[str, Any], sweep: int | None
+) -> None:
+    """A step needs a baseline and must not fire.
+
+    Args:
+        kwargs: How the stored run differs from a subthreshold step.
+        sweep: The sweep asked for.
+    """
+    run_id = store_run([_rc_step(-5.0)], levels=[-0.5], **kwargs)
+
+    error = passive_properties(run_id, sweep=sweep)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "incompatible_run"
+    assert "membrane_test" in error.message or "subthreshold" in error.message
+
+
+def test_membrane_test_reports_a_neuron_without_leak() -> None:
+    """A neuron with no passive conductance has no finite input resistance."""
+    run_id = store_run([np.full(_SAMPLES, -65.0)])
+
+    error = membrane_test(run_id)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "analysis_failed"

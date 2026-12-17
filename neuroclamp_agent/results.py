@@ -485,6 +485,147 @@ class BurstMetricsResult:
     ok: bool = True
 
 
+@dataclass(frozen=True)
+class FIPointResult:
+    """Firing during one current step.
+
+    Attributes:
+        current_ua_per_cm2: Step current in µA/cm².
+        spike_count: Spikes during the step, not counting any before or after.
+        mean_firing_rate_hz: ``1000 / mean ISI`` of the spikes during the step
+            in Hz; ``None`` below two spikes.
+        initial_firing_rate_hz: ``1000 / ISI`` of the first spike pair in Hz;
+            ``None`` below two spikes.
+        steady_state_firing_rate_hz: ``1000 / ISI`` of the last spike pair in
+            Hz; ``None`` below two spikes.
+    """
+
+    current_ua_per_cm2: float
+    spike_count: int
+    mean_firing_rate_hz: float | None
+    initial_firing_rate_hz: float | None
+    steady_state_firing_rate_hz: float | None
+
+
+@dataclass(frozen=True)
+class FICurveResult:
+    """The frequency-current curve of a step family.
+
+    Attributes:
+        run_id: The run analyzed.
+        stimulus_start_ms: Start of the counting window in ms.
+        stimulus_end_ms: End of the counting window in ms.
+        rheobase_ua_per_cm2: Smallest step current in µA/cm² that evoked a
+            spike, resolved only to the step size; ``None`` when no step did.
+        max_mean_firing_rate_hz: Highest mean firing rate in Hz of any step;
+            ``None`` when no step fired twice.
+        points: One point per step, by increasing current.
+        notes: Caveats that affect how the results read.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    stimulus_start_ms: float
+    stimulus_end_ms: float
+    rheobase_ua_per_cm2: float | None
+    max_mean_firing_rate_hz: float | None
+    points: tuple[FIPointResult, ...]
+    notes: tuple[str, ...]
+    ok: bool = True
+
+
+@dataclass(frozen=True)
+class PassivePropertiesResult:
+    """Passive membrane properties from a subthreshold current step.
+
+    Attributes:
+        run_id: The run analyzed.
+        method: ``"sweep"`` for a step of the run itself, or
+            ``"membrane_test"`` for a separate step on the passive membrane.
+        sweep_index: The step analyzed, or ``None`` for a membrane test.
+        current_ua_per_cm2: Step current in µA/cm².
+        input_resistance_kohm_cm2: Steady-state ΔV / ΔI in kΩ·cm².
+        time_constant_ms: Membrane time constant in ms from an exponential fit
+            to the start of the response.
+        capacitance_uf_per_cm2: ``τ / R_in`` in µF/cm²; ``None`` when R_in is
+            zero.
+        input_resistance_mohm: Input resistance in MΩ of the cell's membrane
+            area; ``None`` when the neuron has no declared area.
+        capacitance_pf: Capacitance in pF of the cell's membrane area; ``None``
+            when the neuron has no declared area.
+        area_cm2: Membrane area in cm² used for the absolute values, or
+            ``None``.
+        fit_converged: Whether the exponential fit converged; when not, τ is
+            estimated from the time to 63 % of the deflection.
+        notes: Caveats that affect how the results read.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    method: str
+    sweep_index: int | None
+    current_ua_per_cm2: float
+    input_resistance_kohm_cm2: float
+    time_constant_ms: float
+    capacitance_uf_per_cm2: float | None
+    input_resistance_mohm: float | None
+    capacitance_pf: float | None
+    area_cm2: float | None
+    fit_converged: bool
+    notes: tuple[str, ...]
+    ok: bool = True
+
+
+@dataclass(frozen=True)
+class SagPointResult:
+    """Sag and rebound of one hyperpolarizing step.
+
+    Attributes:
+        current_ua_per_cm2: Step current in µA/cm², negative.
+        peak_voltage_mv: Most negative voltage during the step in mV.
+        steady_state_voltage_mv: Mean voltage over the last 15 % of the step
+            in mV.
+        sag_amplitude_mv: ``steady_state_voltage_mv - peak_voltage_mv`` in mV,
+            at least 0; positive when the voltage sags back toward rest.
+        rebound_spike_count: Spikes in the rebound window after the step.
+    """
+
+    current_ua_per_cm2: float
+    peak_voltage_mv: float
+    steady_state_voltage_mv: float
+    sag_amplitude_mv: float
+    rebound_spike_count: int
+
+
+@dataclass(frozen=True)
+class HyperpolarizationResult:
+    """Sag during and rebound after hyperpolarizing steps.
+
+    Attributes:
+        run_id: The run analyzed.
+        sweep_count: Hyperpolarizing steps analyzed.
+        largest_sag: The step with the largest sag.
+        max_rebound_spike_count: Most rebound spikes after any step.
+        current_at_max_rebound_ua_per_cm2: Step current in µA/cm² after which
+            the most rebound spikes fired; ``None`` when none fired.
+        rebound_window_ms: Time after the step end in ms in which rebound
+            spikes are counted.
+        per_sweep: Every analyzed step, most negative first, when asked for.
+        notes: Caveats that affect how the results read.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    sweep_count: int
+    largest_sag: SagPointResult
+    max_rebound_spike_count: int
+    current_at_max_rebound_ua_per_cm2: float | None
+    rebound_window_ms: float
+    per_sweep: tuple[SagPointResult, ...] | None
+    notes: tuple[str, ...]
+    ok: bool = True
+
+
 def to_jsonable(result: Any) -> dict[str, Any]:
     """Convert a tool result to JSON-compatible builtins.
 

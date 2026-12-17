@@ -1,5 +1,11 @@
 """Agent tool functions."""
 
+from .current_clamp_analysis import (
+    fi_curve,
+    hyperpolarization,
+    membrane_test,
+    passive_properties,
+)
 from .neuron import describe_preset, list_presets
 from .protocols import describe_protocol_preset, list_protocol_presets
 from .simulation import run_current_clamp, run_voltage_clamp
@@ -10,8 +16,12 @@ __all__ = [
     "burst_metrics",
     "describe_preset",
     "describe_protocol_preset",
+    "fi_curve",
+    "hyperpolarization",
     "list_presets",
     "list_protocol_presets",
+    "membrane_test",
+    "passive_properties",
     "run_current_clamp",
     "run_voltage_clamp",
     "sfa",
