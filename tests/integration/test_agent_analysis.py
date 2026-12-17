@@ -11,6 +11,7 @@ from neuroclamp import (
     analyze_bursts_from_result,
     analyze_fi,
     analyze_hyperpolarization,
+    analyze_impedance,
     analyze_iv,
     analyze_passive_properties,
     compute_gv,
@@ -23,6 +24,7 @@ from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CORTICAL_PYRAMIDAL,
     FI_CURVE,
+    FREQUENCY_RESPONSE,
     HYPERPOLARIZATION_STEPS,
     IV_CURVE,
     NA_CHANNEL_ACTIVATION,
@@ -42,6 +44,7 @@ from neuroclamp_agent import (
     fi_curve,
     gv_curve,
     hyperpolarization,
+    impedance,
     inactivation,
     iv_curve,
     membrane_test,
@@ -474,3 +477,49 @@ def test_iv_curve_rejects_a_current_clamp_family() -> None:
     assert isinstance(error, ToolError)
     assert error.error == "incompatible_run"
     assert error.suggested_protocol_presets == (IV_CURVE,)
+
+
+@pytest.mark.parametrize("neuron", _PRESETS)
+def test_impedance_matches_the_library(neuron: str) -> None:
+    """Resonance and largest impedance equal those of ``analyze_impedance``.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    record = _run(run_current_clamp(neuron, FREQUENCY_RESPONSE))
+    params = record.summary.spec.protocol_params
+    expected = analyze_impedance(
+        record.results[0]["time"],
+        record.results[0]["voltage"],
+        record.stimulus[0],
+        *_window(record),
+        params["start_frequency"],
+        params["end_frequency"],
+        area_cm2=record.neuron.area_cm2,
+    )
+    assert expected is not None
+
+    result = impedance(record.summary.run_id, include_spectrum=True)
+
+    assert not isinstance(result, ToolError), result
+    assert result.max_impedance_kohm_cm2 == pytest.approx(expected.max_impedance)
+    assert result.max_impedance_mohm == pytest.approx(expected.max_impedance_mohm)
+    assert result.resonance_frequency_hz == pytest.approx(expected.resonance_frequency)
+    assert result.has_resonance == (expected.resonance_frequency is not None)
+    assert result.analyzed_window_ms is None
+    assert result.spectrum is not None
+    assert len(result.spectrum.frequencies_hz) <= 100
+    assert result.spectrum.frequencies_hz[0] == pytest.approx(expected.frequencies[0])
+    to_jsonable(result)
+
+
+def test_impedance_rejects_a_step_run() -> None:
+    """A step has no frequency sweep, and the error says what does."""
+    summary = run_current_clamp(SQUID_GIANT_AXON, ACTION_POTENTIAL)
+    assert isinstance(summary, RunSummary)
+
+    error = impedance(summary.run_id)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "incompatible_run"
+    assert error.suggested_protocol_presets == (FREQUENCY_RESPONSE,)

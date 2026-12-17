@@ -3,6 +3,7 @@
 from .current_clamp_analysis import (
     fi_curve,
     hyperpolarization,
+    impedance,
     membrane_test,
     passive_properties,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "fi_curve",
     "gv_curve",
     "hyperpolarization",
+    "impedance",
     "inactivation",
     "iv_curve",
     "list_presets",

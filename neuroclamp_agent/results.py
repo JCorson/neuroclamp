@@ -772,6 +772,69 @@ class InactivationResult:
     ok: bool = True
 
 
+@dataclass(frozen=True)
+class ImpedanceSpectrum:
+    """Impedance against frequency, thinned to at most 100 frequencies.
+
+    Attributes:
+        frequencies_hz: Frequencies in Hz, ascending.
+        magnitude_kohm_cm2: ``|Z|`` in kΩ·cm² at each frequency.
+        magnitude_mohm: ``|Z|`` in MΩ of the cell's membrane area, or ``None``
+            when the neuron has no declared area.
+        phase_deg: Phase of Z in degrees; positive when the voltage leads the
+            current.
+    """
+
+    frequencies_hz: tuple[float, ...]
+    magnitude_kohm_cm2: tuple[float, ...]
+    magnitude_mohm: tuple[float, ...] | None
+    phase_deg: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class ImpedanceResult:
+    """Membrane impedance and subthreshold resonance from a chirp.
+
+    Attributes:
+        run_id: The run analyzed.
+        has_resonance: Whether ``|Z|`` peaks inside the band, clearly above its
+            low-frequency value and with a measurable half-power width.
+        resonance_frequency_hz: Frequency of that peak in Hz, or ``None``.
+        peak_impedance_kohm_cm2: ``|Z|`` at the peak in kΩ·cm², or ``None``.
+        peak_impedance_mohm: The same in MΩ, or ``None`` without a peak or a
+            declared membrane area.
+        quality_factor: Resonance frequency over the peak's half-power width,
+            dimensionless; ``None`` without a peak.
+        max_impedance_kohm_cm2: Largest ``|Z|`` in the band in kΩ·cm²; without
+            a resonance this is the low-frequency value, near the input
+            resistance.
+        max_impedance_mohm: The same in MΩ, or ``None`` without a declared
+            membrane area.
+        band_start_hz: Lowest frequency analyzed in Hz.
+        band_end_hz: Highest frequency analyzed in Hz.
+        analyzed_window_ms: ``None`` when the whole chirp was analyzed, else
+            the length in ms of the spike-free part that was.
+        spectrum: The impedance at each frequency, when asked for.
+        notes: Caveats that affect how the results read.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    has_resonance: bool
+    resonance_frequency_hz: float | None
+    peak_impedance_kohm_cm2: float | None
+    peak_impedance_mohm: float | None
+    quality_factor: float | None
+    max_impedance_kohm_cm2: float
+    max_impedance_mohm: float | None
+    band_start_hz: float
+    band_end_hz: float
+    analyzed_window_ms: float | None
+    spectrum: ImpedanceSpectrum | None
+    notes: tuple[str, ...]
+    ok: bool = True
+
+
 def to_jsonable(result: Any) -> dict[str, Any]:
     """Convert a tool result to JSON-compatible builtins.
 

@@ -11,23 +11,30 @@ from neuroclamp import (
     MEMBRANE_TEST_CURRENT,
     FIAnalysisResult,
     HyperpolarizationAnalysisResult,
+    ImpedanceProfile,
     PassiveProperties,
     SagPoint,
     analyze_fi,
     analyze_hyperpolarization,
+    analyze_impedance,
     analyze_passive_properties,
     estimate_rheobase,
+    impedance_unavailable_reason,
     run_membrane_test,
 )
 from neuroclamp.constants import (
+    CHIRP_PROTOCOL,
     FI_CURVE,
+    FREQUENCY_RESPONSE,
     HYPERPOLARIZATION_STEPS,
     SUBTHRESHOLD_RESPONSE,
 )
 
+from .._limits import MAX_LISTED_VALUES
 from .._runs import (
     check_flag,
     check_sweep,
+    even_indices,
     finite,
     guarded,
     incompatible,
@@ -40,6 +47,8 @@ from ..results import (
     FICurveResult,
     FIPointResult,
     HyperpolarizationResult,
+    ImpedanceResult,
+    ImpedanceSpectrum,
     PassivePropertiesResult,
     SagPointResult,
     ToolError,
@@ -531,4 +540,145 @@ def membrane_test(run_id: str) -> PassivePropertiesResult | ToolError:
         )
     return _passive_record(
         run_id, "membrane_test", None, MEMBRANE_TEST_CURRENT, properties, notes
+    )
+
+
+def _spectrum(profile: ImpedanceProfile) -> ImpedanceSpectrum:
+    """Thin an impedance profile's spectrum to at most 100 frequencies.
+
+    Args:
+        profile: The library's impedance profile.
+
+    Returns:
+        The thinned spectrum.
+    """
+    picked = even_indices(len(profile.frequencies), MAX_LISTED_VALUES)
+    mohm = profile.magnitude_mohm
+    return ImpedanceSpectrum(
+        frequencies_hz=tuple(float(profile.frequencies[i]) for i in picked),
+        magnitude_kohm_cm2=tuple(float(profile.magnitude[i]) for i in picked),
+        magnitude_mohm=None if mohm is None else tuple(float(mohm[i]) for i in picked),
+        phase_deg=tuple(float(profile.phase[i]) for i in picked),
+    )
+
+
+def _impedance_profile(record: RunRecord) -> ImpedanceProfile | None | ToolError:
+    """Run the impedance analysis on a chirp run.
+
+    Args:
+        record: A Chirp run.
+
+    Returns:
+        The profile, ``None`` when the chirp cannot be analyzed, or the error
+        the analysis raised.
+    """
+    start, end = stimulus_window_ms(record)
+    params = record.summary.spec.protocol_params
+    result = record.results[0]
+    return guarded(
+        lambda: analyze_impedance(
+            result["time"],
+            result["voltage"],
+            record.stimulus[0],
+            start,
+            end,
+            params["start_frequency"],
+            params["end_frequency"],
+            area_cm2=record.neuron.area_cm2,
+        )
+    )
+
+
+def _impedance_failure(record: RunRecord) -> ToolError:
+    """Explain why a chirp run has no impedance profile.
+
+    Args:
+        record: A Chirp run whose analysis returned nothing.
+
+    Returns:
+        The error.
+    """
+    start, end = stimulus_window_ms(record)
+    params = record.summary.spec.protocol_params
+    result = record.results[0]
+    reason = impedance_unavailable_reason(
+        result["time"],
+        result["voltage"],
+        record.stimulus[0],
+        start,
+        end,
+        params["start_frequency"],
+        params["end_frequency"],
+    )
+    return ToolError(
+        "analysis_failed",
+        f"No impedance profile for run {record.summary.run_id!r}: "
+        f"{reason or 'the chirp produced too little usable signal in the band.'}",
+    )
+
+
+def impedance(
+    run_id: str, include_spectrum: bool = False
+) -> ImpedanceResult | ToolError:
+    """Measure membrane impedance and subthreshold resonance from a chirp.
+
+    Impedance is the ratio of the voltage and current spectra over the
+    chirp's frequency band.  A resonance (an interior peak, typical of Ih or
+    slow K⁺ currents) is reported with its frequency and quality factor;
+    a passive membrane has none, and its largest impedance is near the input
+    resistance.  The response must stay subthreshold; if the chirp evokes
+    spikes, only the longest spike-free part is analyzed.
+
+    Args:
+        run_id: ID of a current-clamp Chirp run, such as a run of the
+            'Frequency Response' protocol preset.
+        include_spectrum: Also return the impedance at up to 100 frequencies.
+
+    Returns:
+        The resonance and largest impedance; or an error, such as
+        ``incompatible_run`` naming the protocol to run.
+    """
+    record = load_run(run_id)
+    if isinstance(record, ToolError):
+        return record
+    error = require_current_clamp(
+        record, "Impedance analysis", FREQUENCY_RESPONSE
+    ) or check_flag("include_spectrum", include_spectrum)
+    if error is not None:
+        return error
+    if record.summary.spec.protocol_type != CHIRP_PROTOCOL:
+        return incompatible(
+            f"Impedance analysis needs a Chirp, but {_describe(record)}.  Run "
+            "run_current_clamp with protocol_preset 'Frequency Response'.",
+            FREQUENCY_RESPONSE,
+        )
+    profile = _impedance_profile(record)
+    if isinstance(profile, ToolError):
+        return profile
+    if profile is None:
+        return _impedance_failure(record)
+
+    notes = list(record.summary.notes)
+    window = finite(profile.analyzed_window_ms)
+    if window is not None:
+        notes.append(
+            f"The chirp evoked spikes, so only its longest spike-free {window:.0f} "
+            "ms was analyzed, which covers part of the band; lower the amplitude "
+            "or add a hyperpolarizing dc_offset to analyze all of it."
+        )
+    resonance = finite(profile.resonance_frequency)
+    return ImpedanceResult(
+        run_id=run_id,
+        has_resonance=resonance is not None,
+        resonance_frequency_hz=resonance,
+        peak_impedance_kohm_cm2=finite(profile.peak_impedance),
+        peak_impedance_mohm=finite(profile.peak_impedance_mohm),
+        quality_factor=finite(profile.quality_factor),
+        max_impedance_kohm_cm2=float(profile.max_impedance),
+        max_impedance_mohm=finite(profile.max_impedance_mohm),
+        band_start_hz=float(profile.frequencies[0]),
+        band_end_hz=float(profile.frequencies[-1]),
+        analyzed_window_ms=window,
+        spectrum=_spectrum(profile) if include_spectrum else None,
+        notes=tuple(notes),
     )

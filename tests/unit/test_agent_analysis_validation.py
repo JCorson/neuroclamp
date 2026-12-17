@@ -16,6 +16,7 @@ from neuroclamp_agent import (
     fi_curve,
     gv_curve,
     hyperpolarization,
+    impedance,
     inactivation,
     iv_curve,
     membrane_test,
@@ -566,3 +567,31 @@ def test_inactivation_without_inward_current_fails() -> None:
 
     assert isinstance(error, ToolError)
     assert error.error == "analysis_failed"
+
+
+@pytest.mark.parametrize("clamp_mode", ["Current Clamp", VOLTAGE_CLAMP])
+def test_impedance_rejects_a_run_that_is_not_a_chirp(clamp_mode: str) -> None:
+    """Only a chirp spans the frequencies that impedance is measured over.
+
+    Args:
+        clamp_mode: Clamp mode of the stored Step run.
+    """
+    run_id = store_run([np.full(_SAMPLES, -65.0)], clamp_mode=clamp_mode)
+
+    error = impedance(run_id)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "incompatible_run"
+    assert error.suggested_protocol_presets == ("Frequency Response",)
+
+
+def test_impedance_explains_a_chirp_that_fires_throughout() -> None:
+    """A chirp response with spikes everywhere has no analyzable window."""
+    peaks = [float(t) for t in range(12, 110, 4)]
+    run_id = store_run([_spike_train(peaks)], protocol_type="Chirp")
+
+    error = impedance(run_id)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "analysis_failed"
+    assert "fired" in error.message or "spike-free" in error.message
