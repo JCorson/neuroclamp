@@ -54,8 +54,13 @@ def _units(record: RunRecord) -> dict[str, str]:
     return units
 
 
+#: Decimal places of a returned time in ms; finer than the 0.025 ms sample
+#: interval at any time within the longest sweep.
+_TIME_DECIMALS: int = 3
+
+
 def _round(value: float) -> float:
-    """Round a value to five significant digits.
+    """Round a signal value to five significant digits.
 
     Args:
         value: The value.
@@ -156,6 +161,12 @@ def _check_window(
         )
     lo = int(np.searchsorted(time, start, side="left"))
     hi = int(np.searchsorted(time, end, side="right"))
+    if hi <= lo:
+        return ToolError(
+            "out_of_range",
+            f"The window from {start:g} to {end:g} ms holds no sample; samples "
+            f"are {float(time[1] - time[0]):g} ms apart.",
+        )
     return lo, hi
 
 
@@ -197,14 +208,11 @@ def trace_summary(
     index = check_sweep(record, sweep)
     if isinstance(index, ToolError):
         return index
-    if (
-        isinstance(max_points, bool)
-        or not isinstance(max_points, int)
-        or not 2 <= max_points <= MAX_TRACE_POINTS
-    ):
+    if isinstance(max_points, bool) or not isinstance(max_points, int):
+        return ToolError("invalid_argument", "max_points must be an integer.")
+    if not 2 <= max_points <= MAX_TRACE_POINTS:
         return ToolError(
-            "out_of_range",
-            f"max_points must be an integer from 2 to {MAX_TRACE_POINTS}.",
+            "out_of_range", f"max_points must be from 2 to {MAX_TRACE_POINTS}."
         )
     units = _units(record)
     names = _check_signals(signals, units, record)
@@ -231,7 +239,7 @@ def trace_summary(
         source_sample_count=hi - lo,
         source_sample_interval_ms=float(time[1] - time[0]),
         method="all samples" if len(picked) == hi - lo else "min-max per bucket",
-        time_ms=tuple(_round(t) for t in time[lo:hi][picked]),
+        time_ms=tuple(round(float(t), _TIME_DECIMALS) for t in time[lo:hi][picked]),
         signals=tuple(
             TraceSignal(
                 name=name,

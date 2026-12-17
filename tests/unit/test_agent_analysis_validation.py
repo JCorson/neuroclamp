@@ -654,6 +654,8 @@ def test_trace_summary_of_voltage_clamp_shows_the_current_in_its_unit() -> None:
         ({"end_ms": float("nan")}, "invalid_argument"),
         ({"max_points": 1}, "out_of_range"),
         ({"max_points": 501}, "out_of_range"),
+        ({"max_points": "5"}, "invalid_argument"),
+        ({"start_ms": 0.001, "end_ms": 0.002}, "out_of_range"),
         ({"sweep": 1}, "out_of_range"),
     ],
 )
@@ -682,3 +684,15 @@ def test_trace_summary_lists_the_signals_a_run_has() -> None:
 
     assert isinstance(error, ToolError)
     assert set(error.valid_values) == {"voltage", "Itotal", "stimulus"}
+
+
+def test_trace_summary_keeps_distinct_sample_times_late_in_a_long_sweep() -> None:
+    """Times past 1 s keep the resolution of the sample interval."""
+    samples = int(2_000 / DT_MS)
+    run_id = store_run([np.full(samples, -65.0)])
+
+    result = trace_summary(run_id, start_ms=1_500.0, end_ms=1_503.0)
+
+    assert not isinstance(result, ToolError), result
+    assert len(set(result.time_ms)) == len(result.time_ms) == 121
+    assert result.time_ms[1] - result.time_ms[0] == pytest.approx(DT_MS)
