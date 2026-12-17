@@ -431,9 +431,15 @@ def burst_metrics(
         index: _burst_sweep(record, index, analysis)
         for index, analysis in zip(indices, analyses)
     }
+    notes = list(record.summary.notes)
+    if any(analysis.burst_count > MAX_LISTED_VALUES for analysis in analyses):
+        notes.append(
+            f"Burst start times are thinned to {MAX_LISTED_VALUES} evenly spaced "
+            "ones where a sweep has more bursts."
+        )
     return BurstMetricsResult(
         run_id=run_id,
         selected=sweeps[selected],
         per_sweep=tuple(sweeps.values()) if per_sweep else None,
-        notes=tuple(record.summary.notes),
+        notes=tuple(notes),
     )

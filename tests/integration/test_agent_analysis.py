@@ -1,6 +1,7 @@
 """End-to-end tests of the agent analysis tools against direct library calls."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from typing import Any
 
 import numpy as np
 import pytest
@@ -28,6 +29,7 @@ from neuroclamp.constants import (
     HYPERPOLARIZATION_STEPS,
     IV_CURVE,
     NA_CHANNEL_ACTIVATION,
+    PURKINJE,
     REPETITIVE_FIRING,
     SQUID_GIANT_AXON,
     STEADY_STATE_INACTIVATION,
@@ -539,4 +541,88 @@ def test_trace_summary_keeps_the_action_potential_peak() -> None:
     assert sodium.unit == "µA/cm²"
     assert gate.unit == "1"
     assert len(result.time_ms) <= 200
+    to_jsonable(result)
+
+
+def test_fi_curve_of_a_pacemaker_reports_no_rheobase() -> None:
+    """A cell that fires without current is not given a rheobase to bracket."""
+    record = _run(run_current_clamp(PURKINJE, FI_CURVE))
+
+    result = fi_curve(record.summary.run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert any("no rheobase" in note for note in result.notes)
+    assert not any("lower min_stimulus" in note for note in result.notes)
+
+
+def test_hyperpolarization_of_a_pacemaker_flags_spontaneous_spikes() -> None:
+    """Rebound counts of a spontaneously firing cell carry a warning."""
+    record = _run(run_current_clamp(PURKINJE, HYPERPOLARIZATION_STEPS))
+
+    result = hyperpolarization(record.summary.run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert any("fires before the step" in note for note in result.notes)
+
+
+def test_hyperpolarization_of_a_quiet_cell_has_no_spontaneous_warning() -> None:
+    """A cell at rest before the step gets no spontaneous-firing note."""
+    record = _run(run_current_clamp(THALAMIC_RELAY, HYPERPOLARIZATION_STEPS))
+
+    result = hyperpolarization(record.summary.run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert not any("fires before the step" in note for note in result.notes)
+
+
+def test_inactivation_note_suggests_an_override_it_can_use() -> None:
+    """Two-pulse runs cannot use the channel-block preset, so overrides are named."""
+    record = _run(run_voltage_clamp(SQUID_GIANT_AXON, STEADY_STATE_INACTIVATION))
+
+    result = inactivation(record.summary.run_id)
+
+    assert not isinstance(result, ToolError), result
+    note = next(note for note in result.notes if "not blocked" in note)
+    assert "parameter_overrides" in note
+    assert "'g_K': 0" in note
+    assert "Na+ Channel Activation" not in note
+
+
+_EVERY_TOOL: list[tuple[Any, str, dict[str, Any]]] = [
+    (ap_metrics, "current", {"protocol_preset": REPETITIVE_FIRING}),
+    (sfa, "current", {"protocol_preset": REPETITIVE_FIRING}),
+    (burst_metrics, "current", {"protocol_preset": REPETITIVE_FIRING}),
+    (fi_curve, "current", {"protocol_preset": FI_CURVE}),
+    (hyperpolarization, "current", {"protocol_preset": HYPERPOLARIZATION_STEPS}),
+    (passive_properties, "current", {"protocol_preset": HYPERPOLARIZATION_STEPS}),
+    (membrane_test, "current", {"protocol_preset": ACTION_POTENTIAL}),
+    (impedance, "current", {"protocol_preset": FREQUENCY_RESPONSE}),
+    (iv_curve, "voltage", {"protocol_preset": IV_CURVE}),
+    (gv_curve, "voltage", {"protocol_preset": NA_CHANNEL_ACTIVATION}),
+    (inactivation, "voltage", {"protocol_preset": STEADY_STATE_INACTIVATION}),
+    (trace_summary, "current", {"protocol_preset": ACTION_POTENTIAL}),
+]
+
+
+@pytest.mark.parametrize("neuron", _PRESETS)
+@pytest.mark.parametrize(
+    "tool, mode, run", _EVERY_TOOL, ids=[tool.__name__ for tool, _, _ in _EVERY_TOOL]
+)
+def test_every_tool_result_converts_to_json(
+    tool: Callable[..., Any], mode: str, run: dict[str, Any], neuron: str
+) -> None:
+    """Each tool's result on its own protocol holds only JSON values.
+
+    Args:
+        tool: The analysis tool.
+        mode: ``"current"`` or ``"voltage"`` clamp.
+        run: Arguments of the run tool.
+        neuron: Neuron preset name.
+    """
+    runner = run_current_clamp if mode == "current" else run_voltage_clamp
+    record = _run(runner(neuron, **run))
+
+    result = tool(record.summary.run_id)
+
+    assert not isinstance(result, ToolError), result
     to_jsonable(result)

@@ -14,6 +14,8 @@ from neuroclamp import (
     ImpedanceProfile,
     PassiveProperties,
     SagPoint,
+    analyze_aps,
+    analyze_aps_from_result,
     analyze_fi,
     analyze_hyperpolarization,
     analyze_impedance,
@@ -126,6 +128,27 @@ def _fi(record: RunRecord) -> FIAnalysisResult | ToolError:
     )
 
 
+def _fires_before_stimulus(record: RunRecord, indices: list[int]) -> bool:
+    """Tell whether any of some sweeps spikes before its stimulus starts.
+
+    Such a cell fires without injected current, so spikes during or after the
+    stimulus are not all evoked by it.
+
+    Args:
+        record: The run.
+        indices: The sweeps to check.
+
+    Returns:
+        Whether a spike peaks before the stimulus in any of them.
+    """
+    start, _ = stimulus_window_ms(record)
+    return any(
+        spike.peak_time < start
+        for i in indices
+        for spike in analyze_aps_from_result(record.results[i]).spikes
+    )
+
+
 def _rheobase_note(levels: list[float], rheobase: float | None) -> str:
     """Say how precisely the steps locate the rheobase.
 
@@ -156,8 +179,9 @@ def fi_curve(run_id: str) -> FICurveResult | ToolError:
     Only spikes whose threshold falls during the step are counted, so a cell
     that fires spontaneously before or after the step does not inflate the
     curve.  The rheobase is the smallest step that evoked a spike, so it is
-    only as precise as the step size.  The F-I slope (gain) is not computed
-    until the library provides it (issue #491).
+    only as precise as the step size.  A cell that fires without injected
+    current has no rheobase, and the result says so.  The F-I slope (gain) is
+    not computed.
 
     Args:
         run_id: ID of a current-clamp Step family with at least two sweeps,
@@ -198,8 +222,19 @@ def fi_curve(run_id: str) -> FICurveResult | ToolError:
     if isinstance(analysis, ToolError):
         return analysis
     rheobase = estimate_rheobase(analysis)
+    # The library has no F-I slope (gain) yet: issue #491.
     rates = [p.mean_firing_rate for p in analysis.points if p.mean_firing_rate]
     start, end = stimulus_window_ms(record)
+    indices = list(range(record.summary.sweep_count))
+    if (rheobase is not None and rheobase <= 0) or _fires_before_stimulus(
+        record, indices
+    ):
+        rheobase_note = (
+            "The cell fires without injected current, so it has no rheobase and "
+            "the spike counts include spontaneous firing during each step."
+        )
+    else:
+        rheobase_note = _rheobase_note(levels, rheobase)
     return FICurveResult(
         run_id=run_id,
         stimulus_start_ms=start,
@@ -216,7 +251,7 @@ def fi_curve(run_id: str) -> FICurveResult | ToolError:
             )
             for p in analysis.points
         ),
-        notes=(*record.summary.notes, _rheobase_note(levels, rheobase)),
+        notes=(*record.summary.notes, rheobase_note),
     )
 
 
@@ -325,6 +360,11 @@ def hyperpolarization(
             "The sweep ends less than 50 ms after the step, so rebound spikes "
             "after its end are not counted; raise post_stimulus_duration."
         )
+    if _fires_before_stimulus(record, indices):
+        notes.append(
+            "The cell fires before the step, so rebound spike counts include "
+            "spontaneous spikes and do not by themselves show a rebound."
+        )
     return HyperpolarizationResult(
         run_id=run_id,
         sweep_count=len(points),
@@ -381,6 +421,40 @@ def _passive_record(
     )
 
 
+def _through_step(record: RunRecord, index: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return the time and voltage of a sweep from its start to its step's end.
+
+    Passive properties use only the baseline and the step, so spikes after the
+    step, such as a rebound, do not disqualify the sweep.
+
+    Args:
+        record: The run.
+        index: The sweep.
+
+    Returns:
+        Time in ms and voltage in mV, up to and including the step's end.
+    """
+    _, end = stimulus_window_ms(record)
+    result = record.results[index]
+    stop = int(np.searchsorted(result["time"], end, side="right"))
+    return result["time"][:stop], result["voltage"][:stop]
+
+
+def _silent_through_step(record: RunRecord, index: int) -> bool:
+    """Tell whether a sweep has no spike before its step ends.
+
+    Args:
+        record: The run.
+        index: The sweep.
+
+    Returns:
+        Whether the baseline and the step are free of spikes.
+    """
+    if not record.summary.sweeps[index].spike_count:
+        return True
+    return analyze_aps(*_through_step(record, index)).spike_count == 0
+
+
 def _measure_step(
     record: RunRecord, index: int
 ) -> PassiveProperties | None | ToolError:
@@ -395,11 +469,11 @@ def _measure_step(
         the analysis raised.
     """
     start, end = stimulus_window_ms(record)
-    result = record.results[index]
+    time, voltage = _through_step(record, index)
     return guarded(
         lambda: analyze_passive_properties(
-            result["time"],
-            result["voltage"],
+            time,
+            voltage,
             _levels(record)[index],
             start,
             end,
@@ -413,7 +487,8 @@ def passive_properties(
 ) -> PassivePropertiesResult | ToolError:
     """Measure input resistance, time constant and capacitance from a step.
 
-    The step must be subthreshold, with a baseline before it.  The response is
+    The baseline and the step must be free of spikes; spikes after the step,
+    such as a rebound, do not matter.  The response is
     that of the whole model, so currents active near rest, such as Ih, shape
     it as they would in a recording; ``membrane_test`` measures the passive
     membrane alone.  Absolute values in MΩ and pF are given for neurons with a
@@ -455,14 +530,16 @@ def passive_properties(
     eligible = [
         i
         for i, level in enumerate(levels)
-        if level != 0 and not record.summary.sweeps[i].spike_count
+        if level != 0 and _silent_through_step(record, i)
     ]
     if sweep is None:
         if not eligible:
             return incompatible(
-                f"Every step of run {run_id!r} either fires or injects no "
-                "current.  Run a smaller step, such as min_stimulus = "
-                "max_stimulus = -1, or call membrane_test.",
+                f"Every step of run {run_id!r} either fires before it ends or "
+                "injects no current.  Call membrane_test, which blocks the "
+                "voltage-gated channels and so works for a cell that fires "
+                "spontaneously, or run a smaller step, such as min_stimulus = "
+                "max_stimulus = -1.",
                 *presets,
             )
         index = min(eligible, key=lambda i: (abs(levels[i]), levels[i] > 0))
@@ -472,9 +549,9 @@ def passive_properties(
             return checked
         if checked not in eligible:
             return incompatible(
-                f"Sweep {checked} of run {run_id!r} fires or injects no current, "
-                "so it has no passive response.  Choose a subthreshold sweep or "
-                "leave sweep out.",
+                f"Sweep {checked} of run {run_id!r} fires before its step ends "
+                "or injects no current, so it has no passive response.  Choose a "
+                "subthreshold sweep or leave sweep out.",
                 *presets,
             )
         index = checked

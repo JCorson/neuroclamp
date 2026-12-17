@@ -99,11 +99,14 @@ def _require_step_family(
     return require_step_length(record, analysis, *protocol_presets)
 
 
-def _total_current_note(record: RunRecord) -> list[str]:
+def _total_current_note(record: RunRecord, remedy: str) -> list[str]:
     """Warn when channels other than Na⁺ add to the measured current.
 
     Args:
         record: The run.
+        remedy: How to remove the other currents, ending in a full stop.
+            ``{override}`` in it is replaced by the override key of the
+            first of them, such as ``g_K``.
 
     Returns:
         A note naming the other active channels, or no note.
@@ -115,10 +118,9 @@ def _total_current_note(record: RunRecord) -> list[str]:
     ]
     if not others:
         return []
+    remedy = remedy.replace("{override}", f"g_{others[0]}")
     return [
-        f"The current includes {', '.join(others)}, which are not blocked; the "
-        "'Na+ Channel Activation' preset blocks every channel that does not "
-        "carry Na⁺."
+        f"The current includes {', '.join(others)}, which are not blocked; {remedy}"
     ]
 
 
@@ -247,7 +249,14 @@ def gv_curve(run_id: str, per_sweep: bool = False) -> GVCurveResult | ToolError:
         )
         if per_sweep
         else None,
-        notes=(*record.summary.notes, *_total_current_note(record)),
+        notes=(
+            *record.summary.notes,
+            *_total_current_note(
+                record,
+                "the 'Na+ Channel Activation' preset blocks every channel that "
+                "does not carry Na⁺.",
+            ),
+        ),
     )
 
 
@@ -324,5 +333,12 @@ def inactivation(
         )
         if per_sweep
         else None,
-        notes=(*record.summary.notes, *_total_current_note(record)),
+        notes=(
+            *record.summary.notes,
+            *_total_current_note(
+                record,
+                "to remove them, run again with parameter_overrides that set "
+                "their conductances to 0, such as {'{override}': 0}.",
+            ),
+        ),
     )

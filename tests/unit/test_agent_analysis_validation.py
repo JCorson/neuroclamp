@@ -404,7 +404,8 @@ def test_passive_properties_reject_runs_without_a_passive_step(
         kwargs: How the stored run differs from a subthreshold step.
         sweep: The sweep asked for.
     """
-    run_id = store_run([_rc_step(-5.0)], levels=[-0.5], **kwargs)
+    trace = _spike_train([50.0]) if "spike_counts" in kwargs else _rc_step(-5.0)
+    run_id = store_run([trace], levels=[-0.5], **kwargs)
 
     error = passive_properties(run_id, sweep=sweep)
 
@@ -732,3 +733,17 @@ def test_step_tools_reject_a_step_too_short_to_measure(
     assert isinstance(error, ToolError)
     assert error.error == "incompatible_run"
     assert "stimulus_duration" in error.message
+
+
+def test_passive_properties_ignore_a_spike_after_the_step() -> None:
+    """A rebound spike after the step leaves the step's passive response usable."""
+    trace = _rc_step(-5.0)
+    rebound = _spike_train([118.0])
+    after = np.arange(_SAMPLES) * DT_MS >= 110.0
+    trace[after] = rebound[after]
+    run_id = store_run([trace], levels=[-0.5], spike_counts=[1])
+
+    result = passive_properties(run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert result.input_resistance_kohm_cm2 == pytest.approx(10.0, rel=1e-2)
