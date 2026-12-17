@@ -305,6 +305,186 @@ class RunSummary:
     ok: bool = True
 
 
+@dataclass(frozen=True)
+class APSweepMetrics:
+    """Action-potential measurements of one sweep.
+
+    Attributes:
+        sweep_index: Position of the sweep in the run.
+        stimulus_ua_per_cm2: Step current of the sweep in µA/cm², or ``None``
+            for a waveform without a step level.
+        spike_count: Spikes in the whole sweep.
+        mean_threshold_mv: Mean voltage in mV at which dV/dt first exceeds
+            20 mV/ms.
+        mean_peak_mv: Mean peak voltage in mV.
+        mean_rise_time_ms: Mean time from threshold to peak in ms.
+        mean_half_width_ms: Mean width in ms at half the threshold-to-peak
+            amplitude.
+        mean_ahp_minimum_mv: Mean lowest voltage in mV after each spike, of
+            the spikes followed by a trough; ``None`` when none is.
+        mean_isi_ms: Mean inter-spike interval in ms; ``None`` below two
+            spikes.
+        firing_rate_hz: ``1000 / mean_isi_ms`` in Hz; ``None`` below two
+            spikes.
+    """
+
+    sweep_index: int
+    stimulus_ua_per_cm2: float | None
+    spike_count: int
+    mean_threshold_mv: float | None
+    mean_peak_mv: float | None
+    mean_rise_time_ms: float | None
+    mean_half_width_ms: float | None
+    mean_ahp_minimum_mv: float | None
+    mean_isi_ms: float | None
+    firing_rate_hz: float | None
+
+
+@dataclass(frozen=True)
+class APMetricsResult:
+    """Action-potential shape measured over one sweep or pooled over several.
+
+    Attributes:
+        run_id: The run analyzed.
+        sweep_indices: The sweeps whose spikes were measured.
+        spike_count: Spikes in those sweeps together.
+        mean_threshold_mv: Mean threshold voltage in mV over every spike.
+        mean_peak_mv: Mean peak voltage in mV over every spike.
+        mean_rise_time_ms: Mean threshold-to-peak time in ms over every spike.
+        mean_half_width_ms: Mean half-amplitude width in ms over every spike.
+        mean_ahp_minimum_mv: Mean lowest voltage in mV after a spike, over the
+            spikes followed by a trough; ``None`` when none is.
+        mean_isi_ms: Mean inter-spike interval in ms of a single analyzed
+            sweep; ``None`` for several sweeps or below two spikes.
+        firing_rate_hz: ``1000 / mean_isi_ms`` in Hz, under the same
+            conditions as ``mean_isi_ms``.
+        per_sweep: The same measurements for each analyzed sweep, when asked
+            for.
+        notes: Caveats that affect how the results read.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    sweep_indices: tuple[int, ...]
+    spike_count: int
+    mean_threshold_mv: float | None
+    mean_peak_mv: float | None
+    mean_rise_time_ms: float | None
+    mean_half_width_ms: float | None
+    mean_ahp_minimum_mv: float | None
+    mean_isi_ms: float | None
+    firing_rate_hz: float | None
+    per_sweep: tuple[APSweepMetrics, ...] | None
+    notes: tuple[str, ...]
+    ok: bool = True
+
+
+@dataclass(frozen=True)
+class SFASweepMetrics:
+    """Spike-frequency adaptation of one sweep.
+
+    Attributes:
+        sweep_index: Position of the sweep in the run.
+        stimulus_ua_per_cm2: Step current of the sweep in µA/cm², or ``None``.
+        spike_count: Spikes in the sweep.
+        adaptation_index: ``(f_first - f_last) / f_first``, dimensionless;
+            positive when firing slows, negative when it speeds up.
+        first_instantaneous_frequency_hz: ``1000 / ISI`` of the first spike
+            pair in Hz.
+        last_instantaneous_frequency_hz: ``1000 / ISI`` of the last spike pair
+            in Hz.
+    """
+
+    sweep_index: int
+    stimulus_ua_per_cm2: float | None
+    spike_count: int
+    adaptation_index: float
+    first_instantaneous_frequency_hz: float
+    last_instantaneous_frequency_hz: float
+
+
+@dataclass(frozen=True)
+class SFAResult:
+    """Spike-frequency adaptation of a sweep.
+
+    Attributes:
+        run_id: The run analyzed.
+        selected: Adaptation of the analyzed sweep.
+        instantaneous_frequencies_hz: ``1000 / ISI`` of each spike pair of the
+            analyzed sweep in Hz, when asked for; evenly thinned to at most 100
+            values.
+        per_sweep: Adaptation of every sweep with at least two spikes, when
+            asked for.
+        notes: Caveats that affect how the results read.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    selected: SFASweepMetrics
+    instantaneous_frequencies_hz: tuple[float, ...] | None
+    per_sweep: tuple[SFASweepMetrics, ...] | None
+    notes: tuple[str, ...]
+    ok: bool = True
+
+
+@dataclass(frozen=True)
+class BurstSweepMetrics:
+    """Bursts of one sweep.
+
+    Attributes:
+        sweep_index: Position of the sweep in the run.
+        stimulus_ua_per_cm2: Step current of the sweep in µA/cm², or ``None``.
+        spike_count: Spikes in the sweep.
+        burst_count: Bursts detected.
+        unburst_spike_count: Spikes outside any burst.
+        burst_start_times_ms: Time of the first spike peak of each burst in ms
+            from the start of the sweep, at most 100.
+        mean_spikes_per_burst: Mean spikes per burst; ``None`` without bursts.
+        mean_intra_burst_frequency_hz: Mean firing rate inside multi-spike
+            bursts in Hz; ``None`` without one.
+        mean_inter_burst_interval_ms: Mean gap between bursts in ms; ``None``
+            below two bursts.
+        duty_cycle_fraction: Fraction of the sweep spent inside bursts;
+            ``None`` without bursts.
+        isi_threshold_ms: Inter-spike interval in ms below which spikes are
+            grouped into a burst.
+        threshold_method: How that threshold was chosen: ``"user"``,
+            ``"auto-histogram"`` or ``"default-fixed"``.
+    """
+
+    sweep_index: int
+    stimulus_ua_per_cm2: float | None
+    spike_count: int
+    burst_count: int
+    unburst_spike_count: int
+    burst_start_times_ms: tuple[float, ...]
+    mean_spikes_per_burst: float | None
+    mean_intra_burst_frequency_hz: float | None
+    mean_inter_burst_interval_ms: float | None
+    duty_cycle_fraction: float | None
+    isi_threshold_ms: float
+    threshold_method: str
+
+
+@dataclass(frozen=True)
+class BurstMetricsResult:
+    """Burst firing of a sweep.
+
+    Attributes:
+        run_id: The run analyzed.
+        selected: Bursts of the analyzed sweep.
+        per_sweep: Bursts of every sweep, when asked for.
+        notes: Caveats that affect how the results read.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    selected: BurstSweepMetrics
+    per_sweep: tuple[BurstSweepMetrics, ...] | None
+    notes: tuple[str, ...]
+    ok: bool = True
+
+
 def to_jsonable(result: Any) -> dict[str, Any]:
     """Convert a tool result to JSON-compatible builtins.
 
