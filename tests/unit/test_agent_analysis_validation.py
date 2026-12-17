@@ -696,3 +696,39 @@ def test_trace_summary_keeps_distinct_sample_times_late_in_a_long_sweep() -> Non
     assert not isinstance(result, ToolError), result
     assert len(set(result.time_ms)) == len(result.time_ms) == 121
     assert result.time_ms[1] - result.time_ms[0] == pytest.approx(DT_MS)
+
+
+@pytest.mark.parametrize(
+    "tool, clamp_mode, protocol_type, levels",
+    [
+        (fi_curve, "Current Clamp", "Step", [1.0, 2.0]),
+        (hyperpolarization, "Current Clamp", "Step", [-2.0, -1.0]),
+        (iv_curve, VOLTAGE_CLAMP, "Step", [-40.0, 0.0]),
+        (gv_curve, VOLTAGE_CLAMP, "Step", [-40.0, 0.0]),
+        (inactivation, VOLTAGE_CLAMP, INACTIVATION_PROTOCOL, [-80.0, -60.0]),
+    ],
+)
+def test_step_tools_reject_a_step_too_short_to_measure(
+    tool: Callable[..., Any], clamp_mode: str, protocol_type: str, levels: list[float]
+) -> None:
+    """A step without samples in its steady-state window is rejected.
+
+    Args:
+        tool: The analysis tool.
+        clamp_mode: Clamp mode of the run.
+        protocol_type: Waveform type of the run.
+        levels: Step level of each sweep.
+    """
+    run_id = store_run(
+        [np.full(_SAMPLES, -65.0)] * len(levels),
+        clamp_mode=clamp_mode,
+        protocol_type=protocol_type,
+        levels=levels,
+        params={"stimulus_duration": 0.1},
+    )
+
+    error = tool(run_id)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "incompatible_run"
+    assert "stimulus_duration" in error.message

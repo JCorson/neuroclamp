@@ -40,6 +40,7 @@ from .._runs import (
     incompatible,
     load_run,
     require_current_clamp,
+    require_step_length,
     stimulus_window_ms,
 )
 from ..registry import RunRecord
@@ -173,11 +174,7 @@ def fi_curve(run_id: str) -> FICurveResult | ToolError:
     if error is not None:
         return error
     spec = record.summary.spec
-    if (
-        spec.protocol_type != "Step"
-        or record.summary.sweep_count < 2
-        or spec.protocol_params["stimulus_duration"] <= 0
-    ):
+    if spec.protocol_type != "Step" or record.summary.sweep_count < 2:
         return incompatible(
             "An F-I curve needs a current-clamp Step family of at least two "
             f"sweeps, but {_describe(record)}.  Run run_current_clamp with "
@@ -185,6 +182,9 @@ def fi_curve(run_id: str) -> FICurveResult | ToolError:
             "max_stimulus and a positive stimulus_step.",
             FI_CURVE,
         )
+    error = require_step_length(record, "An F-I curve", FI_CURVE)
+    if error is not None:
+        return error
     levels = sorted(_levels(record))
     if levels[-1] <= 0:
         return incompatible(
@@ -295,11 +295,7 @@ def hyperpolarization(
     spec = record.summary.spec
     levels = _levels(record)
     indices = [i for i, level in enumerate(levels) if level < 0]
-    if (
-        spec.protocol_type != "Step"
-        or spec.protocol_params["stimulus_duration"] <= 0
-        or not indices
-    ):
+    if spec.protocol_type != "Step" or not indices:
         return incompatible(
             "Sag and rebound analysis needs a current-clamp Step run with at "
             f"least one negative step, but {_describe(record)} without one.  "
@@ -307,6 +303,11 @@ def hyperpolarization(
             "Steps'.",
             HYPERPOLARIZATION_STEPS,
         )
+    error = require_step_length(
+        record, "Sag and rebound analysis", HYPERPOLARIZATION_STEPS
+    )
+    if error is not None:
+        return error
 
     analysis = _hyperpolarization(record, indices)
     if isinstance(analysis, ToolError):

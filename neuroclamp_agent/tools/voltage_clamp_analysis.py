@@ -20,6 +20,7 @@ from .._runs import (
     guarded,
     incompatible,
     load_run,
+    require_step_length,
     require_voltage_clamp,
     stimulus_window_ms,
 )
@@ -87,11 +88,7 @@ def _require_step_family(
             f"{protocol_presets[0]!r}.",
             *protocol_presets,
         )
-    if (
-        spec.protocol_type != "Step"
-        or summary.sweep_count < 2
-        or spec.protocol_params["stimulus_duration"] <= 0
-    ):
+    if spec.protocol_type != "Step" or summary.sweep_count < 2:
         return incompatible(
             f"{analysis} needs a voltage-clamp Step family of at least two "
             f"sweeps, but run {summary.run_id!r} is a {spec.protocol_type} of "
@@ -99,7 +96,7 @@ def _require_step_family(
             f"protocol_preset {protocol_presets[0]!r}.",
             *protocol_presets,
         )
-    return None
+    return require_step_length(record, analysis, *protocol_presets)
 
 
 def _total_current_note(record: RunRecord) -> list[str]:
@@ -289,6 +286,11 @@ def inactivation(
             "with protocol_preset 'Steady-State Inactivation'.",
             STEADY_STATE_INACTIVATION,
         )
+    error = require_step_length(
+        record, "Steady-state inactivation", STEADY_STATE_INACTIVATION
+    )
+    if error is not None:
+        return error
     analysis = _iv(record)
     if isinstance(analysis, ToolError):
         return analysis

@@ -16,6 +16,10 @@ from neuroclamp.constants import CURRENT_CLAMP
 from .registry import RunRecord, default_registry
 from .results import ToolError
 
+#: Shortest stimulus in ms that the step analyses measure.  Their steady-state
+#: windows are the last 10 to 15 % of the step, which must hold samples.
+MIN_STEP_MS: float = 1.0
+
 #: Exceptions an analysis function may raise on a trace it cannot measure.
 _ANALYSIS_ERRORS = (ValueError, RuntimeError, FloatingPointError, ZeroDivisionError)
 
@@ -99,6 +103,31 @@ def require_voltage_clamp(
     return incompatible(
         f"{analysis} needs a voltage-clamp run, but run "
         f"{record.summary.run_id!r} is current clamp.  Run run_voltage_clamp.",
+        *protocol_presets,
+    )
+
+
+def require_step_length(
+    record: RunRecord, analysis: str, *protocol_presets: str
+) -> ToolError | None:
+    """Check that a run's stimulus is long enough to measure a steady state.
+
+    Args:
+        record: The run.
+        analysis: Name of the analysis, used in the message.
+        *protocol_presets: Protocol presets the analysis accepts.
+
+    Returns:
+        ``None`` when the stimulus lasts at least :data:`MIN_STEP_MS`,
+        otherwise the error.
+    """
+    duration = record.summary.spec.protocol_params["stimulus_duration"]
+    if duration >= MIN_STEP_MS:
+        return None
+    return incompatible(
+        f"{analysis} needs a stimulus of at least {MIN_STEP_MS:g} ms, but run "
+        f"{record.summary.run_id!r} has {duration:g} ms.  Raise "
+        "stimulus_duration, or use a protocol preset.",
         *protocol_presets,
     )
 
