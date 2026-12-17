@@ -7,14 +7,17 @@ import numpy as np
 import pytest
 
 from neuroclamp import analyze_aps_from_result
-from neuroclamp.constants import VOLTAGE_CLAMP
+from neuroclamp.constants import INACTIVATION_PROTOCOL, VOLTAGE_CLAMP
 from neuroclamp_agent import (
     ToolError,
     ap_metrics,
     burst_metrics,
     default_registry,
     fi_curve,
+    gv_curve,
     hyperpolarization,
+    inactivation,
+    iv_curve,
     membrane_test,
     passive_properties,
     sfa,
@@ -413,6 +416,153 @@ def test_membrane_test_reports_a_neuron_without_leak() -> None:
     run_id = store_run([np.full(_SAMPLES, -65.0)])
 
     error = membrane_test(run_id)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "analysis_failed"
+
+
+def _inward_dips(peaks: list[float]) -> list[np.ndarray]:
+    """Build total currents that dip to a given peak during the stimulus.
+
+    Args:
+        peaks: Peak current of each sweep in µA/cm².
+
+    Returns:
+        One current trace per sweep, zero except at 20 ms.
+    """
+    currents = []
+    for peak in peaks:
+        current = np.zeros(_SAMPLES)
+        current[int(20.0 / DT_MS)] = peak
+        currents.append(current)
+    return currents
+
+
+def _vc_run(
+    levels: list[float], peaks: list[float], protocol_type: str = "Step"
+) -> str:
+    """Store a voltage-clamp run whose currents dip to the given peaks.
+
+    Args:
+        levels: Swept voltage of each sweep in mV.
+        peaks: Peak current of each sweep in µA/cm².
+        protocol_type: Waveform type.
+
+    Returns:
+        The run ID.
+    """
+    return store_run(
+        [np.full(_SAMPLES, level) for level in levels],
+        clamp_mode=VOLTAGE_CLAMP,
+        protocol_type=protocol_type,
+        levels=levels,
+        currents=_inward_dips(peaks),
+    )
+
+
+@pytest.mark.parametrize("tool", [iv_curve, gv_curve, inactivation])
+def test_voltage_clamp_tools_reject_a_current_clamp_run(
+    tool: Callable[..., Any],
+) -> None:
+    """A current-clamp run is incompatible and the error names a preset.
+
+    Args:
+        tool: The analysis tool.
+    """
+    run_id = store_run([np.full(_SAMPLES, -65.0)] * 2, levels=[1.0, 2.0])
+
+    error = tool(run_id)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "incompatible_run"
+    assert "run_voltage_clamp" in error.message
+    assert len(error.suggested_protocol_presets) == 1
+
+
+@pytest.mark.parametrize("tool", [iv_curve, gv_curve])
+def test_step_tools_point_an_inactivation_run_to_the_inactivation_tool(
+    tool: Callable[..., Any],
+) -> None:
+    """The swept voltage of a two-pulse run is the prepulse, not the step.
+
+    Args:
+        tool: The analysis tool.
+    """
+    run_id = _vc_run([-80.0, -60.0], [-1.0, -0.5], INACTIVATION_PROTOCOL)
+
+    error = tool(run_id)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "incompatible_run"
+    assert "inactivation tool" in error.message
+
+
+def test_iv_curve_rejects_a_single_step() -> None:
+    """One voltage step is not a curve."""
+    error = iv_curve(_vc_run([0.0], [-1.0]))
+
+    assert isinstance(error, ToolError)
+    assert error.error == "incompatible_run"
+
+
+def test_iv_curve_finds_the_largest_inward_current() -> None:
+    """The most negative peak and its voltage are reported."""
+    run_id = _vc_run([-40.0, -20.0, 0.0], [-1.0, -3.0, -2.0])
+
+    result = iv_curve(run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert result.largest_inward_current_ua_per_cm2 == -3.0
+    assert result.voltage_at_largest_inward_mv == -20.0
+    assert [p.voltage_mv for p in result.points] == [-40.0, -20.0, 0.0]
+    to_jsonable(result)
+
+
+def test_iv_curve_without_inward_current_reports_none() -> None:
+    """Outward-only currents have no largest inward current."""
+    result = iv_curve(_vc_run([-40.0, 0.0], [1.0, 2.0]))
+
+    assert not isinstance(result, ToolError), result
+    assert result.largest_inward_current_ua_per_cm2 is None
+    assert result.voltage_at_largest_inward_mv is None
+
+
+def test_gv_curve_needs_a_sodium_channel() -> None:
+    """A neuron without a gated Na⁺ channel has no activation curve."""
+    error = gv_curve(_vc_run([-40.0, 0.0], [-1.0, -2.0]))
+
+    assert isinstance(error, ToolError)
+    assert error.error == "analysis_failed"
+
+
+def test_inactivation_rejects_a_step_run() -> None:
+    """A step family is not a two-pulse protocol."""
+    error = inactivation(_vc_run([-80.0, -60.0], [-1.0, -0.5]))
+
+    assert isinstance(error, ToolError)
+    assert error.error == "incompatible_run"
+    assert error.suggested_protocol_presets == ("Steady-State Inactivation",)
+
+
+def test_inactivation_fits_a_known_availability_curve() -> None:
+    """Peaks that follow h∞ with V½ = -60 mV and k = 7 mV are fitted."""
+    levels = [float(v) for v in range(-120, -10, 10)]
+    peaks = [-100.0 / (1 + np.exp((v + 60.0) / 7.0)) for v in levels]
+
+    result = inactivation(_vc_run(levels, peaks, INACTIVATION_PROTOCOL), per_sweep=True)
+
+    assert not isinstance(result, ToolError), result
+    assert result.fit_converged
+    assert result.v_half_mv == pytest.approx(-60.0, abs=0.1)
+    assert result.slope_factor_mv == pytest.approx(7.0, abs=0.1)
+    assert result.per_sweep is not None
+    assert result.per_sweep[0].availability == pytest.approx(1.0)
+    to_jsonable(result)
+
+
+def test_inactivation_without_inward_current_fails() -> None:
+    """A test pulse that never draws inward current has no availability."""
+    error = inactivation(_vc_run([-80.0, -60.0], [1.0, 1.0], INACTIVATION_PROTOCOL))
 
     assert isinstance(error, ToolError)
     assert error.error == "analysis_failed"

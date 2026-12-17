@@ -6,25 +6,32 @@ import numpy as np
 import pytest
 
 from neuroclamp import (
+    IVAnalysisResult,
     analyze_aps_from_result,
     analyze_bursts_from_result,
     analyze_fi,
     analyze_hyperpolarization,
+    analyze_iv,
     analyze_passive_properties,
+    compute_gv,
     compute_sfa,
     estimate_rheobase,
     run_membrane_test,
 )
+from neuroclamp.analysis import compute_inactivation
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CORTICAL_PYRAMIDAL,
     FI_CURVE,
     HYPERPOLARIZATION_STEPS,
     IV_CURVE,
+    NA_CHANNEL_ACTIVATION,
     REPETITIVE_FIRING,
     SQUID_GIANT_AXON,
+    STEADY_STATE_INACTIVATION,
     THALAMIC_RELAY,
 )
+from neuroclamp.presets import carries_sodium
 from neuroclamp_agent import (
     RunRecord,
     RunSummary,
@@ -33,7 +40,10 @@ from neuroclamp_agent import (
     burst_metrics,
     default_registry,
     fi_curve,
+    gv_curve,
     hyperpolarization,
+    inactivation,
+    iv_curve,
     membrane_test,
     passive_properties,
     run_current_clamp,
@@ -352,3 +362,115 @@ def test_fi_curve_rejects_a_voltage_clamp_run() -> None:
     assert isinstance(error, ToolError)
     assert error.error == "incompatible_run"
     assert error.suggested_protocol_presets == (FI_CURVE,)
+
+
+def _iv_of(record: RunRecord) -> IVAnalysisResult:
+    """Run the library's I-V analysis on a voltage-clamp run.
+
+    Args:
+        record: The run.
+
+    Returns:
+        The I-V analysis.
+    """
+    levels = [float(sweep.stimulus or 0.0) for sweep in record.summary.sweeps]
+    return analyze_iv(
+        record.results[0]["time"],
+        [result["Itotal"] for result in record.results],
+        levels,
+        *_window(record),
+    )
+
+
+@pytest.mark.parametrize("neuron", _PRESETS)
+def test_iv_curve_matches_the_library(neuron: str) -> None:
+    """Every point equals that of ``analyze_iv``.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    record = _run(run_voltage_clamp(neuron, IV_CURVE))
+    expected = _iv_of(record)
+
+    result = iv_curve(record.summary.run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert [p.voltage_mv for p in result.points] == expected.voltage_steps
+    assert [p.peak_inward_current_ua_per_cm2 for p in result.points] == (
+        pytest.approx(expected.peak_inward_currents)
+    )
+    assert [p.steady_state_current_ua_per_cm2 for p in result.points] == (
+        pytest.approx(expected.steady_state_currents)
+    )
+    assert result.largest_inward_current_ua_per_cm2 == pytest.approx(
+        min(expected.peak_inward_currents)
+    )
+    to_jsonable(result)
+
+
+@pytest.mark.parametrize("neuron", _PRESETS)
+def test_gv_curve_matches_the_library(neuron: str) -> None:
+    """The Boltzmann fit equals that of ``compute_gv`` with the Na⁺ reversal.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    record = _run(run_voltage_clamp(neuron, NA_CHANNEL_ACTIVATION))
+    channel = next(
+        ch
+        for ch in record.neuron.channels
+        if carries_sodium(ch) and ch.gating_variables
+    )
+    expected = compute_gv(_iv_of(record), channel.reversal_potential(record.neuron))
+    assert expected.boltzmann.converged
+
+    result = gv_curve(record.summary.run_id, per_sweep=True)
+
+    assert not isinstance(result, ToolError), result
+    assert result.sodium_channel == channel.name
+    assert result.v_half_mv == pytest.approx(expected.boltzmann.v_half)
+    assert result.slope_factor_mv == pytest.approx(expected.boltzmann.k)
+    assert result.point_count == len(expected.points)
+    assert not any("not blocked" in note for note in result.notes)
+    to_jsonable(result)
+
+
+def test_gv_curve_of_an_unblocked_run_says_so() -> None:
+    """Without the channel block, the note names the channels in the current."""
+    record = _run(run_voltage_clamp(SQUID_GIANT_AXON, IV_CURVE))
+
+    result = gv_curve(record.summary.run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert any("not blocked" in note for note in result.notes)
+
+
+@pytest.mark.parametrize("neuron", _PRESETS)
+def test_inactivation_matches_the_library(neuron: str) -> None:
+    """The h∞ fit equals that of ``compute_inactivation``.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    record = _run(run_voltage_clamp(neuron, STEADY_STATE_INACTIVATION))
+    expected = compute_inactivation(_iv_of(record))
+    assert expected.boltzmann.converged
+
+    result = inactivation(record.summary.run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert result.v_half_mv == pytest.approx(expected.boltzmann.v_half)
+    assert result.slope_factor_mv == pytest.approx(expected.boltzmann.k)
+    assert result.test_pulse_voltage_mv == 0.0
+
+
+def test_iv_curve_rejects_a_current_clamp_family() -> None:
+    """An F-I run cannot give an I-V curve, and the error says what can."""
+    summary = run_current_clamp(SQUID_GIANT_AXON, FI_CURVE)
+    assert isinstance(summary, RunSummary)
+
+    error = iv_curve(summary.run_id)
+
+    assert isinstance(error, ToolError)
+    assert error.error == "incompatible_run"
+    assert error.suggested_protocol_presets == (IV_CURVE,)

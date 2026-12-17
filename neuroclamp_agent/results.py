@@ -626,6 +626,152 @@ class HyperpolarizationResult:
     ok: bool = True
 
 
+@dataclass(frozen=True)
+class IVPointResult:
+    """Current during one voltage step.
+
+    Attributes:
+        voltage_mv: Command voltage of the step in mV.
+        peak_inward_current_ua_per_cm2: Most negative total current during the
+            step in µA/cm².
+        peak_outward_current_ua_per_cm2: Most positive total current during
+            the step in µA/cm².
+        steady_state_current_ua_per_cm2: Mean total current over the last 10 %
+            of the step in µA/cm².
+    """
+
+    voltage_mv: float
+    peak_inward_current_ua_per_cm2: float
+    peak_outward_current_ua_per_cm2: float
+    steady_state_current_ua_per_cm2: float
+
+
+@dataclass(frozen=True)
+class IVCurveResult:
+    """The current-voltage curve of a voltage-step family.
+
+    Attributes:
+        run_id: The run analyzed.
+        stimulus_start_ms: Start of the measuring window in ms.
+        stimulus_end_ms: End of the measuring window in ms.
+        largest_inward_current_ua_per_cm2: Most negative peak current of any
+            step in µA/cm²; ``None`` when no step drew inward current.
+        voltage_at_largest_inward_mv: Step voltage in mV of that current, or
+            ``None``.
+        points: One point per step, by increasing voltage.
+        notes: Caveats that affect how the results read.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    stimulus_start_ms: float
+    stimulus_end_ms: float
+    largest_inward_current_ua_per_cm2: float | None
+    voltage_at_largest_inward_mv: float | None
+    points: tuple[IVPointResult, ...]
+    notes: tuple[str, ...]
+    ok: bool = True
+
+
+@dataclass(frozen=True)
+class GVPointResult:
+    """Na⁺ conductance at one voltage step.
+
+    Attributes:
+        voltage_mv: Command voltage of the step in mV.
+        conductance_ms_per_cm2: Chord conductance ``I_peak / (V - E_Na)`` in
+            mS/cm².
+        g_normalized: Conductance divided by the largest one, dimensionless.
+    """
+
+    voltage_mv: float
+    conductance_ms_per_cm2: float
+    g_normalized: float
+
+
+@dataclass(frozen=True)
+class GVCurveResult:
+    """The Na⁺ activation (conductance-voltage) curve of a voltage-step family.
+
+    Attributes:
+        run_id: The run analyzed.
+        sodium_channel: The Na⁺ channel whose reversal potential is used.
+        reversal_potential_mv: That channel's reversal potential in mV.
+        max_conductance_ms_per_cm2: Largest chord conductance in mS/cm².
+        fit_converged: Whether the Boltzmann fit converged.
+        v_half_mv: Half-activation voltage in mV of the fitted
+            ``1 / (1 + exp(-(V - v_half) / k))``; ``None`` when the fit did
+            not converge.
+        slope_factor_mv: Slope factor ``k`` in mV, positive; ``None`` when the
+            fit did not converge.
+        point_count: Steps used, excluding those within 5 mV of the reversal
+            potential or without inward current.
+        per_sweep: The conductance at each used step, when asked for.
+        notes: Caveats that affect how the results read.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    sodium_channel: str
+    reversal_potential_mv: float
+    max_conductance_ms_per_cm2: float
+    fit_converged: bool
+    v_half_mv: float | None
+    slope_factor_mv: float | None
+    point_count: int
+    per_sweep: tuple[GVPointResult, ...] | None
+    notes: tuple[str, ...]
+    ok: bool = True
+
+
+@dataclass(frozen=True)
+class InactivationPointResult:
+    """Channel availability after one conditioning prepulse.
+
+    Attributes:
+        prepulse_voltage_mv: Conditioning prepulse voltage in mV.
+        peak_inward_current_ua_per_cm2: Most negative current during the test
+            pulse in µA/cm².
+        availability: That current divided by the largest one, dimensionless
+            and between 0 and 1.
+    """
+
+    prepulse_voltage_mv: float
+    peak_inward_current_ua_per_cm2: float
+    availability: float
+
+
+@dataclass(frozen=True)
+class InactivationResult:
+    """The steady-state inactivation (h∞) curve of a two-pulse protocol.
+
+    Attributes:
+        run_id: The run analyzed.
+        test_pulse_voltage_mv: Voltage of the test pulse in mV.
+        largest_peak_inward_current_ua_per_cm2: Most negative test-pulse
+            current of any prepulse in µA/cm².
+        fit_converged: Whether the Boltzmann fit converged.
+        v_half_mv: Half-inactivation voltage in mV of the fitted
+            ``1 / (1 + exp((V - v_half) / k))``; ``None`` when the fit did not
+            converge.
+        slope_factor_mv: Slope factor ``k`` in mV, positive although the curve
+            decreases; ``None`` when the fit did not converge.
+        per_sweep: The availability after each prepulse, when asked for.
+        notes: Caveats that affect how the results read.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    test_pulse_voltage_mv: float
+    largest_peak_inward_current_ua_per_cm2: float
+    fit_converged: bool
+    v_half_mv: float | None
+    slope_factor_mv: float | None
+    per_sweep: tuple[InactivationPointResult, ...] | None
+    notes: tuple[str, ...]
+    ok: bool = True
+
+
 def to_jsonable(result: Any) -> dict[str, Any]:
     """Convert a tool result to JSON-compatible builtins.
 
