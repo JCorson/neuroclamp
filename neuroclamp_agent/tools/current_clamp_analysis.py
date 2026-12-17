@@ -155,7 +155,8 @@ def fi_curve(run_id: str) -> FICurveResult | ToolError:
     Only spikes whose threshold falls during the step are counted, so a cell
     that fires spontaneously before or after the step does not inflate the
     curve.  The rheobase is the smallest step that evoked a spike, so it is
-    only as precise as the step size.  The F-I slope (gain) is not computed.
+    only as precise as the step size.  The F-I slope (gain) is not computed
+    until the library provides it (issue #491).
 
     Args:
         run_id: ID of a current-clamp Step family with at least two sweeps,
