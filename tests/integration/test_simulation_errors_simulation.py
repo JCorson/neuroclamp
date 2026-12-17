@@ -128,10 +128,10 @@ def _calcium_channel_neuron(*, dynamics: bool) -> Neuron:
     [
         lambda n: nc.simulate_current_clamp(n, _STIMULUS),
         lambda n: nc.simulate_voltage_clamp(n, _COMMAND),
-        lambda n: list(nc.simulate_current_clamp_batch(n, [_STIMULUS])),
-        lambda n: list(nc.simulate_voltage_clamp_batch(n, [_COMMAND])),
+        lambda n: nc.simulate_current_clamp(n, np.stack([_STIMULUS])),
+        lambda n: nc.simulate_voltage_clamp(n, np.stack([_COMMAND])),
     ],
-    ids=["current", "voltage", "current-batch", "voltage-batch"],
+    ids=["current", "voltage", "current-family", "voltage-family"],
 )
 def test_custom_rate_raises_a_type_error_naming_the_gate(run) -> None:
     """A rate not built from the expression forms cannot be simulated.
@@ -151,12 +151,18 @@ def test_undeclared_calcium_dependent_rate_is_rejected() -> None:
 
 
 def test_mismatched_gating_state_is_rejected() -> None:
-    """A from-state run with the wrong gate names raises ``ValueError``."""
+    """A run from an explicit state with the wrong gate names raises ``ValueError``."""
     neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
     with pytest.raises(ValueError, match="gating_state keys"):
-        nc.simulate_current_clamp_from_state(neuron, _STIMULUS, -65.0, {"m": 0.05})
+        nc.simulate_current_clamp(
+            neuron, _STIMULUS, initial_state=nc.ClampState(V=-65.0, gating={"m": 0.05})
+        )
     with pytest.raises(ValueError, match="gating_state keys"):
-        nc.simulate_voltage_clamp_from_state(neuron, _COMMAND, {"m": 0.05})
+        nc.simulate_voltage_clamp(
+            neuron,
+            _COMMAND,
+            initial_state=nc.ClampState(V=float(_COMMAND[0]), gating={"m": 0.05}),
+        )
 
 
 def test_duplicate_gate_names_are_reported() -> None:
@@ -179,7 +185,9 @@ def test_duplicate_gate_names_are_reported() -> None:
         )
     )
     with pytest.raises(ValueError, match="unique across channels"):
-        nc.simulate_current_clamp_from_state(neuron, _STIMULUS, -65.0, {"n": 0.3})
+        nc.simulate_current_clamp(
+            neuron, _STIMULUS, initial_state=nc.ClampState(V=-65.0, gating={"n": 0.3})
+        )
 
 
 @pytest.mark.parametrize("dynamics", [True, False], ids=["dynamics", "constant"])

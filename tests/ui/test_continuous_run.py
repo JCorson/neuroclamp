@@ -14,22 +14,6 @@ from neuroclamp_ui.state.simulation import _continuous_run  # noqa: E402
 _HH = "Squid Giant Axon (Classic HH)"
 
 
-def _end_state(
-    neuron: neuroclamp.Neuron, result: np.ndarray
-) -> tuple[float, dict[str, float], float]:
-    """Return the final ``(V, gating_state, ca_i)`` of a run.
-
-    Args:
-        neuron: The simulated neuron.
-        result: Its simulation result.
-
-    Returns:
-        The state continuous mode carries into the next iteration.
-    """
-    gates = {gv.name: float(result[gv.name][-1]) for gv in neuron.all_gating_variables}
-    return float(result["voltage"][-1]), gates, neuron.Ca_in
-
-
 @pytest.mark.parametrize(
     ("mode", "stimulus", "fresh"),
     [
@@ -63,11 +47,11 @@ def test_later_iterations_resume_where_the_previous_one_ended(mode, stimulus) ->
     """
     neuron = neuroclamp.NEURON_PRESETS[_HH]()
     first = _continuous_run(mode, neuron, stimulus, None)()
-    v_end, gates_end, ca_end = _end_state(neuron, first)
+    end = neuroclamp.final_state(first, neuron)
 
-    second = _continuous_run(mode, neuron, stimulus, (v_end, gates_end, ca_end))()
+    second = _continuous_run(mode, neuron, stimulus, end)()
 
-    for name, value in gates_end.items():
+    for name, value in end.gating.items():
         assert second[name][0] == pytest.approx(value)
     if mode == CURRENT_CLAMP:
-        assert second["voltage"][0] == pytest.approx(v_end)
+        assert second["voltage"][0] == pytest.approx(end.V)

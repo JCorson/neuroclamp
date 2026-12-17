@@ -14,7 +14,7 @@ from neuroclamp.analysis.burst_metrics import (
     analyze_bursts,
     analyze_bursts_from_result,
 )
-from neuroclamp.clamp_simulations import simulate_batch, simulate_current_clamp
+from neuroclamp.clamp_simulations import simulate_current_clamp
 from neuroclamp.constants import (
     HYPERPOLARIZATION_STEPS,
     PURKINJE,
@@ -284,8 +284,8 @@ def test_trn_hyperpolarization_steps_protocol_produces_burst_per_sweep() -> None
     protocol:
     - Build the protocol via :func:`build_protocol_from_preset` with the
       TRN-specific overrides
-    - Simulate every sweep through :func:`simulate_batch` (the multi-sweep
-      executor used by the UI's run handler)
+    - Simulate every sweep through :func:`simulate_current_clamp` (the call
+      the UI's run handler makes)
     - Analyze APs per sweep with :func:`analyze_aps`
 
     For each sweep at -1.2 to -2.0 µA/cm², asserts a post-release LTS rebound
@@ -302,9 +302,7 @@ def test_trn_hyperpolarization_steps_protocol_produces_burst_per_sweep() -> None
         f"Expected 5 sweeps for TRN HYPERPOLARIZATION_STEPS, got {protocol.shape[0]}"
     )
 
-    results = list(
-        simulate_batch(neuron, [sweep for sweep in protocol], simulate_current_clamp)
-    )
+    results = list(simulate_current_clamp(neuron, protocol))
 
     # Sweeps are min-to-max in current amplitude: index 0 is deepest (-2.0).
     # Verify deeper sweeps (-2.0, -1.6, -1.2) all produce HP92-shape bursts.

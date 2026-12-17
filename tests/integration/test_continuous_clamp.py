@@ -1,6 +1,6 @@
-"""Tests for simulate_current_clamp_from_state and simulate_voltage_clamp_from_state.
+"""Tests for starting a simulation from an explicit ``initial_state``.
 
-These functions power the continuous simulation loop in the UI, carrying terminal
+This powers the continuous simulation loop in the UI, carrying terminal
 neuron state across loop iterations to provide true physiological continuity.
 """
 
@@ -8,11 +8,10 @@ import numpy as np
 import pytest
 
 from neuroclamp.clamp_simulations import (
+    ClampState,
     _initialize_gating_variables,
     simulate_current_clamp,
-    simulate_current_clamp_from_state,
     simulate_voltage_clamp,
-    simulate_voltage_clamp_from_state,
 )
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 
@@ -46,11 +45,11 @@ def _make_voltage_steps(duration_ms: float, voltage: float = -70.0) -> np.ndarra
 
 
 # ---------------------------------------------------------------------------
-# Current clamp _from_state tests
+# Current clamp initial_state tests
 # ---------------------------------------------------------------------------
 
 
-def test_cc_from_state_voltage_continuity(hh_model):
+def test_cc_initial_state_voltage_continuity(hh_model):
     """Terminal V of run 1 equals initial V at t=0 of run 2.
 
     Splitting a simulation into two halves and passing terminal state as
@@ -69,17 +68,14 @@ def test_cc_from_state_voltage_continuity(hh_model):
     ]
     last_gating = {col: float(df1[col][-1]) for col in gating_cols}
 
-    df2 = simulate_current_clamp_from_state(
-        hh_model,
-        stimulus,
-        initial_V=last_V,
-        initial_gating_state=last_gating,
+    df2 = simulate_current_clamp(
+        hh_model, stimulus, initial_state=ClampState(V=last_V, gating=last_gating)
     )
 
     assert df2["voltage"][0] == pytest.approx(last_V)
 
 
-def test_cc_from_state_gating_continuity(hh_model):
+def test_cc_initial_state_gating_continuity(hh_model):
     """Terminal gating state of run 1 equals initial gating state at t=0 of run 2.
 
     Verifies that all classic gating variables (n, m, h) are faithfully
@@ -98,18 +94,17 @@ def test_cc_from_state_gating_continuity(hh_model):
     ]
     last_gating = {col: float(df1[col][-1]) for col in gating_cols}
 
-    df2 = simulate_current_clamp_from_state(
+    df2 = simulate_current_clamp(
         hh_model,
         stimulus,
-        initial_V=float(df1["voltage"][-1]),
-        initial_gating_state=last_gating,
+        initial_state=ClampState(V=float(df1["voltage"][-1]), gating=last_gating),
     )
 
     for col, val in last_gating.items():
         assert df2[col][0] == pytest.approx(val, abs=1e-9)
 
 
-def test_cc_from_state_split_matches_full_run(hh_model):
+def test_cc_initial_state_split_matches_full_run(hh_model):
     """Splitting a run into two halves via from_state reproduces a single full run.
 
     Concatenating a first-half run (fresh initial conditions) with a second-half
@@ -130,11 +125,10 @@ def test_cc_from_state_split_matches_full_run(hh_model):
     ]
     last_gating = {col: float(df1[col][-1]) for col in gating_cols}
 
-    df2 = simulate_current_clamp_from_state(
+    df2 = simulate_current_clamp(
         hh_model,
         half,
-        initial_V=float(df1["voltage"][-1]),
-        initial_gating_state=last_gating,
+        initial_state=ClampState(V=float(df1["voltage"][-1]), gating=last_gating),
     )
 
     # The terminal values of the split run and the full run must match.
@@ -143,23 +137,22 @@ def test_cc_from_state_split_matches_full_run(hh_model):
         assert df2[col][-1] == pytest.approx(df_full[col][-1], abs=1e-6)
 
 
-def test_cc_from_state_empty_raises(hh_model):
-    """simulate_current_clamp_from_state raises ValueError for empty stimulus.
+def test_cc_initial_state_empty_raises(hh_model):
+    """An empty stimulus is rejected when an initial state is given.
 
     Ensures that the same input validation as simulate_current_clamp is
-    preserved in the _from_state variant.
+    preserved in the ``initial_state`` path.
     """
     gating = _initialize_gating_variables(hh_model, hh_model.v_rest)
     with pytest.raises(ValueError, match="must not be empty"):
-        simulate_current_clamp_from_state(
+        simulate_current_clamp(
             hh_model,
             np.array([]),
-            initial_V=hh_model.v_rest,
-            initial_gating_state=gating,
+            initial_state=ClampState(V=hh_model.v_rest, gating=gating),
         )
 
 
-def test_cc_from_state_mismatched_gating_keys_raises(hh_model):
+def test_cc_initial_state_mismatched_gating_keys_raises(hh_model):
     """Passing gating_state with wrong keys raises ValueError.
 
     Guards against a stale gating dict from a different neuron (e.g. after a
@@ -170,29 +163,27 @@ def test_cc_from_state_mismatched_gating_keys_raises(hh_model):
     gating = _initialize_gating_variables(hh_model, hh_model.v_rest)
     bad = {**gating, "r": 0.5}  # extra key absent from HH gating variables
     with pytest.raises(ValueError, match="gating_state keys do not match"):
-        simulate_current_clamp_from_state(
+        simulate_current_clamp(
             hh_model,
             _make_steps(1.0),
-            initial_V=hh_model.v_rest,
-            initial_gating_state=bad,
+            initial_state=ClampState(V=hh_model.v_rest, gating=bad),
         )
 
     del gating[next(iter(gating))]  # drop one required key
     with pytest.raises(ValueError, match="gating_state keys do not match"):
-        simulate_current_clamp_from_state(
+        simulate_current_clamp(
             hh_model,
             _make_steps(1.0),
-            initial_V=hh_model.v_rest,
-            initial_gating_state=gating,
+            initial_state=ClampState(V=hh_model.v_rest, gating=gating),
         )
 
 
 # ---------------------------------------------------------------------------
-# Voltage clamp _from_state tests
+# Voltage clamp initial_state tests
 # ---------------------------------------------------------------------------
 
 
-def test_vc_from_state_gating_continuity(hh_model):
+def test_vc_initial_state_gating_continuity(hh_model):
     """Terminal gating state of run 1 equals initial gating state at t=0 of run 2.
 
     Verifies that voltage clamp gating state is faithfully carried forward.
@@ -209,17 +200,17 @@ def test_vc_from_state_gating_continuity(hh_model):
     ]
     last_gating = {col: float(df1[col][-1]) for col in gating_cols}
 
-    df2 = simulate_voltage_clamp_from_state(
+    df2 = simulate_voltage_clamp(
         hh_model,
         protocol,
-        initial_gating_state=last_gating,
+        initial_state=ClampState(V=float(protocol[0]), gating=last_gating),
     )
 
     for col, val in last_gating.items():
         assert df2[col][0] == pytest.approx(val, abs=1e-9)
 
 
-def test_vc_from_state_split_matches_full_run(hh_model):
+def test_vc_initial_state_split_matches_full_run(hh_model):
     """Splitting a voltage clamp run into two halves via from_state matches a full run.
 
     Concatenating first-half and second-half runs via from_state must reproduce
@@ -240,32 +231,30 @@ def test_vc_from_state_split_matches_full_run(hh_model):
     ]
     last_gating = {col: float(df1[col][-1]) for col in gating_cols}
 
-    df2 = simulate_voltage_clamp_from_state(
-        hh_model,
-        half,
-        initial_gating_state=last_gating,
+    df2 = simulate_voltage_clamp(
+        hh_model, half, initial_state=ClampState(V=float(half[0]), gating=last_gating)
     )
 
     for col in gating_cols:
         assert df2[col][-1] == pytest.approx(df_full[col][-1], abs=1e-6)
 
 
-def test_vc_from_state_empty_raises(hh_model):
-    """simulate_voltage_clamp_from_state raises ValueError for empty protocol.
+def test_vc_initial_state_empty_raises(hh_model):
+    """An empty protocol is rejected when an initial state is given.
 
     Ensures that the same input validation as simulate_voltage_clamp is
-    preserved in the _from_state variant.
+    preserved in the ``initial_state`` path.
     """
     gating = _initialize_gating_variables(hh_model, hh_model.v_rest)
     with pytest.raises(ValueError, match="must not be empty"):
-        simulate_voltage_clamp_from_state(
+        simulate_voltage_clamp(
             hh_model,
             np.array([]),
-            initial_gating_state=gating,
+            initial_state=ClampState(V=hh_model.v_rest, gating=gating),
         )
 
 
-def test_vc_from_state_mismatched_gating_keys_raises(hh_model):
+def test_vc_initial_state_mismatched_gating_keys_raises(hh_model):
     """Passing gating_state with wrong keys raises ValueError.
 
     Same contract as the current-clamp variant: the set of gating keys must
@@ -275,23 +264,23 @@ def test_vc_from_state_mismatched_gating_keys_raises(hh_model):
     gating = _initialize_gating_variables(hh_model, hh_model.v_rest)
     bad = {**gating, "r": 0.5}
     with pytest.raises(ValueError, match="gating_state keys do not match"):
-        simulate_voltage_clamp_from_state(
+        simulate_voltage_clamp(
             hh_model,
             _make_voltage_steps(1.0),
-            initial_gating_state=bad,
+            initial_state=ClampState(V=hh_model.v_rest, gating=bad),
         )
 
     del gating[next(iter(gating))]
     with pytest.raises(ValueError, match="gating_state keys do not match"):
-        simulate_voltage_clamp_from_state(
+        simulate_voltage_clamp(
             hh_model,
             _make_voltage_steps(1.0),
-            initial_gating_state=gating,
+            initial_state=ClampState(V=hh_model.v_rest, gating=gating),
         )
 
 
 # ---------------------------------------------------------------------------
-# Multi-iteration sequential _from_state tests (continuous loop simulation)
+# Multi-iteration sequential initial_state tests (continuous loop simulation)
 # ---------------------------------------------------------------------------
 
 
@@ -318,7 +307,7 @@ def _extract_terminal_vc_state(df, hh_model):
 
 
 def test_cc_three_iteration_loop_state_continuity(hh_model):
-    """Three chained CC _from_state calls maintain junction continuity.
+    """Three chained CC resumed calls maintain junction continuity.
 
     Simulates three consecutive iterations of the continuous loop.  At each
     junction the terminal voltage and gating state of iteration N must equal
@@ -331,8 +320,8 @@ def test_cc_three_iteration_loop_state_continuity(hh_model):
     last_V1, last_gating1 = _extract_terminal_cc_state(df1, hh_model)
 
     # Iteration 2 — carry forward from iteration 1
-    df2 = simulate_current_clamp_from_state(
-        hh_model, stimulus, initial_V=last_V1, initial_gating_state=last_gating1
+    df2 = simulate_current_clamp(
+        hh_model, stimulus, initial_state=ClampState(V=last_V1, gating=last_gating1)
     )
     assert df2["voltage"][0] == pytest.approx(last_V1)
     for col, val in last_gating1.items():
@@ -341,8 +330,8 @@ def test_cc_three_iteration_loop_state_continuity(hh_model):
     last_V2, last_gating2 = _extract_terminal_cc_state(df2, hh_model)
 
     # Iteration 3 — carry forward from iteration 2
-    df3 = simulate_current_clamp_from_state(
-        hh_model, stimulus, initial_V=last_V2, initial_gating_state=last_gating2
+    df3 = simulate_current_clamp(
+        hh_model, stimulus, initial_state=ClampState(V=last_V2, gating=last_gating2)
     )
     assert df3["voltage"][0] == pytest.approx(last_V2)
     for col, val in last_gating2.items():
@@ -352,7 +341,7 @@ def test_cc_three_iteration_loop_state_continuity(hh_model):
 def test_cc_three_iteration_loop_matches_full_run(hh_model):
     """Three chained CC iterations match a single equivalent full run.
 
-    Running three back-to-back _from_state iterations over a zero-current
+    Running three back-to-back resumed iterations over a zero-current
     stimulus must produce the same terminal state as a single run of three
     times the duration (zero current keeps the membrane at rest throughout).
     """
@@ -364,13 +353,13 @@ def test_cc_three_iteration_loop_matches_full_run(hh_model):
     df1 = simulate_current_clamp(hh_model, segment)
     last_V1, last_gating1 = _extract_terminal_cc_state(df1, hh_model)
 
-    df2 = simulate_current_clamp_from_state(
-        hh_model, segment, initial_V=last_V1, initial_gating_state=last_gating1
+    df2 = simulate_current_clamp(
+        hh_model, segment, initial_state=ClampState(V=last_V1, gating=last_gating1)
     )
     last_V2, last_gating2 = _extract_terminal_cc_state(df2, hh_model)
 
-    df3 = simulate_current_clamp_from_state(
-        hh_model, segment, initial_V=last_V2, initial_gating_state=last_gating2
+    df3 = simulate_current_clamp(
+        hh_model, segment, initial_state=ClampState(V=last_V2, gating=last_gating2)
     )
     last_V3, last_gating3 = _extract_terminal_cc_state(df3, hh_model)
 
@@ -381,7 +370,7 @@ def test_cc_three_iteration_loop_matches_full_run(hh_model):
 
 
 def test_vc_three_iteration_loop_state_continuity(hh_model):
-    """Three chained VC _from_state calls maintain junction continuity.
+    """Three chained VC resumed calls maintain junction continuity.
 
     Simulates three consecutive voltage-clamp iterations.  At each junction
     the terminal gating state of iteration N must equal the initial gating
@@ -394,8 +383,10 @@ def test_vc_three_iteration_loop_state_continuity(hh_model):
     last_gating1 = _extract_terminal_vc_state(df1, hh_model)
 
     # Iteration 2
-    df2 = simulate_voltage_clamp_from_state(
-        hh_model, protocol, initial_gating_state=last_gating1
+    df2 = simulate_voltage_clamp(
+        hh_model,
+        protocol,
+        initial_state=ClampState(V=float(protocol[0]), gating=last_gating1),
     )
     for col, val in last_gating1.items():
         assert df2[col][0] == pytest.approx(val, abs=1e-9)
@@ -403,8 +394,10 @@ def test_vc_three_iteration_loop_state_continuity(hh_model):
     last_gating2 = _extract_terminal_vc_state(df2, hh_model)
 
     # Iteration 3
-    df3 = simulate_voltage_clamp_from_state(
-        hh_model, protocol, initial_gating_state=last_gating2
+    df3 = simulate_voltage_clamp(
+        hh_model,
+        protocol,
+        initial_state=ClampState(V=float(protocol[0]), gating=last_gating2),
     )
     for col, val in last_gating2.items():
         assert df3[col][0] == pytest.approx(val, abs=1e-9)
@@ -413,7 +406,7 @@ def test_vc_three_iteration_loop_state_continuity(hh_model):
 def test_vc_three_iteration_loop_matches_full_run(hh_model):
     """Three chained VC iterations match a single equivalent full run.
 
-    Running three back-to-back _from_state iterations at the holding voltage
+    Running three back-to-back resumed iterations at the holding voltage
     must produce the same terminal gating state as a single run of three times
     the duration.
     """
@@ -426,13 +419,17 @@ def test_vc_three_iteration_loop_matches_full_run(hh_model):
     df1 = simulate_voltage_clamp(hh_model, segment)
     last_gating1 = _extract_terminal_vc_state(df1, hh_model)
 
-    df2 = simulate_voltage_clamp_from_state(
-        hh_model, segment, initial_gating_state=last_gating1
+    df2 = simulate_voltage_clamp(
+        hh_model,
+        segment,
+        initial_state=ClampState(V=float(segment[0]), gating=last_gating1),
     )
     last_gating2 = _extract_terminal_vc_state(df2, hh_model)
 
-    df3 = simulate_voltage_clamp_from_state(
-        hh_model, segment, initial_gating_state=last_gating2
+    df3 = simulate_voltage_clamp(
+        hh_model,
+        segment,
+        initial_state=ClampState(V=float(segment[0]), gating=last_gating2),
     )
     last_gating3 = _extract_terminal_vc_state(df3, hh_model)
 

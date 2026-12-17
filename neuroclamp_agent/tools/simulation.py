@@ -19,9 +19,7 @@ from neuroclamp import (
     analyze_aps_from_result,
     find_starting_point,
     simulate_current_clamp,
-    simulate_current_clamp_batch,
     simulate_voltage_clamp,
-    simulate_voltage_clamp_batch,
     start_at_rest,
 )
 from neuroclamp.constants import CURRENT_CLAMP, SIM_SAMPLING_FREQ, VOLTAGE_CLAMP
@@ -100,11 +98,8 @@ def _simulate(
         One result per sweep.
     """
     current = clamp_mode == CURRENT_CLAMP
-    if len(stimulus) == 1:
-        single = simulate_current_clamp if current else simulate_voltage_clamp
-        return (single(neuron, stimulus[0]),)
-    batch = simulate_current_clamp_batch if current else simulate_voltage_clamp_batch
-    return tuple(batch(neuron, stimulus))
+    simulate = simulate_current_clamp if current else simulate_voltage_clamp
+    return tuple(simulate(neuron, stimulus))
 
 
 def _summarize_sweep(

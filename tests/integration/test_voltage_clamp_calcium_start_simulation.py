@@ -60,7 +60,7 @@ def test_batch_sweeps_start_calcium_at_their_own_first_voltage(
     """
     neuron = nc.NEURON_PRESETS[preset_name]()
     sweeps = nc.build_protocol_from_preset("Steady-State Inactivation", preset_name)
-    batch = list(nc.simulate_voltage_clamp_batch(neuron, sweeps))
+    batch = nc.simulate_voltage_clamp(neuron, sweeps)
     starts = [float(result["ca_i"][0]) for result in batch]
     expected = [_voltage_clamp_initial_ca_i(neuron, float(p[0])) for p in sweeps]
     assert starts == pytest.approx(expected, rel=1e-12)
@@ -69,7 +69,7 @@ def test_batch_sweeps_start_calcium_at_their_own_first_voltage(
         np.testing.assert_array_equal(result, nc.simulate_voltage_clamp(neuron, sweep))
 
 
-def test_from_state_without_calcium_matches_a_fresh_run() -> None:
+def test_initial_state_without_calcium_matches_a_fresh_run() -> None:
     """With no Ca²⁺ given, a run from steady-state gates equals a fresh run."""
     neuron = nc.NEURON_PRESETS[THALAMIC_RELAY]()
     protocol = nc.build_protocol_from_preset("I-V Curve", THALAMIC_RELAY)[0]
@@ -78,18 +78,24 @@ def test_from_state_without_calcium_matches_a_fresh_run() -> None:
         neuron, v0, _voltage_clamp_initial_ca_i(neuron, v0)
     )
     np.testing.assert_array_equal(
-        nc.simulate_voltage_clamp_from_state(neuron, protocol, gates),
+        nc.simulate_voltage_clamp(
+            neuron,
+            protocol,
+            initial_state=nc.ClampState(V=float(protocol[0]), gating=gates),
+        ),
         nc.simulate_voltage_clamp(neuron, protocol),
     )
 
 
-def test_from_state_keeps_an_explicit_calcium() -> None:
+def test_initial_state_keeps_an_explicit_calcium() -> None:
     """An explicit starting Ca²⁺ is used as given."""
     neuron = nc.NEURON_PRESETS[THALAMIC_RELAY]()
     protocol = np.full(41, -70.0)
     gates = _initialize_gating_variables(neuron, -70.0, 2e-4)
-    result = nc.simulate_voltage_clamp_from_state(
-        neuron, protocol, gates, initial_ca_i=2e-4
+    result = nc.simulate_voltage_clamp(
+        neuron,
+        protocol,
+        initial_state=nc.ClampState(V=float(protocol[0]), gating=gates, ca_i=2e-4),
     )
     assert float(result["ca_i"][0]) == 2e-4
 

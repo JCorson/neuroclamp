@@ -42,11 +42,7 @@ def test_inactivation_curve_integration_hh_neuron(hh_model):
     prepulses = list(np.linspace(min_v, max_v, n_steps))
     protocols = [protocol_2d[i] for i in range(protocol_2d.shape[0])]
 
-    results = list(
-        neuroclamp.simulate_batch(
-            hh_model, protocols, neuroclamp.simulate_voltage_clamp
-        )
-    )
+    results = list(neuroclamp.simulate_voltage_clamp(hh_model, np.stack(protocols)))
     time = results[0]["time"]
     currents = [r["Itotal"] for r in results]
     iv = analyze_iv(time, currents, prepulses, pre_ms, pre_ms + stim_ms)

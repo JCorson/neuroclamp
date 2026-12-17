@@ -14,8 +14,6 @@ import neuroclamp
 import neuroclamp.channels
 from neuroclamp.channels import IonChannel
 from neuroclamp.clamp_simulations import (
-    SimulationResult,
-    simulate_current_clamp,
     simulate_voltage_clamp,
 )
 from neuroclamp.constants import SIM_SAMPLING_FREQ
@@ -195,61 +193,19 @@ def test_iv_curve_protocol_peak_voltage_matches_step_voltage() -> None:
 
 
 # ---------------------------------------------------------------------------
-# simulate_batch tests
+# Protocol family tests
 # ---------------------------------------------------------------------------
 
 
-def test_batch_matches_sequential() -> None:
-    """simulate_batch results are identical to sequential simulate_voltage_clamp."""
-    neuron = make_squid_giant_axon()
-    _voltages, protocols = _make_iv_protocols(
-        voltage_min=-60.0,
-        voltage_max=0.0,
-        voltage_step=20.0,
-    )
-    sequential = [simulate_voltage_clamp(neuron, p) for p in protocols]
-    batch = list(neuroclamp.simulate_batch(neuron, protocols, max_threads=2))
-    assert len(batch) == len(sequential)
-    for seq_df, batch_df in zip(sequential, batch):
-        assert seq_df.dtype == batch_df.dtype
-        assert seq_df.dtype.names is not None
-        for field in seq_df.dtype.names:
-            np.testing.assert_array_equal(seq_df[field], batch_df[field])
-
-
-def test_batch_single_sweep() -> None:
-    """A single-protocol batch yields exactly one correct DataFrame."""
-    neuron = make_squid_giant_axon()
-    _voltages, protocols = _make_iv_protocols(
-        voltage_min=0.0,
-        voltage_max=0.0,
-        voltage_step=10.0,
-    )
-    results = list(neuroclamp.simulate_batch(neuron, protocols, max_threads=2))
-    assert len(results) == 1
-    expected = simulate_voltage_clamp(neuron, protocols[0])
-    assert results[0].dtype == expected.dtype
-    assert expected.dtype.names is not None
-    for field in expected.dtype.names:
-        np.testing.assert_array_equal(results[0][field], expected[field])
-
-
-def test_batch_empty_protocols() -> None:
-    """An empty protocol list yields no results."""
-    neuron = make_squid_giant_axon()
-    results = list(neuroclamp.simulate_batch(neuron, [], max_threads=2))
-    assert results == []
-
-
-def test_batch_preserves_order() -> None:
-    """Results come back in voltage order (same order as input protocols)."""
+def test_family_preserves_order() -> None:
+    """Rows come back in voltage order (same order as input protocols)."""
     neuron = make_squid_giant_axon()
     voltages, protocols = _make_iv_protocols(
         voltage_min=-80.0,
         voltage_max=40.0,
         voltage_step=20.0,
     )
-    results = list(neuroclamp.simulate_batch(neuron, protocols, max_threads=2))
+    results = simulate_voltage_clamp(neuron, np.stack(protocols), max_threads=2)
     assert len(results) == len(voltages)
     for df, voltage in zip(results, voltages):
         # Each protocol steps to its commanded voltage — check the peak matches.
@@ -261,61 +217,11 @@ def test_batch_preserves_order() -> None:
         assert peak == pytest.approx(float(voltage), abs=1e-6)
 
 
-def test_batch_accepts_closure_and_keeps_order() -> None:
-    """A lambda or closure simulate_fn works and results follow protocol order."""
-    neuron = make_squid_giant_axon()
-    _voltages, protocols = _make_iv_protocols(
-        voltage_min=-60.0,
-        voltage_max=0.0,
-        voltage_step=20.0,
-    )
-    offset = 0.0
-
-    def closure(n: Neuron, protocol: np.ndarray) -> SimulationResult:
-        """Run a voltage clamp, capturing a local variable."""
-        return simulate_voltage_clamp(n, protocol + offset)
-
-    for fn in (lambda n, p: simulate_voltage_clamp(n, p), closure):
-        results = list(
-            neuroclamp.simulate_batch(neuron, protocols, simulate_fn=fn, max_threads=2)
-        )
-        assert len(results) == len(protocols)
-        for result, protocol in zip(results, protocols):
-            expected = simulate_voltage_clamp(neuron, protocol)
-            assert expected.dtype.names is not None
-            for field in expected.dtype.names:
-                np.testing.assert_array_equal(result[field], expected[field])
-
-
-def test_batch_reraises_simulate_fn_error_after_earlier_results() -> None:
-    """An error from simulate_fn surfaces at that protocol, after earlier results."""
-    neuron = make_squid_giant_axon()
-    _voltages, protocols = _make_iv_protocols(
-        voltage_min=-60.0,
-        voltage_max=0.0,
-        voltage_step=20.0,
-    )
-    bad = len(protocols) - 1
-
-    def fn(n: Neuron, protocol: np.ndarray) -> SimulationResult:
-        """Simulate, but raise for the last protocol."""
-        if protocol is protocols[bad]:
-            raise RuntimeError("boom")
-        return simulate_voltage_clamp(n, protocol)
-
-    iterator = neuroclamp.simulate_batch(neuron, protocols, fn, max_threads=2)
-    yielded = []
-    with pytest.raises(RuntimeError, match="boom"):
-        for result in iterator:
-            yielded.append(result)
-    assert len(yielded) == bad
-
-
-def test_batch_with_calcium_channels() -> None:
-    """simulate_batch works with channels using boltzmann_cosh_rates.
+def test_family_with_calcium_channels() -> None:
+    """A family works with channels using boltzmann_cosh_rates.
 
     ICaL uses rate expressions produced by boltzmann_cosh_rates. This test runs
-    an IV curve simulation with ICaL on the batch thread pool.
+    an IV curve simulation with ICaL on the core's thread pool.
     """
     ical = neuroclamp.channels.make_ical_channel()
     cd = neuroclamp.CalciumDynamics()
@@ -333,7 +239,7 @@ def test_batch_with_calcium_channels() -> None:
         for v in voltages
     ]
 
-    results = list(neuroclamp.simulate_batch(neuron, protocols, max_threads=2))
+    results = simulate_voltage_clamp(neuron, np.stack(protocols), max_threads=2)
 
     assert len(results) == len(voltages)
     for df in results:
@@ -346,26 +252,3 @@ def test_batch_with_calcium_channels() -> None:
     # step (ICaL activates with depolarization).
     ca_rest = cd.ca_rest
     assert any(float(df["ca_i"].max()) > ca_rest for df in results)
-
-
-def test_batch_with_current_clamp() -> None:
-    """simulate_batch with simulate_fn=simulate_current_clamp works correctly."""
-    neuron = make_squid_giant_axon()
-    num_steps = int(_FS * 0.05)  # 50 ms
-    stimulus = np.zeros(num_steps)
-    stimulus[int(_FS * 0.01) : int(_FS * 0.04)] = 10.0
-
-    results = list(
-        neuroclamp.simulate_batch(
-            neuron,
-            [stimulus],
-            simulate_fn=simulate_current_clamp,
-            max_threads=2,
-        )
-    )
-    assert len(results) == 1
-    expected = simulate_current_clamp(neuron, stimulus)
-    assert results[0].dtype == expected.dtype
-    assert expected.dtype.names is not None
-    for field in expected.dtype.names:
-        np.testing.assert_array_equal(results[0][field], expected[field])

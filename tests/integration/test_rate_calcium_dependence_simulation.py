@@ -9,12 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from neuroclamp import (
-    CalciumDynamics,
-    Neuron,
-    simulate_voltage_clamp,
-    simulate_voltage_clamp_from_state,
-)
+from neuroclamp import CalciumDynamics, ClampState, Neuron, simulate_voltage_clamp
 from neuroclamp.channels import (
     GatingVariable,
     IonChannel,
@@ -99,11 +94,14 @@ def test_voltage_clamp_gate_follows_calcium_as_it_rises() -> None:
     """
     neuron = _calcium_gated_neuron(_expression_rates())
     assert neuron.calcium_dynamics is not None
-    result = simulate_voltage_clamp_from_state(
+    result = simulate_voltage_clamp(
         neuron,
-        np.full(8001, 0.0),  # 200 ms
-        {"o": 1.0, "q": 0.0},
-        initial_ca_i=neuron.calcium_dynamics.ca_rest,
+        np.full(8001, 0.0),
+        initial_state=ClampState(
+            V=0.0,
+            gating={"o": 1.0, "q": 0.0},
+            ca_i=neuron.calcium_dynamics.ca_rest,
+        ),
     )
 
     ca_end = float(result["ca_i"][-1])

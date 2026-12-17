@@ -162,8 +162,8 @@ def test_current_clamp_gate_relaxation_follows_q10_closed_form() -> None:
     x0 = 0.2
     assert abs(x0 - x_inf) > 0.1
 
-    result = nc.simulate_current_clamp_from_state(
-        neuron, np.zeros(2401), e_leak, {"x": x0}
+    result = nc.simulate_current_clamp(
+        neuron, np.zeros(2401), initial_state=nc.ClampState(V=e_leak, gating={"x": x0})
     )
 
     t = np.arange(2401) * _DT
