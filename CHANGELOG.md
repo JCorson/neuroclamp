@@ -36,6 +36,9 @@ listed under **Changed** or **Removed**.
 
 - **Breaking:** a neuron whose channels share a gate name, or that has a
   non-finite parameter, raises `ValueError` when simulated.
+- **Breaking:** a starting state with a NaN or Inf voltage, Ca²⁺ concentration
+  or gating value raises `ValueError` instead of returning NaN traces. Voltage
+  clamp does not use the voltage, so it does not check it.
 - `simulate_current_clamp()` and `simulate_voltage_clamp()` also
   run a protocol family. A 2-D stimulus of shape `(n_sweeps, n_steps)` returns a
   result of the same shape, its sweeps run in parallel, and `max_threads` caps
