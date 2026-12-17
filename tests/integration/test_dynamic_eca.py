@@ -19,11 +19,10 @@ import numpy as np
 import pytest
 
 from neuroclamp import (
+    ClampState,
     Neuron,
     simulate_current_clamp,
-    simulate_current_clamp_from_state,
     simulate_voltage_clamp,
-    simulate_voltage_clamp_from_state,
 )
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.electrochemistry import nernst_potential
@@ -139,8 +138,8 @@ def test_voltage_clamp_without_ca_dynamics_uses_ca_in() -> None:
         assert result[f"I{ch.name}"][0] == pytest.approx(g * (-20.0 - e_ca), rel=1e-12)
 
 
-def test_from_state_defaults_match_the_fresh_runs() -> None:
-    """Omitting ``initial_ca_i`` starts from the same Ca²⁺ as a fresh run."""
+def test_initial_state_defaults_match_the_fresh_runs() -> None:
+    """A ``ClampState`` with ``ca_i=None`` starts from the same Ca²⁺ as a fresh run."""
     neuron = _purkinje_without_ca_dynamics()
     n = _n_steps(5)
 
@@ -148,13 +147,19 @@ def test_from_state_defaults_match_the_fresh_runs() -> None:
     vc = simulate_voltage_clamp(neuron, protocol)
     gv_names = [gv.name for gv in neuron.all_gating_variables]
     vc_state = {name: float(vc[name][0]) for name in gv_names}
-    vc_from_state = simulate_voltage_clamp_from_state(neuron, protocol, vc_state)
+    vc_from_state = simulate_voltage_clamp(
+        neuron,
+        protocol,
+        initial_state=ClampState(V=float(protocol[0]), gating=vc_state),
+    )
     np.testing.assert_array_equal(vc_from_state["Itotal"], vc["Itotal"])
 
     stim = np.zeros(n)
     cc = simulate_current_clamp(neuron, stim)
     cc_state = {name: float(cc[name][0]) for name in gv_names}
-    cc_from_state = simulate_current_clamp_from_state(
-        neuron, stim, float(cc["voltage"][0]), cc_state
+    cc_from_state = simulate_current_clamp(
+        neuron,
+        stim,
+        initial_state=ClampState(V=float(cc["voltage"][0]), gating=cc_state),
     )
     np.testing.assert_array_equal(cc_from_state["voltage"], cc["voltage"])

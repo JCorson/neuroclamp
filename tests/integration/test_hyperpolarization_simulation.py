@@ -86,9 +86,7 @@ def _run_hyperpolarization_sweeps(
         )
         for amp in current_steps
     ]
-    results = list(
-        neuroclamp.simulate_batch(neuron, protocols, neuroclamp.simulate_current_clamp)
-    )
+    results = list(neuroclamp.simulate_current_clamp(neuron, np.stack(protocols)))
     voltages = [r["voltage"] for r in results]
     time = results[0]["time"]
 

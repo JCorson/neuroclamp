@@ -5,8 +5,11 @@
 //! ```python
 //! from neuroclamp import _core
 //! model = _core.Model(spec_json)
-//! out = model.simulate_current_clamp(i_ext, v0, gates0, ca0, dt)  # 2-D ndarray
-//! out = model.simulate_voltage_clamp(v_protocol, gates0, ca0, dt)
+//! # Each takes a list of sweeps and returns one 2-D ndarray per sweep.
+//! # Current clamp starts every sweep from one state; voltage clamp takes a
+//! # starting gate list and Ca²⁺ value per sweep.
+//! out = model.simulate_current_clamp_batch([i_ext], v0, gates0, ca0, dt)
+//! out = model.simulate_voltage_clamp_batch([v_protocol], [gates0], [ca0], dt)
 //! ```
 //!
 //! Everything numeric lives in the pure-Rust modules; this file only converts
@@ -41,47 +44,6 @@ impl PyModel {
         self.inner.n_columns()
     }
 
-    /// Run a current-clamp simulation and return an `(n_steps, n_columns)` array.
-    fn simulate_current_clamp<'py>(
-        &self,
-        py: Python<'py>,
-        i_ext: PyReadonlyArray1<'py, f64>,
-        v0: f64,
-        gates0: Vec<f64>,
-        ca0: f64,
-        dt: f64,
-    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let i_ext: Vec<f64> = i_ext.as_array().to_vec();
-        // `detach` releases the GIL while Rust works, so other Python threads
-        // keep running.
-        let trace = py
-            .detach(|| {
-                self.inner
-                    .simulate_current_clamp(&i_ext, v0, &gates0, ca0, dt)
-            })
-            .map_err(PyValueError::new_err)?;
-        to_array(py, trace)
-    }
-
-    /// Run a voltage-clamp simulation and return an `(n_steps, n_columns)` array.
-    fn simulate_voltage_clamp<'py>(
-        &self,
-        py: Python<'py>,
-        v_protocol: PyReadonlyArray1<'py, f64>,
-        gates0: Vec<f64>,
-        ca0: f64,
-        dt: f64,
-    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let v_protocol: Vec<f64> = v_protocol.as_array().to_vec();
-        let trace = py
-            .detach(|| {
-                self.inner
-                    .simulate_voltage_clamp(&v_protocol, &gates0, ca0, dt)
-            })
-            .map_err(PyValueError::new_err)?;
-        to_array(py, trace)
-    }
-
     /// Run one voltage-clamp sweep per array in `v_protocol`, in parallel.
     ///
     /// Sweeps may differ in length, and each has its own initial state: a
@@ -100,6 +62,8 @@ impl PyModel {
         num_threads: Option<usize>,
     ) -> PyResult<Vec<Bound<'py, PyArray2<f64>>>> {
         let protocols: Vec<Vec<f64>> = v_protocol.iter().map(|a| a.as_array().to_vec()).collect();
+        // `detach` releases the GIL while Rust works, so other Python threads
+        // keep running.
         let traces = py
             .detach(|| {
                 in_pool(num_threads, || {

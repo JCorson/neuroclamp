@@ -84,32 +84,43 @@ result = neuroclamp.simulate_voltage_clamp(neuron, voltage_protocol=command)
 
 Both return a `SimulationResult` — a NumPy structured array whose fields include
 `time`, `voltage`, the total membrane current `Itotal`, one current field per
-channel, and the gating variables. Related entry points:
+channel, and the gating variables.
 
-- `simulate_current_clamp_from_state` / `simulate_voltage_clamp_from_state` —
-  resume a simulation from a saved gating state (used for continuous mode).
-- `simulate_current_clamp_batch` / `simulate_voltage_clamp_batch` — run a
-  protocol family (a 2-D array, or a list of arrays that may differ in
-  length), one sweep per protocol, in parallel.
-- `simulate_batch` — run any simulation function over many protocols on a
-  thread pool.
+Each clamp mode has this one entry point. The shape of the stimulus sets the
+shape of the result:
 
-Every runner integrates with the compiled simulation core, `neuroclamp._core`,
+- A 1-D array `(n_steps,)` is one sweep.
+- A 2-D array `(n_sweeps, n_steps)`, such as a protocol family from
+  `build_protocol_from_preset`, is one independent sweep per row, run in
+  parallel. `result["voltage"]` has the same 2-D shape, and `result[i]` is sweep
+  `i`, ready for the analysis functions.
+
+```python
+family = neuroclamp.simulate_voltage_clamp(neuron, protocols)
+peak_currents = family["Itotal"].min(axis=1)
+first_sweep = family[0]
+```
+
+Sweeps in one array share a length; simulate sweeps of different lengths with
+one call each. `max_threads` caps the number of threads, and `None` uses one per
+core. The sweeps run on threads, so a script needs no
+`if __name__ == "__main__":` guard.
+
+To start from a saved state rather than the clamp mode's usual one, pass
+`initial_state`, a `ClampState` holding the voltage, the gating variables, and
+the intracellular Ca²⁺. `final_state` reads it from the end of a sweep, which is
+how the app's continuous mode carries a neuron from one run to the next:
+
+```python
+first = neuroclamp.simulate_current_clamp(neuron, stimulus)
+state = neuroclamp.final_state(first, neuron)
+second = neuroclamp.simulate_current_clamp(neuron, stimulus, initial_state=state)
+```
+
+Both functions integrate with the compiled simulation core, `neuroclamp._core`,
 which every published wheel includes. `import neuroclamp` raises an
 `ImportError` if the core is missing, as in a source checkout that has not been
 built; installing from source needs a Rust toolchain.
-
-The clamp batch functions run the whole family in one call to the core, with
-its sweeps in parallel on a thread pool. `max_threads` caps the number of
-threads, and `None` uses one per core. The results are yielded once every sweep
-has finished. `simulate_batch` takes an arbitrary `simulate_fn` and yields results
-in protocol order as they complete. Both use threads, so a script needs no
-`if __name__ == "__main__":` guard and nothing is pickled.
-
-```python
-results = list(neuroclamp.simulate_voltage_clamp_batch(neuron, protocols))
-results = list(neuroclamp.simulate_batch(neuron, protocols))
-```
 
 Every gate's rates must be built from the expression forms in
 `neuroclamp.rates`, as all built-in channels do. A custom `Rate` subclass

@@ -78,14 +78,11 @@ from .analysis import (
 )
 from .calcium import CalciumDynamics
 from .clamp_simulations import (
+    ClampState,
     SimulationResult,
-    simulate_batch,
+    final_state,
     simulate_current_clamp,
-    simulate_current_clamp_batch,
-    simulate_current_clamp_from_state,
     simulate_voltage_clamp,
-    simulate_voltage_clamp_batch,
-    simulate_voltage_clamp_from_state,
 )
 from .constants import (
     CHIRP_PROTOCOL,
@@ -223,11 +220,8 @@ __all__ = [
     "SimulationResult",
     "simulate_voltage_clamp",
     "simulate_current_clamp",
-    "simulate_voltage_clamp_from_state",
-    "simulate_current_clamp_from_state",
-    "simulate_voltage_clamp_batch",
-    "simulate_current_clamp_batch",
-    "simulate_batch",
+    "ClampState",
+    "final_state",
     "nernst_potential",
     "goldman_potential",
     "Equilibrium",

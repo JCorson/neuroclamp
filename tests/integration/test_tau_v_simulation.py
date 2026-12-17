@@ -48,11 +48,7 @@ def test_tau_v_integration_hh_neuron(hh_model):
     voltage_steps = list(np.linspace(min_v, max_v, n_steps))
     protocols = [protocol_2d[i] for i in range(protocol_2d.shape[0])]
 
-    results = list(
-        neuroclamp.simulate_batch(
-            hh_model, protocols, neuroclamp.simulate_voltage_clamp
-        )
-    )
+    results = list(neuroclamp.simulate_voltage_clamp(hh_model, np.stack(protocols)))
     time = results[0]["time"]
     currents = [r["Itotal"] for r in results]
 
@@ -94,11 +90,7 @@ def test_tau_v_integration_hh_neuron_returns_tau_v_point_per_step(hh_model):
         stimulus_step=20.0,
     )
     protocols = [protocol_2d[i] for i in range(protocol_2d.shape[0])]
-    results = list(
-        neuroclamp.simulate_batch(
-            hh_model, protocols, neuroclamp.simulate_voltage_clamp
-        )
-    )
+    results = list(neuroclamp.simulate_voltage_clamp(hh_model, np.stack(protocols)))
     time = results[0]["time"]
     currents = [r["Itotal"] for r in results]
 

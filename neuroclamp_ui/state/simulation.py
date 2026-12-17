@@ -22,7 +22,7 @@ import time
 import uuid
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any, AsyncGenerator
+from typing import Any, AsyncGenerator, cast
 
 import numpy as np
 import reflex as rx
@@ -165,7 +165,7 @@ def _continuous_run(
     mode: str,
     neuron: neuroclamp.Neuron,
     stimulus: np.ndarray,
-    prior_state: tuple[float, dict[str, float], float] | None,
+    prior_state: neuroclamp.ClampState | None,
 ) -> Callable[[], neuroclamp.SimulationResult]:
     """Return the simulation one continuous-mode iteration runs.
 
@@ -177,37 +177,18 @@ def _continuous_run(
         mode: CURRENT_CLAMP or VOLTAGE_CLAMP.
         neuron: The neuron to simulate.
         stimulus: Injected current (µA/cm²) or command voltage (mV).
-        prior_state: ``(V, gating_state, ca_i)`` at the end of the previous
-            iteration, or ``None`` to start fresh.  ``V`` is unused in
-            voltage clamp.
+        prior_state: State at the end of the previous iteration, or ``None`` to
+            start fresh.
 
     Returns:
         A no-argument callable that runs the simulation, for an executor.
     """
-    if prior_state is None:
-        run = (
-            neuroclamp.simulate_current_clamp
-            if mode == CURRENT_CLAMP
-            else neuroclamp.simulate_voltage_clamp
-        )
-        return functools.partial(run, neuron, stimulus)
-    v, gating, ca_i = prior_state
-    if mode == CURRENT_CLAMP:
-        return functools.partial(
-            neuroclamp.simulate_current_clamp_from_state,
-            neuron,
-            stimulus,
-            v,
-            gating,
-            ca_i,
-        )
-    return functools.partial(
-        neuroclamp.simulate_voltage_clamp_from_state,
-        neuron,
-        stimulus,
-        gating,
-        ca_i,
+    run = (
+        neuroclamp.simulate_current_clamp
+        if mode == CURRENT_CLAMP
+        else neuroclamp.simulate_voltage_clamp
     )
+    return functools.partial(run, neuron, stimulus, initial_state=prior_state)
 
 
 class SimulationState(rx.State):
@@ -840,7 +821,15 @@ class SimulationState(rx.State):
                             sorted(_cur_gv),
                             sorted(_stored_gv),
                         )
-                    prior_gating = dict(self._cont_gating) if use_prior_state else {}
+                    prior_state = (
+                        neuroclamp.ClampState(
+                            V=prior_V,
+                            gating=dict(self._cont_gating),
+                            ca_i=prior_ca_i,
+                        )
+                        if use_prior_state
+                        else None
+                    )
 
                     _iteration += 1
                     logger.debug(
@@ -857,14 +846,7 @@ class SimulationState(rx.State):
                 try:
                     result = await loop.run_in_executor(
                         None,
-                        _continuous_run(
-                            mode,
-                            neuron,
-                            stimulus,
-                            (prior_V, prior_gating, prior_ca_i)
-                            if use_prior_state
-                            else None,
-                        ),
+                        _continuous_run(mode, neuron, stimulus, prior_state),
                     )
                 except ValueError as exc:
                     logger.exception("Continuous simulation error: %s", exc)
@@ -873,16 +855,7 @@ class SimulationState(rx.State):
                         self.continuous_mode = False
                     break
 
-                # Extract terminal state for next iteration.
-                last_V = float(result["voltage"][-1])
-                gating_vars = {gv.name for gv in neuron.all_gating_variables}
-                gating_cols = [col for col in result.dtype.names if col in gating_vars]
-                last_gating = {col: float(result[col][-1]) for col in gating_cols}
-                last_ca_i = (
-                    float(result["ca_i"][-1])
-                    if "ca_i" in result.dtype.names
-                    else neuron.Ca_in
-                )
+                end_state = neuroclamp.final_state(result, neuron)
 
                 sweep = Sweep.from_result(result, stimulus, "", "", mode)
 
@@ -912,9 +885,9 @@ class SimulationState(rx.State):
                         continuous=True,
                     )
                     self.sim_token = _cont_token
-                    self._cont_V = last_V
-                    self._cont_gating = last_gating
-                    self._cont_ca_i = last_ca_i
+                    self._cont_V = end_state.V
+                    self._cont_gating = dict(end_state.gating)
+                    self._cont_ca_i = cast(float, end_state.ca_i)
                     self._cont_has_state = True
                     vis_st = await self.get_state(VisibilityState)
 

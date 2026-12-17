@@ -5,6 +5,8 @@ F-I curve and rheobase properties against real HH dynamics.
 Unit tests with synthetic traces live in tests/unit/test_fi_curve.py.
 """
 
+import numpy as np
+
 import neuroclamp
 from neuroclamp.analysis.fi_curve import estimate_rheobase
 
@@ -32,11 +34,7 @@ def _run_fi_sweeps(hh_model):
         )
         for amp in _CURRENT_STEPS
     ]
-    results = list(
-        neuroclamp.simulate_batch(
-            hh_model, protocols, neuroclamp.simulate_current_clamp
-        )
-    )
+    results = list(neuroclamp.simulate_current_clamp(hh_model, np.stack(protocols)))
     voltages = [r["voltage"] for r in results]
     time = results[0]["time"]
     fi = neuroclamp.analyze_fi(time, voltages, _CURRENT_STEPS, _STIM_START, _STIM_END)

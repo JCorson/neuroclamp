@@ -356,18 +356,16 @@ def _simulate_and_analyze(
         A :class:`_SimResult` containing sweeps, figure token, and all
         analysis data, without timings.
     """
-    if mode == CURRENT_CLAMP:
-        sim_fn = neuroclamp.simulate_current_clamp
-        batch_fn = neuroclamp.simulate_current_clamp_batch
-    else:
-        sim_fn = neuroclamp.simulate_voltage_clamp
-        batch_fn = neuroclamp.simulate_voltage_clamp_batch
-    is_multi = len(protocols) > 1
+    simulate = (
+        neuroclamp.simulate_current_clamp
+        if mode == CURRENT_CLAMP
+        else neuroclamp.simulate_voltage_clamp
+    )
+    start = time.perf_counter()
+    results = simulate(neuron, np.stack([p for p, _ in protocols]))
+    times.simulation_ms = (time.perf_counter() - start) * 1000.0
 
-    if is_multi:
-        start = time.perf_counter()
-        results = list(batch_fn(neuron, [p for p, _ in protocols]))
-        times.simulation_ms = (time.perf_counter() - start) * 1000.0
+    if len(protocols) > 1:
         new_sweeps: list[Sweep] = []
         for sweep_result, (protocol, label) in zip(results, protocols, strict=True):
             color_index = len(new_sweeps) % len(constants.SWEEP_COLORS)
@@ -487,9 +485,7 @@ def _simulate_and_analyze(
 
     # Single sweep
     stimulus, _ = protocols[0]
-    start = time.perf_counter()
-    result = sim_fn(neuron, stimulus)
-    times.simulation_ms = (time.perf_counter() - start) * 1000.0
+    result = results[0]
     sweep = Sweep.from_result(result, stimulus, "", "", mode)
 
     start = time.perf_counter()

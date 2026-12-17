@@ -28,16 +28,21 @@ listed under **Changed** or **Removed**.
   neuron's adjustments and your overrides applied.
 - `build_current_protocol()` takes a `seed`, which makes a Noise protocol
   reproducible.
+- `initial_state=` on `simulate_current_clamp()` and `simulate_voltage_clamp()`
+  starts a run from a `ClampState`, and `final_state()` reads that state from
+  the end of a sweep.
 
 ### Changed
 
 - **Breaking:** a neuron whose channels share a gate name, or that has a
   non-finite parameter, raises `ValueError` when simulated.
-- `simulate_batch()` runs on threads, so a script no longer needs an
-  `if __name__ == "__main__":` guard and `simulate_fn` need not be picklable.
-- **Breaking:** the `max_workers` argument of `simulate_batch()`,
-  `simulate_current_clamp_batch()` and `simulate_voltage_clamp_batch()` is
-  renamed `max_threads`, since it caps the number of threads.
+- **Breaking:** a starting state with a NaN or Inf voltage, Ca²⁺ concentration
+  or gating value raises `ValueError` instead of returning NaN traces. Voltage
+  clamp does not use the voltage, so it does not check it.
+- `simulate_current_clamp()` and `simulate_voltage_clamp()` also
+  run a protocol family. A 2-D stimulus of shape `(n_sweeps, n_steps)` returns a
+  result of the same shape, its sweeps run in parallel, and `max_threads` caps
+  the threads. A stimulus that is not 1-D or 2-D raises `ValueError`.
 
 ### Removed
 
@@ -45,8 +50,15 @@ listed under **Changed** or **Removed**.
   core `neuroclamp._core`, which every wheel includes. `import neuroclamp`
   raises `ImportError` without it, and installing from source needs a Rust
   toolchain.
-- **Breaking:** the `backend` argument of every simulation, `_from_state` and
-  `_batch` function, and `resolve_backend()`.
+- **Breaking:** the `backend` argument of every simulation function, and
+  `resolve_backend()`.
+- **Breaking:** `simulate_current_clamp_batch()`,
+  `simulate_voltage_clamp_batch()` and `simulate_batch()`. Pass a 2-D array to
+  `simulate_current_clamp()` or `simulate_voltage_clamp()`; simulate sweeps of
+  different lengths with one call each.
+- **Breaking:** `simulate_current_clamp_from_state()` and
+  `simulate_voltage_clamp_from_state()`. Pass
+  `initial_state=ClampState(V=..., gating=..., ca_i=...)` instead.
 - **Breaking:** `neuroclamp.rates.VoltageOnlyFn`, `CalciumDependentFn`,
   `VoltageOnlyRate` and `CalciumDependentRate`. Build rates from the expression
   forms. A rate not built from them raises `TypeError` when simulated.

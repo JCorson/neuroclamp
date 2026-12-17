@@ -28,30 +28,6 @@ class Model:
     def n_columns(self) -> int:
         """Number of output columns per time step."""
 
-    def simulate_current_clamp(
-        self,
-        i_ext: NDArray[np.float64],
-        v0: float,
-        gates0: Sequence[float],
-        ca0: float,
-        dt: float,
-    ) -> NDArray[np.float64]:
-        """Run one current-clamp simulation.
-
-        Args:
-            i_ext: Injected current per time step in µA/cm².
-            v0: Initial membrane voltage in mV.
-            gates0: Initial gate values, in spec order.
-            ca0: Initial intracellular Ca²⁺ in mM.
-            dt: Time step in ms.
-
-        Returns:
-            An ``(n_steps, n_columns)`` array.
-
-        Raises:
-            ValueError: If ``i_ext`` is empty or ``gates0`` has the wrong length.
-        """
-
     def simulate_current_clamp_batch(
         self,
         i_ext: Sequence[NDArray[np.float64]],
@@ -82,29 +58,6 @@ class Model:
         Raises:
             ValueError: If ``i_ext`` or any sweep is empty, or ``gates0`` has
                 the wrong length.
-        """
-
-    def simulate_voltage_clamp(
-        self,
-        v_protocol: NDArray[np.float64],
-        gates0: Sequence[float],
-        ca0: float,
-        dt: float,
-    ) -> NDArray[np.float64]:
-        """Run one voltage-clamp simulation.
-
-        Args:
-            v_protocol: Prescribed membrane voltage per time step in mV.
-            gates0: Initial gate values, in spec order.
-            ca0: Initial intracellular Ca²⁺ in mM.
-            dt: Time step in ms.
-
-        Returns:
-            An ``(n_steps, n_columns)`` array.
-
-        Raises:
-            ValueError: If ``v_protocol`` is empty or ``gates0`` has the wrong
-                length.
         """
 
     def simulate_voltage_clamp_batch(
