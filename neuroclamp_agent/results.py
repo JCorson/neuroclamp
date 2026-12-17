@@ -19,12 +19,15 @@ class ToolError:
         error: Short code for the kind of failure, such as ``"unknown_preset"``.
         message: What was wrong and, where possible, how to correct it.
         valid_values: The accepted names, when the failure is an unknown name.
+        suggested_protocol_presets: Protocol presets whose run the failed
+            analysis accepts, when the failure is a run it cannot analyze.
         ok: Always ``False``.
     """
 
     error: str
     message: str
     valid_values: tuple[str, ...] = ()
+    suggested_protocol_presets: tuple[str, ...] = ()
     ok: bool = False
 
 
