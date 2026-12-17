@@ -237,8 +237,8 @@ def _constant_current_voltage(
         for g in neuron.all_gating_variables
     }
     model, (gates0,) = _rust_backend._prepare(neuron, [gates])
-    columns = model.simulate_current_clamp(
-        np.full(n_steps + 1, 20.0), neuron.v_rest, gates0, neuron.Ca_in, dt
+    (columns,) = model.simulate_current_clamp_batch(
+        [np.full(n_steps + 1, 20.0)], neuron.v_rest, gates0, neuron.Ca_in, dt
     )
     return columns[:, 0]
 
