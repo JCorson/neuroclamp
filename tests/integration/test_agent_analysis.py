@@ -53,6 +53,7 @@ from neuroclamp_agent import (
     run_voltage_clamp,
     sfa,
     to_jsonable,
+    trace_summary,
 )
 
 _PRESETS = [SQUID_GIANT_AXON, CORTICAL_PYRAMIDAL]
@@ -523,3 +524,19 @@ def test_impedance_rejects_a_step_run() -> None:
     assert isinstance(error, ToolError)
     assert error.error == "incompatible_run"
     assert error.suggested_protocol_presets == (FREQUENCY_RESPONSE,)
+
+
+def test_trace_summary_keeps_the_action_potential_peak() -> None:
+    """The thinned voltage reaches the simulated peak, and gates are available."""
+    record = _run(run_current_clamp(SQUID_GIANT_AXON, ACTION_POTENTIAL))
+    peak = float(record.results[0]["voltage"].max())
+
+    result = trace_summary(record.summary.run_id, signals=["voltage", "INa", "m"])
+
+    assert not isinstance(result, ToolError), result
+    voltage, sodium, gate = result.signals
+    assert max(voltage.values) == pytest.approx(peak, rel=1e-4)
+    assert sodium.unit == "µA/cm²"
+    assert gate.unit == "1"
+    assert len(result.time_ms) <= 200
+    to_jsonable(result)

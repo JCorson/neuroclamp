@@ -25,6 +25,7 @@ from .tools import (
     run_current_clamp,
     run_voltage_clamp,
     sfa,
+    trace_summary,
 )
 
 __all__ = [
@@ -51,4 +52,5 @@ __all__ = [
     "run_voltage_clamp",
     "sfa",
     "to_jsonable",
+    "trace_summary",
 ]

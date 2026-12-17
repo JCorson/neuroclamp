@@ -835,6 +835,58 @@ class ImpedanceResult:
     ok: bool = True
 
 
+@dataclass(frozen=True)
+class TraceSignal:
+    """One signal of a trace summary.
+
+    Attributes:
+        name: Signal name, such as ``"voltage"`` or a channel current.
+        unit: Unit of the values: ``"mV"``, ``"µA/cm²"``, ``"mM"``, or ``"1"``
+            for a dimensionless gate.
+        values: The signal at each time of the summary, to five significant
+            digits.
+        window_min: Lowest value over the whole window, from every sample.
+        window_max: Highest value over the whole window, from every sample.
+    """
+
+    name: str
+    unit: str
+    values: tuple[float, ...]
+    window_min: float
+    window_max: float
+
+
+@dataclass(frozen=True)
+class TraceSummary:
+    """A thinned view of part of one sweep's traces.
+
+    Attributes:
+        run_id: The run.
+        sweep_index: The sweep.
+        start_ms: Start of the window in ms.
+        end_ms: End of the window in ms.
+        source_sample_count: Samples in the window before thinning.
+        source_sample_interval_ms: Interval between samples in ms.
+        method: ``"all samples"``, or ``"min-max per bucket"`` when the lowest
+            and highest sample of the first signal in each of equal time
+            buckets were kept, which keeps spikes that a fixed stride misses.
+        time_ms: Time of each kept sample in ms.
+        signals: The signals at those times.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    sweep_index: int
+    start_ms: float
+    end_ms: float
+    source_sample_count: int
+    source_sample_interval_ms: float
+    method: str
+    time_ms: tuple[float, ...]
+    signals: tuple[TraceSignal, ...]
+    ok: bool = True
+
+
 def to_jsonable(result: Any) -> dict[str, Any]:
     """Convert a tool result to JSON-compatible builtins.
 

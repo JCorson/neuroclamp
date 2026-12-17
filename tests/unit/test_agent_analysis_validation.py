@@ -23,6 +23,7 @@ from neuroclamp_agent import (
     passive_properties,
     sfa,
     to_jsonable,
+    trace_summary,
 )
 from tests._agent_runs import DT_MS, store_run
 
@@ -595,3 +596,89 @@ def test_impedance_explains_a_chirp_that_fires_throughout() -> None:
     assert isinstance(error, ToolError)
     assert error.error == "analysis_failed"
     assert "fired" in error.message or "spike-free" in error.message
+
+
+def test_trace_summary_thins_a_long_window_but_keeps_the_spike() -> None:
+    """The returned samples respect the cap and include the spike peak."""
+    run_id = store_run([_spike_train([60.0])], levels=[5.0])
+
+    result = trace_summary(run_id, max_points=50)
+
+    assert not isinstance(result, ToolError), result
+    assert result.method == "min-max per bucket"
+    assert len(result.time_ms) <= 50
+    voltage, stimulus = result.signals
+    assert (voltage.name, voltage.unit) == ("voltage", "mV")
+    assert (stimulus.name, stimulus.unit) == ("stimulus", "µA/cm²")
+    assert max(voltage.values) == pytest.approx(30.0, abs=0.5)
+    assert voltage.window_max == pytest.approx(30.0, abs=0.5)
+    assert len(voltage.values) == len(result.time_ms)
+    to_jsonable(result)
+
+
+def test_trace_summary_returns_every_sample_of_a_short_window() -> None:
+    """A window within the cap is returned whole, clipped to the sweep."""
+    run_id = store_run([np.full(_SAMPLES, -65.0)])
+
+    result = trace_summary(run_id, start_ms=129.0, end_ms=500.0)
+
+    assert not isinstance(result, ToolError), result
+    assert result.method == "all samples"
+    assert result.end_ms == pytest.approx(130.0 - DT_MS)
+    assert len(result.time_ms) == result.source_sample_count
+
+
+def test_trace_summary_of_voltage_clamp_shows_the_current_in_its_unit() -> None:
+    """Voltage clamp defaults to the total current and the command in mV."""
+    run_id = store_run(
+        [np.full(_SAMPLES, -70.0)], clamp_mode=VOLTAGE_CLAMP, levels=[-70.0]
+    )
+
+    result = trace_summary(run_id)
+
+    assert not isinstance(result, ToolError), result
+    assert [(s.name, s.unit) for s in result.signals] == [
+        ("Itotal", "µA/cm²"),
+        ("stimulus", "mV"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "kwargs, code",
+    [
+        ({"signals": ["INa"]}, "invalid_argument"),
+        ({"signals": "voltage"}, "invalid_argument"),
+        ({"signals": ["voltage"] * 5}, "invalid_argument"),
+        ({"start_ms": 200.0}, "out_of_range"),
+        ({"start_ms": 50.0, "end_ms": 40.0}, "out_of_range"),
+        ({"end_ms": float("nan")}, "invalid_argument"),
+        ({"max_points": 1}, "out_of_range"),
+        ({"max_points": 501}, "out_of_range"),
+        ({"sweep": 1}, "out_of_range"),
+    ],
+)
+def test_trace_summary_rejects_invalid_requests(
+    kwargs: dict[str, Any], code: str
+) -> None:
+    """Unknown signals, empty windows and bad caps give an error.
+
+    Args:
+        kwargs: The invalid arguments.
+        code: The expected error code.
+    """
+    run_id = store_run([np.full(_SAMPLES, -65.0)])
+
+    error = trace_summary(run_id, **kwargs)
+
+    assert isinstance(error, ToolError)
+    assert error.error == code
+
+
+def test_trace_summary_lists_the_signals_a_run_has() -> None:
+    """An unknown signal name comes back with the valid names."""
+    run_id = store_run([np.full(_SAMPLES, -65.0)])
+
+    error = trace_summary(run_id, signals=["INa"])
+
+    assert isinstance(error, ToolError)
+    assert set(error.valid_values) == {"voltage", "Itotal", "stimulus"}
