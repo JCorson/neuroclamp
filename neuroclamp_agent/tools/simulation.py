@@ -41,7 +41,7 @@ from .._limits import VOLTAGE_BOUND_MV, check_protocol
 from .._overrides import apply_overrides
 from ..registry import RunRecord, default_registry
 from ..results import RunSpec, RunSummary, SweepSummary, ToolError
-from .presets import unknown_preset
+from .neuron import unknown_preset
 from .protocols import unknown_protocol_preset
 
 CurrentProtocolType = Literal[

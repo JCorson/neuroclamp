@@ -15,7 +15,7 @@ from ..results import (
     ProtocolPresetList,
     ToolError,
 )
-from .presets import unknown_preset
+from .neuron import unknown_preset
 
 _DESCRIPTIONS: dict[str, str] = {
     "Action Potential": "One current step that fires an action potential.",
