@@ -40,6 +40,7 @@ from .dopaminergic import make_dopaminergic
 from .fast_spiking import make_fast_spiking_interneuron
 from .protocols import (
     PROTOCOL_CHANNEL_BLOCKS,
+    PROTOCOL_PRESET_DESCRIPTIONS,
     PROTOCOL_PRESET_NAMES,
     PROTOCOL_PRESETS,
     build_protocol_from_preset,
@@ -83,6 +84,7 @@ __all__ = [
     "NEURON_PRESET_NAMES",
     "NEURON_PROTOCOL_ADJUSTMENTS",
     "PROTOCOL_CHANNEL_BLOCKS",
+    "PROTOCOL_PRESET_DESCRIPTIONS",
     "PROTOCOL_PRESETS",
     "PROTOCOL_PRESET_NAMES",
     "build_protocol_from_preset",

@@ -5,6 +5,7 @@ from typing import Any
 from neuroclamp.presets import (
     NEURON_PRESETS,
     PROTOCOL_CHANNEL_BLOCKS,
+    PROTOCOL_PRESET_DESCRIPTIONS,
     PROTOCOL_PRESETS,
     resolve_protocol_preset,
 )
@@ -16,18 +17,6 @@ from ..results import (
     ToolError,
 )
 from .neuron import unknown_preset
-
-_DESCRIPTIONS: dict[str, str] = {
-    "Action Potential": "One current step that fires an action potential.",
-    "Subthreshold Response": "One small current step for the passive response.",
-    "Repetitive Firing": "One long current step to observe firing and adaptation.",
-    "F-I Curve": "A family of current steps for firing rate against current.",
-    "Hyperpolarization Steps": "Negative current steps to reveal sag and rebound.",
-    "I-V Curve": "A family of voltage steps for current against voltage.",
-    "Na+ Channel Activation": "Voltage steps with every non-Na⁺ channel blocked.",
-    "Steady-State Inactivation": "Conditioning prepulses then a fixed test pulse.",
-    "Frequency Response": "A chirp current for impedance and resonance.",
-}
 
 
 def unknown_protocol_preset(name: str) -> ToolError:
@@ -74,7 +63,7 @@ def list_protocol_presets() -> ProtocolPresetList:
                 name,
                 config["clamp_mode"],
                 config["protocol_type"],
-                _DESCRIPTIONS[name],
+                PROTOCOL_PRESET_DESCRIPTIONS[name],
             )
             for name, config in PROTOCOL_PRESETS.items()
         )
@@ -111,7 +100,7 @@ def describe_protocol_preset(
         name=name,
         clamp_mode=base["clamp_mode"],
         protocol_type=base["protocol_type"],
-        description=_DESCRIPTIONS[name],
+        description=PROTOCOL_PRESET_DESCRIPTIONS[name],
         base_params=_builder_params(base),
         neuron_preset=neuron_preset,
         effective_params=_builder_params(resolve_protocol_preset(name, neuron_preset)),

@@ -4,22 +4,9 @@ import dataclasses
 import math
 from collections.abc import Mapping
 
-from neuroclamp import Neuron
+from neuroclamp import NEURON_PARAMETER_RANGES, Neuron
 
 from .results import ParameterRange, ToolError
-
-#: ``(min, max, unit)`` of each overridable scalar field of a neuron: the
-#: fields the web app has a slider for, with the slider's bounds.
-SCALAR_BOUNDS: dict[str, tuple[float, float, str]] = {
-    "C_m": (0.1, 5.0, "µF/cm²"),
-    "Na_out": (1.0, 500.0, "mM"),
-    "Na_in": (1.0, 100.0, "mM"),
-    "K_out": (1.0, 50.0, "mM"),
-    "K_in": (1.0, 300.0, "mM"),
-    "Ca_out": (0.1, 20.0, "mM"),
-    "Ca_in": (0.00001, 0.01, "mM"),
-    "T": (273.15, 323.15, "K"),
-}
 
 #: Largest maximal conductance accepted for any channel, in mS/cm².  It is
 #: wider than the web app's sliders, so that an experiment can go beyond them.
@@ -40,7 +27,7 @@ def overridable_parameters(neuron: Neuron) -> dict[str, ParameterRange]:
     """
     parameters = {
         name: ParameterRange(float(getattr(neuron, name)), low, high, unit)
-        for name, (low, high, unit) in SCALAR_BOUNDS.items()
+        for name, (low, high, unit) in NEURON_PARAMETER_RANGES.items()
         if name != "Ca_in" or neuron.calcium_dynamics is None
     }
     for channel in neuron.channels:
@@ -95,6 +82,8 @@ def apply_overrides(
         for channel in neuron.channels
     )
     scalars = {
-        name: float(value) for name, value in overrides.items() if name in SCALAR_BOUNDS
+        name: float(value)
+        for name, value in overrides.items()
+        if name in NEURON_PARAMETER_RANGES
     }
     return dataclasses.replace(neuron, channels=channels, **scalars)

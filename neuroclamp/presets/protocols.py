@@ -144,6 +144,19 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
 
 PROTOCOL_PRESET_NAMES: list[str] = list(PROTOCOL_PRESETS.keys())
 
+#: What each protocol preset measures, in one line, keyed by preset name.
+PROTOCOL_PRESET_DESCRIPTIONS: dict[str, str] = {
+    ACTION_POTENTIAL: "One current step that fires an action potential.",
+    SUBTHRESHOLD_RESPONSE: "One small current step for the passive response.",
+    REPETITIVE_FIRING: "One long current step to observe firing and adaptation.",
+    FI_CURVE: "A family of current steps for firing rate against current.",
+    HYPERPOLARIZATION_STEPS: "Negative current steps to reveal sag and rebound.",
+    IV_CURVE: "A family of voltage steps for current against voltage.",
+    NA_CHANNEL_ACTIVATION: "Voltage steps with every non-Na⁺ channel blocked.",
+    STEADY_STATE_INACTIVATION: "Conditioning prepulses then a fixed test pulse.",
+    FREQUENCY_RESPONSE: "A chirp current for impedance and resonance.",
+}
+
 
 def carries_sodium(channel: IonChannel) -> bool:
     """Return whether *channel* carries Na⁺ through a Nernst reversal.

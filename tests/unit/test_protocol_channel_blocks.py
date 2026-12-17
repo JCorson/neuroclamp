@@ -1,4 +1,4 @@
-"""Tests for the channels that protocol presets block."""
+"""Tests for what protocol presets block and how they are described."""
 
 from neuroclamp.channels import (
     make_ical_channel,
@@ -12,6 +12,8 @@ from neuroclamp.constants import NA_CHANNEL_ACTIVATION, SQUID_GIANT_AXON
 from neuroclamp.presets import (
     NEURON_PRESETS,
     PROTOCOL_CHANNEL_BLOCKS,
+    PROTOCOL_PRESET_DESCRIPTIONS,
+    PROTOCOL_PRESETS,
     carries_sodium,
 )
 
@@ -33,3 +35,9 @@ def test_na_channel_activation_blocks_every_non_sodium_channel() -> None:
     blocked = PROTOCOL_CHANNEL_BLOCKS[NA_CHANNEL_ACTIVATION](neuron)
 
     assert blocked == ("K", "KL")
+
+
+def test_every_protocol_preset_has_a_description() -> None:
+    """Each protocol preset, and only those, has a description."""
+    assert PROTOCOL_PRESET_DESCRIPTIONS.keys() == PROTOCOL_PRESETS.keys()
+    assert all(PROTOCOL_PRESET_DESCRIPTIONS.values())

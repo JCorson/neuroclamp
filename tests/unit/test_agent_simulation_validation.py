@@ -1,16 +1,23 @@
 """Tests for requests the run tools reject before simulating anything."""
 
 import inspect
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
-from neuroclamp.constants import ACTION_POTENTIAL, IV_CURVE, SQUID_GIANT_AXON
+from neuroclamp.constants import (
+    ACTION_POTENTIAL,
+    CURRENT_PROTOCOLS,
+    IV_CURVE,
+    SQUID_GIANT_AXON,
+    VOLTAGE_PROTOCOLS,
+)
 from neuroclamp.protocols.builders import (
     build_current_protocol,
     build_voltage_protocol,
 )
 from neuroclamp_agent import ToolError, run_current_clamp, run_voltage_clamp
+from neuroclamp_agent.tools.simulation import CurrentProtocolType, VoltageProtocolType
 
 
 @pytest.mark.parametrize(
@@ -108,3 +115,22 @@ def test_run_tool_offers_every_builder_argument(tool: Any, builder: Any) -> None
     expected -= {"sampling_frequency", "seed"}
 
     assert expected <= set(inspect.signature(tool).parameters)
+
+
+@pytest.mark.parametrize(
+    "literal, names",
+    [
+        (CurrentProtocolType, CURRENT_PROTOCOLS),
+        (VoltageProtocolType, VOLTAGE_PROTOCOLS),
+    ],
+)
+def test_protocol_type_hints_name_the_library_protocols(
+    literal: Any, names: list[str]
+) -> None:
+    """The waveform types a tool accepts are the ones the library builds.
+
+    Args:
+        literal: The tool's ``protocol_type`` hint.
+        names: The library's list of waveform types for that clamp mode.
+    """
+    assert list(get_args(literal)) == names
