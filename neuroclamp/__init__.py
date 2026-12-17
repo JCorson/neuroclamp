@@ -94,6 +94,7 @@ from .constants import (
     DEFAULT_Q10,
     DEFAULT_T_REF,
     INACTIVATION_PROTOCOL,
+    NEURON_PARAMETER_RANGES,
     VOLTAGE_CLAMP,
     VOLTAGE_PROTOCOLS,
 )
@@ -111,9 +112,13 @@ from .presets import (
     NEURON_PRESET_NAMES,
     NEURON_PRESETS,
     NEURON_PROTOCOL_ADJUSTMENTS,
+    PROTOCOL_CHANNEL_BLOCKS,
+    PROTOCOL_PRESET_DESCRIPTIONS,
     PROTOCOL_PRESET_NAMES,
     PROTOCOL_PRESETS,
     build_protocol_from_preset,
+    carries_sodium,
+    resolve_protocol_preset,
 )
 from .protocols import (
     build_current_protocol,
@@ -129,6 +134,7 @@ from .protocols import (
     # Voltage clamp protocols
     step_voltage,
 )
+from .resting_state import StartingPoint, find_starting_point, start_at_rest
 
 __all__ = [
     "analysis",
@@ -195,6 +201,7 @@ __all__ = [
     "DEFAULT_Q10",
     "DEFAULT_T_REF",
     "INACTIVATION_PROTOCOL",
+    "NEURON_PARAMETER_RANGES",
     "MEMBRANE_TEST_CURRENT",
     "MEMBRANE_TEST_POST_MS",
     "MEMBRANE_TEST_PRE_MS",
@@ -206,9 +213,13 @@ __all__ = [
     "NEURON_PRESET_NAMES",
     "NEURON_PRESETS",
     "NEURON_PROTOCOL_ADJUSTMENTS",
+    "PROTOCOL_CHANNEL_BLOCKS",
+    "PROTOCOL_PRESET_DESCRIPTIONS",
     "PROTOCOL_PRESET_NAMES",
     "PROTOCOL_PRESETS",
     "build_protocol_from_preset",
+    "carries_sodium",
+    "resolve_protocol_preset",
     "SimulationResult",
     "simulate_voltage_clamp",
     "simulate_current_clamp",
@@ -225,6 +236,9 @@ __all__ = [
     "find_resting_equilibrium",
     "find_zero_current_voltage",
     "is_stable_equilibrium",
+    "StartingPoint",
+    "find_starting_point",
+    "start_at_rest",
     "build_current_protocol",
     "build_voltage_protocol",
     "step_current",

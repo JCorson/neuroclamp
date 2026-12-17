@@ -1,0 +1,170 @@
+"""End-to-end tests of the agent's run tools."""
+
+from collections.abc import Iterator
+
+import numpy as np
+import pytest
+
+from neuroclamp import (
+    build_protocol_from_preset,
+    simulate_current_clamp,
+    start_at_rest,
+)
+from neuroclamp.constants import (
+    ACTION_POTENTIAL,
+    FI_CURVE,
+    IV_CURVE,
+    NA_CHANNEL_ACTIVATION,
+    PURKINJE,
+    SQUID_GIANT_AXON,
+    STEADY_STATE_INACTIVATION,
+    THALAMIC_RELAY,
+)
+from neuroclamp.presets import NEURON_PRESETS
+from neuroclamp_agent import (
+    RunSummary,
+    ToolError,
+    default_registry,
+    run_current_clamp,
+    run_voltage_clamp,
+    to_jsonable,
+)
+
+
+@pytest.fixture(autouse=True)
+def _empty_registry() -> Iterator[None]:
+    """Give each test an empty run registry.
+
+    Yields:
+        Nothing.
+    """
+    default_registry().clear()
+    yield
+    default_registry().clear()
+
+
+def test_action_potential_run_matches_the_library_pipeline() -> None:
+    """The stored trace equals one built directly from the library."""
+    summary = run_current_clamp(SQUID_GIANT_AXON, ACTION_POTENTIAL)
+
+    assert isinstance(summary, RunSummary)
+    assert summary.sweep_count == 1
+    assert summary.duration_ms == pytest.approx(30.0)
+    assert summary.sweeps[0].spike_count == 1
+    assert summary.sweeps[0].stimulus == 10.0
+    record = default_registry().get(summary.run_id)
+    assert record is not None
+    stimulus = build_protocol_from_preset(ACTION_POTENTIAL, SQUID_GIANT_AXON)
+    neuron = start_at_rest(NEURON_PRESETS[SQUID_GIANT_AXON]())
+    expected = simulate_current_clamp(neuron, stimulus[0])
+    np.testing.assert_array_equal(record.results[0]["voltage"], expected["voltage"])
+    assert to_jsonable(summary)["run_id"] == summary.run_id
+
+
+def test_fi_curve_uses_the_neuron_adjustment() -> None:
+    """A preset family runs with the neuron's longer tail."""
+    summary = run_current_clamp(THALAMIC_RELAY, FI_CURVE)
+
+    assert isinstance(summary, RunSummary)
+    assert summary.spec.protocol_params["post_stimulus_duration"] == 40.0
+    params = summary.spec.protocol_params
+    assert summary.duration_ms == pytest.approx(
+        params["pre_stimulus_duration"] + params["stimulus_duration"] + 40.0
+    )
+    assert summary.sweep_count == len(summary.sweeps) > 1
+    assert [s.index for s in summary.sweeps] == list(range(summary.sweep_count))
+
+
+def test_override_changes_the_run_but_not_the_preset() -> None:
+    """A conductance override is recorded, applied and confined to the run."""
+    original = NEURON_PRESETS[SQUID_GIANT_AXON]()
+    g_kl = next(ch.g_max for ch in original.channels if ch.name == "KL")
+
+    baseline = run_current_clamp(SQUID_GIANT_AXON, ACTION_POTENTIAL)
+    changed = run_current_clamp(
+        SQUID_GIANT_AXON,
+        ACTION_POTENTIAL,
+        parameter_overrides={"g_KL": 4 * g_kl},
+    )
+
+    assert isinstance(baseline, RunSummary)
+    assert isinstance(changed, RunSummary)
+    assert changed.spec.parameter_overrides == {"g_KL": 4 * g_kl}
+    assert changed.spec.initial_voltage_mv < baseline.spec.initial_voltage_mv
+    assert NEURON_PRESETS[SQUID_GIANT_AXON]() == original
+
+
+def test_pacemaker_run_carries_a_note() -> None:
+    """A cell without a stable rest starts at the preset voltage and says so."""
+    summary = run_current_clamp(PURKINJE, ACTION_POTENTIAL)
+
+    assert isinstance(summary, RunSummary)
+    assert summary.spec.initial_voltage_mv == NEURON_PRESETS[PURKINJE]().v_rest
+    assert summary.notes
+
+
+def test_voltage_family_reports_current_instead_of_spikes() -> None:
+    """A voltage-clamp sweep has a current range and no spike count."""
+    summary = run_voltage_clamp(SQUID_GIANT_AXON, IV_CURVE)
+
+    assert isinstance(summary, RunSummary)
+    assert summary.sweep_count == 17
+    for sweep in summary.sweeps:
+        assert sweep.spike_count is None
+        assert sweep.i_total_min_ua_per_cm2 is not None
+        assert sweep.i_total_max_ua_per_cm2 is not None
+
+
+def test_sodium_activation_blocks_the_other_currents() -> None:
+    """With the block, no outward K⁺ current appears at depolarized steps."""
+    blocked = run_voltage_clamp(SQUID_GIANT_AXON, NA_CHANNEL_ACTIVATION)
+
+    assert isinstance(blocked, RunSummary)
+    assert blocked.spec.blocked_channels == ("K", "KL")
+    record = default_registry().get(blocked.run_id)
+    assert record is not None
+    assert all(np.all(result["IK"] == 0.0) for result in record.results)
+
+
+def test_inactivation_run_is_labeled_by_prepulse() -> None:
+    """Each inactivation sweep is labeled with its conditioning voltage."""
+    summary = run_voltage_clamp(SQUID_GIANT_AXON, STEADY_STATE_INACTIVATION)
+
+    assert isinstance(summary, RunSummary)
+    levels = [s.stimulus for s in summary.sweeps]
+    assert levels == pytest.approx(list(range(-120, -10, 10)))
+
+
+def test_noise_run_can_be_repeated_from_its_spec() -> None:
+    """The recorded seed reproduces the noise."""
+    first = run_current_clamp(SQUID_GIANT_AXON, protocol_type="Noise")
+    assert isinstance(first, RunSummary)
+
+    again = run_current_clamp(
+        SQUID_GIANT_AXON, protocol_type="Noise", noise_seed=first.spec.noise_seed
+    )
+
+    assert isinstance(again, RunSummary)
+    assert again.sweeps == first.sweeps
+    assert again.run_id != first.run_id
+
+
+def test_run_that_reaches_the_voltage_bound_is_rejected() -> None:
+    """A cut-off trace is an error, not a run with spikes, and is not stored."""
+    result = run_current_clamp(SQUID_GIANT_AXON, min_stimulus=-40.0, max_stimulus=-40.0)
+
+    assert isinstance(result, ToolError)
+    assert result.error == "simulation_unstable"
+    assert default_registry().ids() == ()
+
+
+def test_overriding_a_blocked_channel_unblocks_it() -> None:
+    """A channel given its conductance back is not recorded as blocked."""
+    summary = run_voltage_clamp(
+        SQUID_GIANT_AXON,
+        NA_CHANNEL_ACTIVATION,
+        parameter_overrides={"g_K": 36.0},
+    )
+
+    assert isinstance(summary, RunSummary)
+    assert summary.spec.blocked_channels == ("KL",)

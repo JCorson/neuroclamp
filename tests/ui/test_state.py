@@ -41,6 +41,7 @@ from neuroclamp.constants import (
     THALAMIC_RELAY,
     TRN,
 )
+from neuroclamp.presets import carries_sodium  # noqa: E402
 from neuroclamp_ui import constants  # noqa: E402
 from neuroclamp_ui.log_handler import UILogRecord  # noqa: E402
 from neuroclamp_ui.presets import (  # noqa: E402
@@ -50,7 +51,6 @@ from neuroclamp_ui.presets import (  # noqa: E402
     NEURON_CONFIG_SCALAR_DEFAULTS,
     NEURON_CONFIG_SCALAR_FIELDS,
     PRESET_CHANNEL_IDS,
-    _is_sodium_carrying,
     _na_channel_activation_override,
     neuron_to_ui_state,
 )
@@ -1411,25 +1411,6 @@ async def test_load_neuron_preset_reapplies_protocol_neuron_overrides() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_is_sodium_carrying_classifies_known_channels() -> None:
-    """The predicate distinguishes Na from K, Ca, and Goldman-mixed channels."""
-    from neuroclamp.channels import (
-        make_ical_channel,
-        make_ih_channel,
-        make_inap_channel,
-        make_k_channel,
-        make_na_channel,
-        make_na_leak_channel,
-    )
-
-    assert _is_sodium_carrying(make_na_channel(g_max=1.0))  # gated Na
-    assert _is_sodium_carrying(make_na_leak_channel(g_max=1.0))  # Na leak
-    assert _is_sodium_carrying(make_inap_channel(g_max=1.0))  # persistent Na
-    assert not _is_sodium_carrying(make_k_channel(g_max=1.0))  # gated K
-    assert not _is_sodium_carrying(make_ical_channel(g_max=1.0))  # Ca
-    assert not _is_sodium_carrying(make_ih_channel(g_max=1.0))  # Goldman
-
-
 @pytest.mark.parametrize("preset_name", list(NEURON_PRESETS))
 def test_na_channel_activation_override_zeroes_only_non_na(preset_name: str) -> None:
     """Override returns ``{slider: 0.0}`` for every non-Na-carrying channel.
@@ -1446,7 +1427,7 @@ def test_na_channel_activation_override_zeroes_only_non_na(preset_name: str) -> 
     expected_zero_ids = {
         CHANNEL_NAME_TO_ID[ch.name]
         for ch in baseline.channels
-        if not _is_sodium_carrying(ch) and ch.name in CHANNEL_NAME_TO_ID
+        if not carries_sodium(ch) and ch.name in CHANNEL_NAME_TO_ID
     }
     expected_keys = {f"{ui_id}_g_max" for ui_id in expected_zero_ids}
     assert set(overrides.keys()) == expected_keys
@@ -1455,7 +1436,7 @@ def test_na_channel_activation_override_zeroes_only_non_na(preset_name: str) -> 
     na_ids = {
         CHANNEL_NAME_TO_ID[ch.name]
         for ch in baseline.channels
-        if _is_sodium_carrying(ch) and ch.name in CHANNEL_NAME_TO_ID
+        if carries_sodium(ch) and ch.name in CHANNEL_NAME_TO_ID
     }
     assert not (set(overrides.keys()) & {f"{ui_id}_g_max" for ui_id in na_ids})
 

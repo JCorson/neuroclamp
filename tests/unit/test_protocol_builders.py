@@ -5,7 +5,11 @@ import pytest
 
 import neuroclamp
 from neuroclamp.constants import ACTION_POTENTIAL, REPETITIVE_FIRING
-from neuroclamp.presets import NEURON_PRESET_NAMES, PROTOCOL_PRESETS
+from neuroclamp.presets import (
+    NEURON_PRESET_NAMES,
+    PROTOCOL_PRESETS,
+    resolve_protocol_preset,
+)
 from neuroclamp.protocols.builders import (
     build_current_protocol,
     build_voltage_protocol,
@@ -223,3 +227,28 @@ def test_build_protocol_from_preset_unknown_raises() -> None:
     """Passing an unknown preset name raises KeyError."""
     with pytest.raises(KeyError, match="Unknown protocol preset"):
         neuroclamp.build_protocol_from_preset("NonExistentPreset")
+
+
+def test_noise_protocol_is_reproducible_with_a_seed() -> None:
+    """The same seed gives the same noise, and another seed does not."""
+    first = build_current_protocol("Noise", 40_000.0, seed=7)
+    second = build_current_protocol("Noise", 40_000.0, seed=7)
+    other = build_current_protocol("Noise", 40_000.0, seed=8)
+
+    np.testing.assert_array_equal(first, second)
+    assert not np.array_equal(first, other)
+
+
+def test_resolve_protocol_preset_applies_adjustment_then_overrides() -> None:
+    """A neuron's adjustment replaces base values and an override replaces both."""
+    base = PROTOCOL_PRESETS[REPETITIVE_FIRING]
+    adjusted = resolve_protocol_preset(REPETITIVE_FIRING, neuroclamp.constants.TRN)
+    overridden = resolve_protocol_preset(
+        REPETITIVE_FIRING, neuroclamp.constants.TRN, max_stimulus=1.25
+    )
+
+    adjustment = neuroclamp.NEURON_PROTOCOL_ADJUSTMENTS[neuroclamp.constants.TRN][
+        REPETITIVE_FIRING
+    ]
+    assert adjusted == {**base, **adjustment}
+    assert overridden == {**adjusted, "max_stimulus": 1.25}

@@ -188,6 +188,7 @@ jobs:
           import importlib.util
 
           import neuroclamp
+          import neuroclamp_agent
           from neuroclamp import simulate_current_clamp, step_current
 
           neuron = neuroclamp.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
@@ -197,6 +198,7 @@ jobs:
           assert aps.spike_count >= 1, aps.spike_count
           for module in ("reflex", "plotly", "rxconfig"):
               assert importlib.util.find_spec(module) is None, module
+          assert neuroclamp_agent.list_presets().presets
           print("core library OK:", aps.spike_count, "spikes")
           EOF
           uv run --no-project --python "$VENV" neuroclamp --help

@@ -46,6 +46,7 @@ def build_current_protocol(
     end_frequency: float = 100.0,
     mean_current: float = 8.0,
     std_current: float = 2.0,
+    seed: int | None = None,
 ) -> np.ndarray:
     """Build current clamp protocol arrays from explicit parameters.
 
@@ -74,6 +75,8 @@ def build_current_protocol(
         end_frequency: Chirp end frequency in Hz.
         mean_current: Noise mean current in µA/cm².
         std_current: Noise standard deviation in µA/cm².
+        seed: Random seed for the "Noise" protocol.  ``None`` draws different
+            noise on every call.
 
     Returns:
         2-D array of shape ``(n_sweeps, n_samples)``.  Single-step protocols
@@ -176,6 +179,7 @@ def build_current_protocol(
                 stimulus_start=pre_stimulus_duration,
                 stimulus_duration=stimulus_duration,
                 sampling_frequency=sampling_frequency,
+                seed=seed,
             )
         ]
     else:

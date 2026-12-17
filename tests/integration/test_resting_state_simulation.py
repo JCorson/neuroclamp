@@ -1,4 +1,4 @@
-"""Simulations started where the app starts a current-clamp run."""
+"""Simulations started from the resting-state starting point."""
 
 import dataclasses
 
@@ -16,7 +16,7 @@ from neuroclamp.constants import (
 )
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS
-from neuroclamp_ui.resting_state import start_at_rest
+from neuroclamp.resting_state import start_at_rest
 
 
 def _run_without_stimulus(neuron: Neuron, duration_ms: float) -> np.ndarray:

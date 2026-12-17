@@ -7,10 +7,12 @@ neuron-specific adjustments and forwards the result to the appropriate
 builder.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 
+from neuroclamp.channels import IonChannel, IonSpecies, NernstSpec
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CURRENT_CLAMP,
@@ -25,6 +27,7 @@ from neuroclamp.constants import (
     SUBTHRESHOLD_RESPONSE,
     VOLTAGE_CLAMP,
 )
+from neuroclamp.neuron import Neuron
 
 PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
     ACTION_POTENTIAL: {
@@ -141,6 +144,97 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
 
 PROTOCOL_PRESET_NAMES: list[str] = list(PROTOCOL_PRESETS.keys())
 
+#: What each protocol preset measures, in one line, keyed by preset name.
+PROTOCOL_PRESET_DESCRIPTIONS: dict[str, str] = {
+    ACTION_POTENTIAL: "One current step that fires an action potential.",
+    SUBTHRESHOLD_RESPONSE: "One small current step for the passive response.",
+    REPETITIVE_FIRING: "One long current step to observe firing and adaptation.",
+    FI_CURVE: "A family of current steps for firing rate against current.",
+    HYPERPOLARIZATION_STEPS: "Negative current steps to reveal sag and rebound.",
+    IV_CURVE: "A family of voltage steps for current against voltage.",
+    NA_CHANNEL_ACTIVATION: "Voltage steps with every non-Na⁺ channel blocked.",
+    STEADY_STATE_INACTIVATION: "Conditioning prepulses then a fixed test pulse.",
+    FREQUENCY_RESPONSE: "A chirp current for impedance and resonance.",
+}
+
+
+def carries_sodium(channel: IonChannel) -> bool:
+    """Return whether *channel* carries Na⁺ through a Nernst reversal.
+
+    Args:
+        channel: An ion channel.
+
+    Returns:
+        ``True`` if the channel's reversal is the Na⁺ Nernst potential.
+        Mixed-cation channels such as Ih, which use the Goldman equation,
+        return ``False`` although they pass some Na⁺.
+    """
+    spec = channel.reversal_spec
+    return isinstance(spec, NernstSpec) and spec.species is IonSpecies.SODIUM
+
+
+def _non_sodium_channels(neuron: Neuron) -> tuple[str, ...]:
+    """Name the channels of *neuron* that do not carry Na⁺.
+
+    Args:
+        neuron: The neuron whose channels are examined.
+
+    Returns:
+        Channel names, in the neuron's channel order.
+    """
+    return tuple(ch.name for ch in neuron.channels if not carries_sodium(ch))
+
+
+#: Channels a protocol preset blocks, keyed by protocol-preset name.  Each
+#: value takes the neuron and returns the names of the channels to set to zero
+#: conductance, so the block follows whichever channels the cell has.  Na+
+#: channel activation leaves only the Na⁺ currents, as a TEA/4-AP/Cd²⁺/Cs⁺
+#: cocktail does in a voltage-clamp experiment.
+PROTOCOL_CHANNEL_BLOCKS: dict[str, Callable[[Neuron], tuple[str, ...]]] = {
+    NA_CHANNEL_ACTIVATION: _non_sodium_channels,
+}
+
+
+def resolve_protocol_preset(
+    preset_name: str,
+    neuron_preset: str | None = None,
+    **overrides: Any,
+) -> dict[str, Any]:
+    """Merge a protocol preset with a neuron's adjustments and overrides.
+
+    Starts from :data:`PROTOCOL_PRESETS`, applies any neuron-specific
+    adjustments from :data:`NEURON_PROTOCOL_ADJUSTMENTS` when *neuron_preset*
+    is supplied, then applies the *overrides*.
+
+    Args:
+        preset_name: Key in :data:`PROTOCOL_PRESETS`.
+        neuron_preset: Optional key in :data:`NEURON_PRESETS`.
+        **overrides: Values that replace any preset or neuron-adjustment value.
+
+    Returns:
+        A new dict holding ``clamp_mode``, ``protocol_type`` and the builder
+        parameters that the preset sets.
+
+    Raises:
+        KeyError: If *preset_name* is not in :data:`PROTOCOL_PRESETS`.
+    """
+    # Deferred import: NEURON_PROTOCOL_ADJUSTMENTS lives in the parent package,
+    # which itself re-exports this function.
+    from neuroclamp.presets import NEURON_PROTOCOL_ADJUSTMENTS
+
+    if preset_name not in PROTOCOL_PRESETS:
+        raise KeyError(
+            f"Unknown protocol preset {preset_name!r}. "
+            f"Available: {list(PROTOCOL_PRESETS)}"
+        )
+
+    config: dict[str, Any] = dict(PROTOCOL_PRESETS[preset_name])
+    if neuron_preset is not None:
+        neuron_adjustments = NEURON_PROTOCOL_ADJUSTMENTS.get(neuron_preset, {})
+        config.update(neuron_adjustments.get(preset_name, {}))
+    config.update(overrides)
+    return config
+
 
 def build_protocol_from_preset(
     preset_name: str,
@@ -150,10 +244,8 @@ def build_protocol_from_preset(
 ) -> np.ndarray:
     """Build a protocol array from a named preset.
 
-    Looks up *preset_name* in :data:`PROTOCOL_PRESETS`, applies any
-    neuron-specific adjustments from :data:`NEURON_PROTOCOL_ADJUSTMENTS` when
-    *neuron_preset* is supplied, then applies any caller-supplied *overrides*
-    before dispatching to :func:`build_current_protocol` or
+    Resolves the parameters with :func:`resolve_protocol_preset`, then
+    dispatches to :func:`build_current_protocol` or
     :func:`build_voltage_protocol`.
 
     Args:
@@ -175,29 +267,14 @@ def build_protocol_from_preset(
         ValueError: If the resolved parameters are invalid for the chosen
             protocol type.
     """
-    # Deferred imports avoid circular dependencies at module load time:
-    # neuroclamp.protocols.builders pulls in heavy numerical code, and
-    # NEURON_PROTOCOL_ADJUSTMENTS lives in the parent package which itself
-    # re-exports this function.
-    from neuroclamp.presets import NEURON_PROTOCOL_ADJUSTMENTS
+    # Deferred import avoids a circular dependency at module load time:
+    # neuroclamp.protocols.builders pulls in heavy numerical code.
     from neuroclamp.protocols.builders import (
         build_current_protocol,
         build_voltage_protocol,
     )
 
-    if preset_name not in PROTOCOL_PRESETS:
-        raise KeyError(
-            f"Unknown protocol preset {preset_name!r}. "
-            f"Available: {list(PROTOCOL_PRESETS)}"
-        )
-
-    config: dict[str, Any] = dict(PROTOCOL_PRESETS[preset_name])
-
-    if neuron_preset is not None:
-        neuron_adjustments = NEURON_PROTOCOL_ADJUSTMENTS.get(neuron_preset, {})
-        config.update(neuron_adjustments.get(preset_name, {}))
-
-    config.update(overrides)
+    config = resolve_protocol_preset(preset_name, neuron_preset, **overrides)
 
     clamp_mode: str = config.pop("clamp_mode", "Current Clamp")
     protocol_type: str = config.pop("protocol_type", "Step")

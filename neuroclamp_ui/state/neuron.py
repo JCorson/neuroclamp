@@ -12,7 +12,6 @@ import neuroclamp.channels
 from neuroclamp.presets import NEURON_PRESETS
 from neuroclamp_ui import presets
 from neuroclamp_ui.channels import CHANNELS
-from neuroclamp_ui.resting_state import find_starting_point, start_at_rest
 from neuroclamp_ui.state._common import _set_float
 
 _NEURON_FLOAT_FIELDS: list[str] = list(presets.NEURON_CONFIG_SCALAR_FIELDS)
@@ -194,7 +193,7 @@ class NeuronState(rx.State):
         potential".  When none is found, the row keeps the "Resting
         potential" label.
         """
-        point = find_starting_point(self._configured_neuron())
+        point = neuroclamp.find_starting_point(self._configured_neuron())
         if point.zero_current_v is not None and not point.stable:
             return "Zero-current potential"
         return "Resting potential"
@@ -207,7 +206,7 @@ class NeuronState(rx.State):
         firing cell's zero-current potential is marked "(unstable)", and an
         em dash stands for no zero-current potential found.
         """
-        point = find_starting_point(self._configured_neuron())
+        point = neuroclamp.find_starting_point(self._configured_neuron())
         if point.zero_current_v is None:
             return "—"
         suffix = "" if point.stable else " (unstable)"
@@ -455,14 +454,14 @@ class NeuronState(rx.State):
 
         The neuron the sliders describe (see :meth:`_configured_neuron`), set
         to start at its stable resting state by
-        :func:`neuroclamp_ui.resting_state.start_at_rest`, or at the preset's
+        :func:`neuroclamp.start_at_rest`, or at the preset's
         ``v_rest`` for a cell with no stable rest.
 
         Returns:
             A :class:`neuroclamp.Neuron` whose scalar fields and per-channel
             ``g_max`` reflect the current sliders, set to start at rest.
         """
-        return start_at_rest(self._configured_neuron())
+        return neuroclamp.start_at_rest(self._configured_neuron())
 
 
 # Register Neuron scalar fields as NeuronState vars

@@ -70,6 +70,21 @@ CHIRP_PROTOCOL: str = "Chirp"
 #: literal.
 INACTIVATION_PROTOCOL: str = "Inactivation"
 
+#: ``(min, max, unit)`` of the neuron parameters a user may set: the
+#: membrane capacitance, the ion concentrations and the temperature, as fields
+#: of :class:`~neuroclamp.Neuron`.  The bounds span the physiological range
+#: with room to explore beyond it.
+NEURON_PARAMETER_RANGES: dict[str, tuple[float, float, str]] = {
+    "C_m": (0.1, 5.0, "µF/cm²"),
+    "Na_out": (1.0, 500.0, "mM"),
+    "Na_in": (1.0, 100.0, "mM"),
+    "K_out": (1.0, 50.0, "mM"),
+    "K_in": (1.0, 300.0, "mM"),
+    "Ca_out": (0.1, 20.0, "mM"),
+    "Ca_in": (0.00001, 0.01, "mM"),
+    "T": (273.15, 323.15, "K"),
+}
+
 #: Current clamp protocol type names.
 CURRENT_PROTOCOLS: list[str] = [
     "Step",

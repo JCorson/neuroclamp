@@ -4,22 +4,31 @@
 from neuroclamp.constants import (  # noqa: F401
     CURRENT_CLAMP,
     CURRENT_PROTOCOLS,
+    NEURON_PARAMETER_RANGES,
     VOLTAGE_CLAMP,
     VOLTAGE_PROTOCOLS,
 )
 from neuroclamp_ui.channels import CHANNELS
 
+# Slider step for each neuron parameter; the bounds come from the library.
+_PARAM_STEPS: dict[str, float] = {
+    "C_m": 0.1,
+    "Na_out": 1.0,
+    "Na_in": 1.0,
+    "K_out": 0.5,
+    "K_in": 1.0,
+    "Ca_out": 0.1,
+    "Ca_in": 0.00001,
+    "T": 0.5,
+}
+
 # Slider ranges for neuron parameters
 PARAM_RANGES: dict[str, tuple[float, float, float]] = {
     # name: (min, max, step)
-    "C_m": (0.1, 5.0, 0.1),
-    "Na_out": (1.0, 500.0, 1.0),
-    "Na_in": (1.0, 100.0, 1.0),
-    "K_out": (1.0, 50.0, 0.5),
-    "K_in": (1.0, 300.0, 1.0),
-    "Ca_out": (0.1, 20.0, 0.1),
-    "Ca_in": (0.00001, 0.01, 0.00001),
-    "T": (273.15, 323.15, 0.5),  # 0°C to 50°C
+    **{
+        name: (low, high, _PARAM_STEPS[name])
+        for name, (low, high, _unit) in NEURON_PARAMETER_RANGES.items()
+    },
     # Per-channel conductances — derived from the channel registry.
     **{ch.g_max_field: ch.g_max_range for ch in CHANNELS},
 }

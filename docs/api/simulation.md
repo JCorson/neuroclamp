@@ -40,3 +40,11 @@ plus the electrochemistry and equilibrium helpers.
 ::: neuroclamp.find_equilibria
 
 ::: neuroclamp.find_resting_equilibrium
+
+## Resting start
+
+::: neuroclamp.start_at_rest
+
+::: neuroclamp.find_starting_point
+
+::: neuroclamp.StartingPoint

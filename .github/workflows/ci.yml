@@ -22,7 +22,7 @@ jobs:
         uses: astral-sh/setup-uv@v7
 
       - name: Install dependencies
-        run: uv sync --frozen --group=dev --extra=ui
+        run: uv sync --frozen --group=dev --extra=ui --extra=agent
 
       - name: Lint
         run: |
@@ -76,7 +76,7 @@ jobs:
         uses: astral-sh/setup-uv@v7
 
       - name: Install dependencies
-        run: uv sync --frozen --group=dev --extra=ui
+        run: uv sync --frozen --group=dev --extra=ui --extra=agent
 
       - name: Run ${{ matrix.suite }} tests
         run: uv run --frozen -m pytest tests/${{ matrix.suite }} --verbose
