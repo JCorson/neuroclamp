@@ -188,6 +188,37 @@ git checkout -b <branch-name>
 
 Name the branch descriptively (e.g. `issue-42-voltage-clamp-fix`). Do all work for that issue on that branch. Do not commit issue-related changes directly to `main`.
 
+## Stacked PRs for large changes
+
+One issue can produce several PRs. When a change would go well past about
+400 changed lines (not counting tests), split it into a stack of PRs, each small
+enough to review in one sitting. Decide the split while planning, before any
+code is written. Each PR in the stack:
+
+- covers one reviewable layer (for example, a core library change, then the
+  agent tools that use it, then the UI);
+- has its own branch (`issue-42-<slug>-1`, `issue-42-<slug>-2`, …) and targets
+  the previous PR's branch; the first one targets `main`;
+- passes the pre-PR checks by itself. Code added for a later PR is fine if it
+  is tested;
+- says in its body where it sits in the stack (`Part 2/3 of #42`, with links
+  to the others). Only the last PR says `Closes #42`;
+- carries its own `CHANGELOG.md` entry if it changes user-visible behavior.
+
+Keeping a stack current:
+
+- A fix in a lower PR is committed on its branch and then rebased up through
+  every branch above it (`git rebase <lower-branch>` on each, in order), and
+  each is pushed with `git push --force-with-lease`.
+- PRs are squash-merged and their branches deleted, so after the bottom PR
+  merges GitHub retargets the next PR to `main`, but its branch still carries
+  the original commits. Move it with
+  `git rebase --onto main <old-bottom-branch-tip> <next-branch>` and push with
+  `--force-with-lease`.
+
+If a change cannot be split cleanly (for example, a refactor that has to land
+all at once), keep one PR and say why in its body.
+
 ## Committing during multi-step plans
 
 When executing a plan that has discrete numbered steps, commit after each step
