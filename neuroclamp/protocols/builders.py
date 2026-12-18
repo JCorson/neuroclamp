@@ -25,6 +25,29 @@ from .voltage import (
 logger = logging.getLogger(__name__)
 
 
+def _step_levels(
+    min_stimulus: float, max_stimulus: float, stimulus_step: float
+) -> np.ndarray:
+    """Return the level of each sweep of a stepped protocol family.
+
+    The family runs from ``min_stimulus`` to ``max_stimulus`` in increments of
+    ``stimulus_step``; the number of levels is rounded so that a range that is
+    not an exact multiple of the step still ends on ``max_stimulus``.
+
+    Args:
+        min_stimulus: First level (µA/cm² or mV).
+        max_stimulus: Last level; equal to ``min_stimulus`` for a single sweep.
+        stimulus_step: Spacing between levels; ignored for a single sweep.
+
+    Returns:
+        1-D array of levels, one per sweep.
+    """
+    if min_stimulus == max_stimulus:
+        return np.array([min_stimulus], dtype=float)
+    n_steps = round((max_stimulus - min_stimulus) / stimulus_step) + 1
+    return np.linspace(min_stimulus, max_stimulus, n_steps)
+
+
 def build_current_protocol(
     protocol_type: str,
     sampling_frequency: float,
@@ -100,29 +123,16 @@ def build_current_protocol(
             raise ValueError(
                 "stimulus_step must be > 0.0 when min_stimulus != max_stimulus"
             )
-        if min_stimulus == max_stimulus:
-            sweeps = [
-                step_current(
-                    duration=total_duration,
-                    current_amplitude=min_stimulus,
-                    step_start=pre_stimulus_duration,
-                    step_duration=stimulus_duration,
-                    sampling_frequency=sampling_frequency,
-                )
-            ]
-        else:
-            n_steps = round((max_stimulus - min_stimulus) / stimulus_step) + 1
-            currents = np.linspace(min_stimulus, max_stimulus, n_steps)
-            sweeps = [
-                step_current(
-                    duration=total_duration,
-                    current_amplitude=float(current),
-                    step_start=pre_stimulus_duration,
-                    step_duration=stimulus_duration,
-                    sampling_frequency=sampling_frequency,
-                )
-                for current in currents
-            ]
+        sweeps = [
+            step_current(
+                duration=total_duration,
+                current_amplitude=float(current),
+                step_start=pre_stimulus_duration,
+                step_duration=stimulus_duration,
+                sampling_frequency=sampling_frequency,
+            )
+            for current in _step_levels(min_stimulus, max_stimulus, stimulus_step)
+        ]
     elif protocol_type == "Ramp":
         sweeps = [
             ramp_current(
@@ -266,31 +276,17 @@ def build_voltage_protocol(
             raise ValueError(
                 "stimulus_step must be > 0.0 when min_stimulus != max_stimulus"
             )
-        if min_stimulus == max_stimulus:
-            sweeps = [
-                step_voltage(
-                    duration=total_duration,
-                    voltage_amplitude=min_stimulus,
-                    step_start=pre_stimulus_duration,
-                    step_duration=stimulus_duration,
-                    holding_voltage=holding_voltage,
-                    sampling_frequency=sampling_frequency,
-                )
-            ]
-        else:
-            n_steps = round((max_stimulus - min_stimulus) / stimulus_step) + 1
-            voltages = np.linspace(min_stimulus, max_stimulus, n_steps)
-            sweeps = [
-                step_voltage(
-                    duration=total_duration,
-                    voltage_amplitude=float(voltage),
-                    step_start=pre_stimulus_duration,
-                    step_duration=stimulus_duration,
-                    holding_voltage=holding_voltage,
-                    sampling_frequency=sampling_frequency,
-                )
-                for voltage in voltages
-            ]
+        sweeps = [
+            step_voltage(
+                duration=total_duration,
+                voltage_amplitude=float(voltage),
+                step_start=pre_stimulus_duration,
+                step_duration=stimulus_duration,
+                holding_voltage=holding_voltage,
+                sampling_frequency=sampling_frequency,
+            )
+            for voltage in _step_levels(min_stimulus, max_stimulus, stimulus_step)
+        ]
     elif protocol_type == "Ramp":
         sweeps = [
             ramp_voltage(
@@ -340,8 +336,7 @@ def build_voltage_protocol(
             raise ValueError(
                 "stimulus_step must be > 0.0 for the Inactivation protocol"
             )
-        n_steps = round((max_stimulus - min_stimulus) / stimulus_step) + 1
-        prepulse_voltages = np.linspace(min_stimulus, max_stimulus, n_steps)
+        prepulse_voltages = _step_levels(min_stimulus, max_stimulus, stimulus_step)
         sweeps = [
             step_voltage(
                 duration=total_duration,

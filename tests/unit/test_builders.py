@@ -11,6 +11,7 @@ import pytest
 
 from neuroclamp.presets import PROTOCOL_PRESETS
 from neuroclamp.protocols.builders import (
+    _step_levels,
     build_current_protocol,
     build_voltage_protocol,
 )
@@ -292,3 +293,31 @@ def test_preset_produces_valid_protocol(preset_name: str) -> None:
     assert _is_valid_protocol_array(result), (
         f"Preset '{preset_name}' produced an invalid protocol list"
     )
+
+
+def test_step_levels_single_sweep() -> None:
+    """Equal bounds give one level, whatever the step."""
+    np.testing.assert_array_equal(_step_levels(5.0, 5.0, 0.0), [5.0])
+    np.testing.assert_array_equal(_step_levels(5.0, 5.0, 2.0), [5.0])
+
+
+def test_step_levels_family_ends_on_max() -> None:
+    """A family runs from min to max inclusive, rounding a non-exact range."""
+    np.testing.assert_allclose(_step_levels(0.0, 20.0, 5.0), [0, 5, 10, 15, 20])
+    levels = _step_levels(0.0, 10.0, 3.0)
+    assert len(levels) == 4
+    assert levels[-1] == pytest.approx(10.0)
+
+
+def test_step_levels_match_built_sweeps() -> None:
+    """Each built Step sweep plateaus at the matching level."""
+    levels = _step_levels(-10.0, 20.0, 7.5)
+    stimulus = build_current_protocol(
+        "Step",
+        SAMPLING_FREQUENCY,
+        min_stimulus=-10.0,
+        max_stimulus=20.0,
+        stimulus_step=7.5,
+    )
+    mid = int(25.0 * SAMPLING_FREQUENCY / 1000.0)
+    np.testing.assert_array_equal(stimulus[:, mid], levels)
