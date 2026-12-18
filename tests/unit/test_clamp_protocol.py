@@ -271,3 +271,54 @@ def test_noise_without_seed_records_a_reproducible_seed() -> None:
     assert isinstance(protocol.seed, int)
     rebuilt = build_current_protocol("Noise", FS, seed=protocol.seed)
     np.testing.assert_array_equal(protocol.stimulus, rebuilt.stimulus)
+
+
+def test_stimulus_is_built_once() -> None:
+    """The stimulus is built on first access and the same array is returned after."""
+    protocol = build_current_protocol("Ramp", FS)
+    assert protocol.stimulus is protocol.stimulus
+
+
+_RAMP = {"start_current": 0.0, "end_current": 1.0}
+
+
+@pytest.mark.parametrize(
+    ("record", "fields", "match"),
+    [
+        (CurrentRampProtocol, {**_common(sampling_frequency=0.0), **_RAMP}, "sampling"),
+        (
+            CurrentRampProtocol,
+            {
+                **_common(
+                    pre_stimulus_duration=0.0,
+                    stimulus_duration=0.0,
+                    post_stimulus_duration=0.0,
+                ),
+                **_RAMP,
+            },
+            "sweep duration",
+        ),
+        (CurrentRampProtocol, {**_common(stimulus_duration=0.0), **_RAMP}, "ramp"),
+        (
+            CurrentPulseTrainProtocol,
+            {
+                **_common(),
+                "pulse_amplitude": 1.0,
+                "pulse_width": 5.0,
+                "pulse_interval": 5.0,
+            },
+            "pulse_width",
+        ),
+        (
+            NoiseProtocol,
+            {**_common(), "mean_current": 0.0, "std_current": -1.0, "seed": 1},
+            "std_current",
+        ),
+    ],
+)
+def test_invalid_parameters_are_rejected_at_creation(
+    record: Any, fields: dict[str, Any], match: str
+) -> None:
+    """Parameters that cannot give a stimulus are rejected when the record is made."""
+    with pytest.raises(ValueError, match=match):
+        record(**fields)

@@ -9,7 +9,8 @@ protocol-type name.
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from functools import cached_property
 from typing import ClassVar
 
 import numpy as np
@@ -38,9 +39,12 @@ class ClampProtocol(ABC):
 
     Every protocol has a pre-stimulus, a stimulus and a post-stimulus period.
     Each subclass adds the parameters of one protocol type and builds the
-    stimulus from them. The windows are ``(start, end)`` times in ms from the
-    start of the sweep, both ends included, so they unpack directly into the
-    window arguments of the analysis functions.
+    stimulus from them on first access. The parameters are checked when the
+    record is created, so a record always has a stimulus that can be built.
+
+    The windows are ``(start, end)`` times in ms from the start of the sweep,
+    both ends included, so they unpack directly into the window arguments of
+    the analysis functions.
 
     Attributes:
         clamp_mode: ``CURRENT_CLAMP`` or ``VOLTAGE_CLAMP``.
@@ -50,8 +54,6 @@ class ClampProtocol(ABC):
         pre_stimulus_duration: Duration before the stimulus in ms.
         stimulus_duration: Duration of the stimulus in ms.
         post_stimulus_duration: Duration after the stimulus in ms.
-        stimulus: Read-only array of shape ``(n_sweeps, n_samples)``, in
-            µA/cm² for current clamp or mV for voltage clamp.
     """
 
     clamp_mode: ClassVar[str]
@@ -61,13 +63,34 @@ class ClampProtocol(ABC):
     pre_stimulus_duration: float
     stimulus_duration: float
     post_stimulus_duration: float
-    stimulus: np.ndarray = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        """Build the stimulus and store it read-only."""
+        """Check the parameters."""
+        self._validate()
+
+    def _validate(self) -> None:
+        """Check the parameters every protocol shares.
+
+        Subclasses extend this with the checks of their own parameters.
+
+        Raises:
+            ValueError: If the sampling frequency or the sweep length is not
+                positive.
+        """
+        if self.sampling_frequency <= 0:
+            raise ValueError("sampling_frequency must be positive.")
+        if self._sweep_ms <= 0:
+            raise ValueError("The total sweep duration must be positive.")
+
+    @cached_property
+    def stimulus(self) -> np.ndarray:
+        """Read-only stimulus of shape ``(n_sweeps, n_samples)``.
+
+        In µA/cm² for current clamp or mV for voltage clamp.
+        """
         stimulus = np.array(self._build_stimulus(), dtype=float)
         stimulus.setflags(write=False)
-        object.__setattr__(self, "stimulus", stimulus)
+        return stimulus
 
     @abstractmethod
     def _build_stimulus(self) -> np.ndarray:
@@ -134,10 +157,10 @@ class _SteppedProtocol(ClampProtocol):
     max_stimulus: float
     stimulus_step: float
 
-    def __post_init__(self) -> None:
-        """Check the level range, then build the stimulus."""
+    def _validate(self) -> None:
+        """Check the shared parameters and the level range."""
+        super()._validate()
         self._check_range()
-        super().__post_init__()
 
     def _check_range(self) -> None:
         """Check that the levels form a valid range.
@@ -189,10 +212,38 @@ class _PulseTrainProtocol(ClampProtocol):
     pulse_width: float
     pulse_interval: float
 
+    def _validate(self) -> None:
+        """Check the shared parameters and the pulse timing.
+
+        Raises:
+            ValueError: If a pulse is not shorter than the pulse interval.
+        """
+        super()._validate()
+        if self.pulse_width >= self.pulse_interval:
+            raise ValueError(
+                f"pulse_width ({self.pulse_width}) must be less than "
+                f"pulse_interval ({self.pulse_interval})"
+            )
+
     @property
     def stimulus_window_ms(self) -> tuple[float, float]:
         """From the first pulse to the end of the sweep, where the pulses run."""
         return (self.pre_stimulus_duration, self._sweep_ms)
+
+
+@dataclass(frozen=True, eq=False, kw_only=True)
+class _RampProtocol(ClampProtocol):
+    """A linear ramp over the stimulus period."""
+
+    def _validate(self) -> None:
+        """Check the shared parameters and that the ramp has a duration.
+
+        Raises:
+            ValueError: If the stimulus duration is 0.
+        """
+        super()._validate()
+        if self.stimulus_duration == 0:
+            raise ValueError("stimulus_duration must not be zero for a ramp.")
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -241,7 +292,7 @@ class CurrentStepProtocol(_SteppedProtocol):
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
-class CurrentRampProtocol(ClampProtocol):
+class CurrentRampProtocol(_RampProtocol):
     """A linear current ramp over the stimulus period.
 
     Attributes:
@@ -398,6 +449,16 @@ class NoiseProtocol(_FillingProtocol):
     std_current: float
     seed: int
 
+    def _validate(self) -> None:
+        """Check the shared parameters and the noise amplitude.
+
+        Raises:
+            ValueError: If the standard deviation is negative.
+        """
+        super()._validate()
+        if self.std_current < 0:
+            raise ValueError(f"std_current ({self.std_current}) must be >= 0")
+
     def _build_stimulus(self) -> np.ndarray:
         """Build the noise.
 
@@ -457,7 +518,7 @@ class VoltageStepProtocol(_SteppedProtocol):
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
-class VoltageRampProtocol(ClampProtocol):
+class VoltageRampProtocol(_RampProtocol):
     """A linear voltage ramp from a holding potential, for I-V curves.
 
     Attributes:
