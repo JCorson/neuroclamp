@@ -28,7 +28,8 @@ class ClampRun:
         neuron: The neuron that was simulated.
         protocol: The protocol that was applied.
         results: One result of shape ``(n_steps,)`` per sweep, in the order
-            of ``protocol.step_levels``.
+            of ``protocol.step_levels``. :func:`simulate_protocol` makes them
+            read-only.
         initial_state: The state the run started from; ``None`` when it
             started from the clamp mode's default.
     """
@@ -74,7 +75,7 @@ def simulate_protocol(
         neuron: The neuron to simulate.
         protocol: The protocol to apply. It must be sampled at
             ``SIM_SAMPLING_FREQ``, the rate the simulator integrates at, so
-            that its windows in ms match the simulated time axis.
+            that its sample times match the simulated time axis.
         initial_state: State to start every sweep from; ``None`` uses the
             clamp mode's default.
         max_threads: Maximum number of threads that simulate sweeps in
@@ -103,6 +104,7 @@ def simulate_protocol(
         initial_state=initial_state,
         max_threads=max_threads,
     )
+    family.setflags(write=False)
     return ClampRun(
         neuron=neuron,
         protocol=protocol,

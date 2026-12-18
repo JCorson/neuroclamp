@@ -85,3 +85,22 @@ def test_run_rejects_result_count_mismatch(hh_model: Neuron) -> None:
     run = simulate_protocol(hh_model, protocol)
     with pytest.raises(ValueError, match="1 results for a protocol of 2 sweeps"):
         ClampRun(neuron=hh_model, protocol=protocol, results=run.results[:1])
+
+
+def test_results_are_read_only(hh_model: Neuron) -> None:
+    """A run's traces cannot be changed in place."""
+    run = simulate_protocol(hh_model, current_clamp_protocol("Step", **SHORT))
+    with pytest.raises(ValueError, match="read-only"):
+        run.results[0]["voltage"][0] = 0.0
+
+
+def test_time_axis_matches_simulation_off_grid(hh_model: Neuron) -> None:
+    """The protocol's time axis matches the simulated one for an off-grid duration."""
+    protocol = current_clamp_protocol(
+        "Step",
+        pre_stimulus_duration=2.3,
+        stimulus_duration=1.1,
+        post_stimulus_duration=1.3,
+    )
+    run = simulate_protocol(hh_model, protocol)
+    np.testing.assert_allclose(run.results[0]["time"], protocol.time_ms)
