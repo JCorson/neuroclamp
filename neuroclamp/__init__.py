@@ -118,7 +118,17 @@ from .presets import (
     resolve_protocol_preset,
 )
 from .protocols import (
+    ChirpProtocol,
     ClampProtocol,
+    CurrentPulseTrainProtocol,
+    CurrentRampProtocol,
+    CurrentStepProtocol,
+    InactivationProtocol,
+    NoiseProtocol,
+    SinusoidalProtocol,
+    VoltagePulseTrainProtocol,
+    VoltageRampProtocol,
+    VoltageStepProtocol,
     build_current_protocol,
     build_voltage_protocol,
     chirp_current,
@@ -133,7 +143,6 @@ from .protocols import (
     step_voltage,
 )
 from .resting_state import StartingPoint, find_starting_point, start_at_rest
-from .runs import ClampRun, simulate_protocol
 
 __all__ = [
     "analysis",
@@ -224,8 +233,6 @@ __all__ = [
     "simulate_current_clamp",
     "ClampState",
     "final_state",
-    "ClampRun",
-    "simulate_protocol",
     "nernst_potential",
     "goldman_potential",
     "Equilibrium",
@@ -240,6 +247,16 @@ __all__ = [
     "build_current_protocol",
     "build_voltage_protocol",
     "ClampProtocol",
+    "CurrentStepProtocol",
+    "CurrentRampProtocol",
+    "CurrentPulseTrainProtocol",
+    "SinusoidalProtocol",
+    "ChirpProtocol",
+    "NoiseProtocol",
+    "VoltageStepProtocol",
+    "VoltageRampProtocol",
+    "VoltagePulseTrainProtocol",
+    "InactivationProtocol",
     "step_current",
     "ramp_current",
     "pulse_train",
