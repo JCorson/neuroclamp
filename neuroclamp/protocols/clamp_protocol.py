@@ -8,8 +8,9 @@ stimulus, stimulus window and step levels always agree with its parameters.
 protocol-type name.
 """
 
+import math
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from functools import cached_property
 from typing import ClassVar
 
@@ -74,11 +75,23 @@ class ClampProtocol(ABC):
         Subclasses extend this with the checks of their own parameters.
 
         Raises:
-            ValueError: If the sampling frequency or the sweep length is not
-                positive.
+            ValueError: If a parameter is NaN or infinite, the sampling
+                frequency is not positive, a duration is negative or the sweep
+                has no length.
         """
+        for parameter in fields(self):
+            value = getattr(self, parameter.name)
+            if not math.isfinite(value):
+                raise ValueError(f"{parameter.name} must be finite, not {value}.")
         if self.sampling_frequency <= 0:
             raise ValueError("sampling_frequency must be positive.")
+        for name in (
+            "pre_stimulus_duration",
+            "stimulus_duration",
+            "post_stimulus_duration",
+        ):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name} must be >= 0.")
         if self._sweep_ms <= 0:
             raise ValueError("The total sweep duration must be positive.")
 
@@ -216,9 +229,12 @@ class _PulseTrainProtocol(ClampProtocol):
         """Check the shared parameters and the pulse timing.
 
         Raises:
-            ValueError: If a pulse is not shorter than the pulse interval.
+            ValueError: If the pulse width or interval is not positive, or a
+                pulse is not shorter than the pulse interval.
         """
         super()._validate()
+        if self.pulse_width <= 0:
+            raise ValueError("pulse_width must be positive.")
         if self.pulse_width >= self.pulse_interval:
             raise ValueError(
                 f"pulse_width ({self.pulse_width}) must be less than "

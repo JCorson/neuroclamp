@@ -1,6 +1,7 @@
 """Tests for the per-type ClampProtocol records the builders return."""
 
 import dataclasses
+import math
 from typing import Any
 
 import numpy as np
@@ -280,6 +281,8 @@ def test_stimulus_is_built_once() -> None:
 
 
 _RAMP = {"start_current": 0.0, "end_current": 1.0}
+_STEP = {"min_stimulus": 1.0, "max_stimulus": 1.0, "stimulus_step": 0.0}
+_PULSES = {"pulse_amplitude": 1.0}
 
 
 @pytest.mark.parametrize(
@@ -313,6 +316,41 @@ _RAMP = {"start_current": 0.0, "end_current": 1.0}
             NoiseProtocol,
             {**_common(), "mean_current": 0.0, "std_current": -1.0, "seed": 1},
             "std_current",
+        ),
+        (
+            CurrentPulseTrainProtocol,
+            {**_common(), **_PULSES, "pulse_width": -1.0, "pulse_interval": 0.0},
+            "pulse_width must be positive",
+        ),
+        (
+            CurrentPulseTrainProtocol,
+            {**_common(), **_PULSES, "pulse_width": -3.0, "pulse_interval": -2.0},
+            "pulse_width must be positive",
+        ),
+        (
+            CurrentStepProtocol,
+            {**_common(pre_stimulus_duration=-5.0), **_STEP},
+            "pre_stimulus_duration must be >= 0",
+        ),
+        (
+            CurrentStepProtocol,
+            {**_common(post_stimulus_duration=-5.0), **_STEP},
+            "post_stimulus_duration must be >= 0",
+        ),
+        (
+            CurrentStepProtocol,
+            {**_common(post_stimulus_duration=math.nan), **_STEP},
+            "post_stimulus_duration must be finite",
+        ),
+        (
+            SinusoidalProtocol,
+            {**_common(), "dc_offset": 0.0, "amplitude": math.nan, "frequency": 10.0},
+            "amplitude must be finite",
+        ),
+        (
+            CurrentStepProtocol,
+            {**_common(), **_STEP, "max_stimulus": math.inf},
+            "max_stimulus must be finite",
         ),
     ],
 )
