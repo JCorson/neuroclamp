@@ -30,8 +30,9 @@ The available current-clamp protocol types are listed in
 
 The low-level builders (`step_current`, `ramp_current`, ...) return a single
 **1-D** stimulus array ready to pass straight to `simulate_current_clamp`. The
-higher-level `build_current_protocol(protocol_type, sampling_frequency, ...)`
-dispatches to them by name with a uniform keyword interface.
+higher-level `build_current_protocol(protocol_type, ...)` dispatches to them by
+name with a uniform keyword interface and returns a `ClampProtocol` (see
+[Protocol and run records](#protocol-and-run-records)).
 
 ## Voltage-clamp protocols
 
@@ -45,7 +46,8 @@ The available voltage-clamp protocol types are listed in
 | Pulse Train | `pulse_train_voltage` | A repeating train of voltage pulses. |
 | Inactivation | (two-pulse protocol) | A conditioning prepulse then a fixed test pulse, for steady-state inactivation (h-infinity). |
 
-The dispatcher is `build_voltage_protocol(protocol_type, ...)`. The
+The dispatcher is `build_voltage_protocol(protocol_type, ...)`, which also
+returns a `ClampProtocol`. The
 steady-state-inactivation protocol type is named by
 `neuroclamp.INACTIVATION_PROTOCOL` (`"Inactivation"`).
 
@@ -69,9 +71,9 @@ Potential**, **Subthreshold Response**, **Repetitive Firing**, **F-I Curve**,
 **Steady-State Inactivation**, and **Frequency Response**. These are the presets
 exposed in the UI's protocol picker.
 
-Unlike the single-sweep builders, `build_protocol_from_preset` returns a **2-D**
-array shaped (sweeps, samples) — multi-sweep protocols such as an F-I or I-V
-series produce one row per sweep, driven by the multi-sweep runner.
+`build_protocol_from_preset` returns a `ClampProtocol` too. Its `stimulus` is a
+**2-D** array shaped (sweeps, samples): multi-sweep protocols such as an F-I or
+I-V series produce one row per sweep, driven by the multi-sweep runner.
 
 ## Running simulations
 
@@ -90,8 +92,8 @@ Each clamp mode has this one entry point. The shape of the stimulus sets the
 shape of the result:
 
 - A 1-D array `(n_steps,)` is one sweep.
-- A 2-D array `(n_sweeps, n_steps)`, such as a protocol family from
-  `build_protocol_from_preset`, is one independent sweep per row, run in
+- A 2-D array `(n_sweeps, n_steps)`, such as the `stimulus` of a protocol
+  family from `build_protocol_from_preset`, is one independent sweep per row, run in
   parallel. `result["voltage"]` has the same 2-D shape, and `result[i]` is sweep
   `i`, ready for the analysis functions.
 
@@ -131,16 +133,15 @@ non-finite parameter.
 
 ## Protocol and run records
 
-The builders return a bare array, which loses the protocol's timing. A
-`ClampProtocol` keeps it: `current_clamp_protocol` and `voltage_clamp_protocol`
-take the same arguments as `build_current_protocol` and `build_voltage_protocol`
-and return the stimulus together with its clamp mode, type, parameters (defaults
+`build_current_protocol`, `build_voltage_protocol` and
+`build_protocol_from_preset` return a `ClampProtocol`: the stimulus array, as
+`protocol.stimulus`, together with its clamp mode, type, parameters (defaults
 included), stimulus window and the level of each sweep. `simulate_protocol` runs
 one on a neuron in its clamp mode and returns a `ClampRun` holding the neuron,
 the protocol and one result per sweep:
 
 ```python
-protocol = neuroclamp.current_clamp_protocol(
+protocol = neuroclamp.build_current_protocol(
     "Step", min_stimulus=0.0, max_stimulus=20.0, stimulus_step=5.0
 )
 run = neuroclamp.simulate_protocol(neuron, protocol)
