@@ -1,13 +1,17 @@
-"""Pure functions for building simulation protocol arrays.
+"""Pure functions for building simulation protocols.
 
-These functions take explicit parameters and return a 2-D stimulus array of
-shape ``(n_sweeps, n_samples)``.
+These functions take explicit parameters and return a
+:class:`~neuroclamp.protocols.ClampProtocol`: a 2-D stimulus array of shape
+``(n_sweeps, n_samples)`` with its stimulus window and step levels.
 """
 
 import logging
 
 import numpy as np
 
+from ..constants import CURRENT_CLAMP, SIM_SAMPLING_FREQ, VOLTAGE_CLAMP
+from .clamp_protocol import ClampProtocol, _protocol_record
+from .common import _step_levels
 from .current import (
     chirp_current,
     noise_current,
@@ -25,32 +29,9 @@ from .voltage import (
 logger = logging.getLogger(__name__)
 
 
-def _step_levels(
-    min_stimulus: float, max_stimulus: float, stimulus_step: float
-) -> np.ndarray:
-    """Return the level of each sweep of a stepped protocol family.
-
-    The family runs from ``min_stimulus`` to ``max_stimulus`` in increments of
-    ``stimulus_step``; the number of levels is rounded so that a range that is
-    not an exact multiple of the step still ends on ``max_stimulus``.
-
-    Args:
-        min_stimulus: First level (µA/cm² or mV).
-        max_stimulus: Last level; equal to ``min_stimulus`` for a single sweep.
-        stimulus_step: Spacing between levels; ignored for a single sweep.
-
-    Returns:
-        1-D array of levels, one per sweep.
-    """
-    if min_stimulus == max_stimulus:
-        return np.array([min_stimulus], dtype=float)
-    n_steps = round((max_stimulus - min_stimulus) / stimulus_step) + 1
-    return np.linspace(min_stimulus, max_stimulus, n_steps)
-
-
 def build_current_protocol(
     protocol_type: str,
-    sampling_frequency: float,
+    sampling_frequency: float = SIM_SAMPLING_FREQ,
     pre_stimulus_duration: float = 10.0,
     stimulus_duration: float = 30.0,
     post_stimulus_duration: float = 10.0,
@@ -70,13 +51,15 @@ def build_current_protocol(
     mean_current: float = 8.0,
     std_current: float = 2.0,
     seed: int | None = None,
-) -> np.ndarray:
-    """Build current clamp protocol arrays from explicit parameters.
+) -> ClampProtocol:
+    """Build a current clamp protocol from explicit parameters.
 
     Args:
         protocol_type: One of "Step", "Ramp", "Pulse Train", "Sinusoidal",
             "Chirp", or "Noise".
-        sampling_frequency: Sampling frequency in Hz.
+        sampling_frequency: Sampling frequency in Hz.  The default is the
+            simulator's rate, which :func:`~neuroclamp.simulate_protocol`
+            requires.
         pre_stimulus_duration: Duration before the stimulus in ms.
         stimulus_duration: Duration of the stimulus in ms.
         post_stimulus_duration: Duration after the stimulus in ms.
@@ -98,17 +81,20 @@ def build_current_protocol(
         end_frequency: Chirp end frequency in Hz.
         mean_current: Noise mean current in µA/cm².
         std_current: Noise standard deviation in µA/cm².
-        seed: Random seed for the "Noise" protocol.  ``None`` draws different
-            noise on every call.
+        seed: Random seed for the "Noise" protocol.  ``None`` draws a new
+            seed on every call, which the returned protocol records in its
+            ``parameters`` so the noise can be rebuilt.
 
     Returns:
-        2-D array of shape ``(n_sweeps, n_samples)``.  Single-step protocols
-        return shape ``(1, n_samples)``.  Multi-sweep Step protocols return one
-        row per current level.
+        The protocol.  Its ``stimulus`` has shape ``(n_sweeps, n_samples)``:
+        one row for a single-sweep protocol, and one row per current level for
+        a multi-sweep Step protocol.
 
     Raises:
         ValueError: If protocol_type is unrecognized or parameters are invalid.
     """
+    if protocol_type == "Noise" and seed is None:
+        seed = int(np.random.default_rng().integers(2**31))
     total_duration = pre_stimulus_duration + stimulus_duration + post_stimulus_duration
     sweeps: list[np.ndarray]
     if protocol_type == "Step":
@@ -200,12 +186,35 @@ def build_current_protocol(
         total_duration,
         len(sweeps),
     )
-    return np.array(sweeps)
+    parameters = {
+        "pre_stimulus_duration": pre_stimulus_duration,
+        "stimulus_duration": stimulus_duration,
+        "post_stimulus_duration": post_stimulus_duration,
+        "min_stimulus": min_stimulus,
+        "max_stimulus": max_stimulus,
+        "stimulus_step": stimulus_step,
+        "start_current": start_current,
+        "end_current": end_current,
+        "pulse_amplitude": pulse_amplitude,
+        "pulse_width": pulse_width,
+        "pulse_interval": pulse_interval,
+        "dc_offset": dc_offset,
+        "amplitude": amplitude,
+        "frequency": frequency,
+        "start_frequency": start_frequency,
+        "end_frequency": end_frequency,
+        "mean_current": mean_current,
+        "std_current": std_current,
+        "seed": seed,
+    }
+    return _protocol_record(
+        CURRENT_CLAMP, protocol_type, sampling_frequency, parameters, np.array(sweeps)
+    )
 
 
 def build_voltage_protocol(
     protocol_type: str,
-    sampling_frequency: float,
+    sampling_frequency: float = SIM_SAMPLING_FREQ,
     pre_stimulus_duration: float = 10.0,
     stimulus_duration: float = 30.0,
     post_stimulus_duration: float = 10.0,
@@ -219,12 +228,14 @@ def build_voltage_protocol(
     min_stimulus: float = 0.0,
     max_stimulus: float = 0.0,
     stimulus_step: float = 0.0,
-) -> np.ndarray:
-    """Build voltage clamp protocol arrays from explicit parameters.
+) -> ClampProtocol:
+    """Build a voltage clamp protocol from explicit parameters.
 
     Args:
         protocol_type: One of "Step", "Ramp", "Pulse Train", or "Inactivation".
-        sampling_frequency: Sampling frequency in Hz.
+        sampling_frequency: Sampling frequency in Hz.  The default is the
+            simulator's rate, which :func:`~neuroclamp.simulate_protocol`
+            requires.
         pre_stimulus_duration: Duration before the stimulus in ms.  For the
             "Inactivation" protocol this is the conditioning prepulse duration.
         stimulus_duration: Duration of the stimulus in ms.  For the
@@ -254,10 +265,10 @@ def build_voltage_protocol(
             multi-sweep.
 
     Returns:
-        2-D array of shape ``(n_sweeps, n_samples)``.  Single-step protocols
-        return shape ``(1, n_samples)``.  Multi-sweep Step protocols return one
-        row per voltage level; the "Inactivation" protocol returns one row per
-        conditioning prepulse voltage.
+        The protocol.  Its ``stimulus`` has shape ``(n_sweeps, n_samples)``:
+        one row for a single-sweep protocol, one row per voltage level for a
+        multi-sweep Step protocol, and one row per conditioning prepulse
+        voltage for the "Inactivation" protocol.
 
     Raises:
         ValueError: If protocol_type is unrecognized or parameters are invalid.
@@ -356,4 +367,21 @@ def build_voltage_protocol(
         total_duration,
         len(sweeps),
     )
-    return np.array(sweeps)
+    parameters = {
+        "pre_stimulus_duration": pre_stimulus_duration,
+        "stimulus_duration": stimulus_duration,
+        "post_stimulus_duration": post_stimulus_duration,
+        "holding_voltage": holding_voltage,
+        "start_voltage": start_voltage,
+        "end_voltage": end_voltage,
+        "pulse_amplitude": pulse_amplitude,
+        "pulse_width": pulse_width,
+        "pulse_interval": pulse_interval,
+        "test_pulse_voltage": test_pulse_voltage,
+        "min_stimulus": min_stimulus,
+        "max_stimulus": max_stimulus,
+        "stimulus_step": stimulus_step,
+    }
+    return _protocol_record(
+        VOLTAGE_CLAMP, protocol_type, sampling_frequency, parameters, np.array(sweeps)
+    )

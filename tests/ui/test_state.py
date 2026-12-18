@@ -479,7 +479,9 @@ async def test_trn_hyperpolarization_burst_via_ui_build_neuron() -> None:
 
     # Run the multi-sweep protocol via simulate_current_clamp (the
     # same call the UI makes for multi-sweep current-clamp runs).
-    protocol = build_protocol_from_preset(HYPERPOLARIZATION_STEPS, neuron_preset=TRN)
+    protocol = build_protocol_from_preset(
+        HYPERPOLARIZATION_STEPS, neuron_preset=TRN
+    ).stimulus
     results = simulate_current_clamp(neuron, protocol)
 
     # The deeper sweeps (indices 0, 1, 2 — currents -2.0, -1.6, -1.2 µA/cm²)

@@ -17,7 +17,7 @@ from neuroclamp.constants import CURRENT_CLAMP
 FAMILIES = [
     key
     for key in nc.PROTOCOL_PRESETS
-    if nc.build_protocol_from_preset(key, "Purkinje Neuron").shape[0] > 1
+    if nc.build_protocol_from_preset(key, "Purkinje Neuron").stimulus.shape[0] > 1
 ]
 NEURONS = ["Purkinje Neuron", "Hippocampal CA1 Pyramidal Neuron"]
 SIMULATE_FNS = [nc.simulate_current_clamp, nc.simulate_voltage_clamp]
@@ -49,7 +49,7 @@ def test_each_row_equals_its_1d_run(neuron_key, protocol) -> None:
         protocol: Multi-sweep protocol preset name.
     """
     neuron = nc.NEURON_PRESETS[neuron_key]()
-    sweeps = nc.build_protocol_from_preset(protocol, neuron_key)
+    sweeps = nc.build_protocol_from_preset(protocol, neuron_key).stimulus
     simulate_fn = _simulate_fn(protocol)
     family = simulate_fn(neuron, sweeps)
     assert family.shape == sweeps.shape

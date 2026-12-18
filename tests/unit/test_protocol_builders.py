@@ -46,7 +46,7 @@ def test_current_protocol_types(protocol_type: str) -> None:
     result = build_current_protocol(
         protocol_type=protocol_type,
         sampling_frequency=SAMPLING_FREQUENCY,
-    )
+    ).stimulus
     assert _is_valid_protocol_array(result)
     assert result.shape[0] == 1
 
@@ -60,7 +60,7 @@ def test_voltage_protocol_types(protocol_type: str) -> None:
     result = build_voltage_protocol(
         protocol_type=protocol_type,
         sampling_frequency=SAMPLING_FREQUENCY,
-    )
+    ).stimulus
     assert _is_valid_protocol_array(result)
     assert result.shape[0] == 1
 
@@ -90,7 +90,7 @@ def _inactivation_protocol() -> tuple[np.ndarray, float, float, float, list[floa
         max_stimulus=max_v,
         stimulus_step=step_v,
         test_pulse_voltage=0.0,
-    )
+    ).stimulus
     n_steps = round((max_v - min_v) / step_v) + 1
     return arrays, pre_ms, stim_ms, post_ms, list(np.linspace(min_v, max_v, n_steps))
 
@@ -124,7 +124,7 @@ def test_build_voltage_protocol_inactivation_requires_prepulse_range() -> None:
             min_stimulus=-80.0,
             max_stimulus=-80.0,
             stimulus_step=10.0,
-        )
+        ).stimulus
 
 
 def test_build_voltage_protocol_inactivation_requires_positive_step() -> None:
@@ -136,7 +136,7 @@ def test_build_voltage_protocol_inactivation_requires_positive_step() -> None:
             min_stimulus=-100.0,
             max_stimulus=-20.0,
             stimulus_step=0.0,
-        )
+        ).stimulus
 
 
 def test_build_voltage_protocol_inactivation_rejects_min_gt_max() -> None:
@@ -148,7 +148,7 @@ def test_build_voltage_protocol_inactivation_rejects_min_gt_max() -> None:
             min_stimulus=-20.0,
             max_stimulus=-100.0,
             stimulus_step=10.0,
-        )
+        ).stimulus
 
 
 def test_build_protocol_from_preset_steady_state_inactivation() -> None:
@@ -156,7 +156,7 @@ def test_build_protocol_from_preset_steady_state_inactivation() -> None:
     result = neuroclamp.build_protocol_from_preset(
         neuroclamp.constants.STEADY_STATE_INACTIVATION,
         sampling_frequency=SAMPLING_FREQUENCY,
-    )
+    ).stimulus
     assert _is_valid_protocol_array(result)
     assert result.shape[0] > 1
 
@@ -172,7 +172,7 @@ def test_build_protocol_from_preset_base(preset_name: str) -> None:
     result = neuroclamp.build_protocol_from_preset(
         preset_name,
         sampling_frequency=SAMPLING_FREQUENCY,
-    )
+    ).stimulus
     assert _is_valid_protocol_array(result), (
         f"Preset '{preset_name}' produced an invalid protocol list"
     )
@@ -187,7 +187,7 @@ def test_build_protocol_from_preset_repetitive_firing_with_neuron(
         REPETITIVE_FIRING,
         neuron_preset=neuron_name,
         sampling_frequency=SAMPLING_FREQUENCY,
-    )
+    ).stimulus
     assert _is_valid_protocol_array(result)
 
 
@@ -198,7 +198,7 @@ def test_build_protocol_from_preset_overrides_applied() -> None:
         sampling_frequency=SAMPLING_FREQUENCY,
         min_stimulus=5.0,
         max_stimulus=5.0,
-    )
+    ).stimulus
     assert _is_valid_protocol_array(result)
     assert result.shape[0] == 1
 
@@ -208,7 +208,7 @@ def test_build_protocol_from_preset_multi_sweep() -> None:
     result = neuroclamp.build_protocol_from_preset(
         "F-I Curve",
         sampling_frequency=SAMPLING_FREQUENCY,
-    )
+    ).stimulus
     assert _is_valid_protocol_array(result)
     assert result.shape[0] > 1
 
@@ -218,7 +218,7 @@ def test_build_protocol_from_preset_voltage_clamp() -> None:
     result = neuroclamp.build_protocol_from_preset(
         "I-V Curve",
         sampling_frequency=SAMPLING_FREQUENCY,
-    )
+    ).stimulus
     assert _is_valid_protocol_array(result)
     assert result.shape[0] > 1
 
@@ -226,14 +226,14 @@ def test_build_protocol_from_preset_voltage_clamp() -> None:
 def test_build_protocol_from_preset_unknown_raises() -> None:
     """Passing an unknown preset name raises KeyError."""
     with pytest.raises(KeyError, match="Unknown protocol preset"):
-        neuroclamp.build_protocol_from_preset("NonExistentPreset")
+        neuroclamp.build_protocol_from_preset("NonExistentPreset").stimulus
 
 
 def test_noise_protocol_is_reproducible_with_a_seed() -> None:
     """The same seed gives the same noise, and another seed does not."""
-    first = build_current_protocol("Noise", 40_000.0, seed=7)
-    second = build_current_protocol("Noise", 40_000.0, seed=7)
-    other = build_current_protocol("Noise", 40_000.0, seed=8)
+    first = build_current_protocol("Noise", 40_000.0, seed=7).stimulus
+    second = build_current_protocol("Noise", 40_000.0, seed=7).stimulus
+    other = build_current_protocol("Noise", 40_000.0, seed=8).stimulus
 
     np.testing.assert_array_equal(first, second)
     assert not np.array_equal(first, other)

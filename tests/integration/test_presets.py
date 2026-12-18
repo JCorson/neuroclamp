@@ -128,7 +128,7 @@ def test_build_protocol_from_preset_produces_valid_output(preset_name: str) -> N
     """Each protocol preset returns a non-empty 2-D finite ndarray."""
     result = build_protocol_from_preset(
         preset_name, sampling_frequency=SAMPLING_FREQUENCY
-    )
+    ).stimulus
     assert isinstance(result, np.ndarray) and result.ndim == 2 and result.shape[0] > 0
     assert bool(np.all(np.isfinite(result))), (
         f"Non-finite values in preset '{preset_name}'"
@@ -138,7 +138,7 @@ def test_build_protocol_from_preset_produces_valid_output(preset_name: str) -> N
 def test_build_protocol_from_preset_unknown_raises_key_error() -> None:
     """A non-existent preset name raises KeyError."""
     with pytest.raises(KeyError, match="Unknown protocol preset"):
-        build_protocol_from_preset("NoSuchPreset")
+        build_protocol_from_preset("NoSuchPreset").stimulus
 
 
 # ---------------------------------------------------------------------------
@@ -152,7 +152,7 @@ def _protocol_total_samples(preset_name: str, neuron_name: str | None) -> int:
         preset_name,
         neuron_preset=neuron_name,
         sampling_frequency=SAMPLING_FREQUENCY,
-    )
+    ).stimulus
     return result[0].size
 
 
@@ -194,7 +194,7 @@ def test_repetitive_firing_adjusted_for_all_configured_neurons(
         REPETITIVE_FIRING,
         neuron_preset=neuron_name,
         sampling_frequency=SAMPLING_FREQUENCY,
-    )
+    ).stimulus
     assert isinstance(result, np.ndarray) and result.shape[0] == 1
     assert result[0].size > 0 and bool(np.all(np.isfinite(result[0])))
 
@@ -211,7 +211,7 @@ def test_caller_overrides_take_precedence_over_neuron_adjustments() -> None:
         pre_stimulus_duration=10.0,
         stimulus_duration=50.0,
         post_stimulus_duration=10.0,
-    )
+    ).stimulus
     overridden = build_protocol_from_preset(
         REPETITIVE_FIRING,
         neuron_preset=DOPAMINERGIC,
@@ -219,7 +219,7 @@ def test_caller_overrides_take_precedence_over_neuron_adjustments() -> None:
         pre_stimulus_duration=10.0,
         stimulus_duration=50.0,
         post_stimulus_duration=10.0,
-    )
+    ).stimulus
     assert base_50[0].size == overridden[0].size
 
 
@@ -233,7 +233,7 @@ def test_build_protocol_from_preset_exported_from_neuroclamp() -> None:
     assert callable(neuroclamp.build_protocol_from_preset)
     result = neuroclamp.build_protocol_from_preset(
         ACTION_POTENTIAL, sampling_frequency=SAMPLING_FREQUENCY
-    )
+    ).stimulus
     assert isinstance(result, np.ndarray) and result.shape[0] == 1
 
 

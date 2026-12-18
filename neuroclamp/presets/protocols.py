@@ -8,9 +8,7 @@ builder.
 """
 
 from collections.abc import Callable
-from typing import Any
-
-import numpy as np
+from typing import TYPE_CHECKING, Any
 
 from neuroclamp.channels import IonChannel, IonSpecies, NernstSpec
 from neuroclamp.constants import (
@@ -28,6 +26,9 @@ from neuroclamp.constants import (
     VOLTAGE_CLAMP,
 )
 from neuroclamp.neuron import Neuron
+
+if TYPE_CHECKING:
+    from neuroclamp.protocols import ClampProtocol
 
 PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
     ACTION_POTENTIAL: {
@@ -241,8 +242,8 @@ def build_protocol_from_preset(
     neuron_preset: str | None = None,
     sampling_frequency: float = 40_000.0,
     **overrides: Any,
-) -> np.ndarray:
-    """Build a protocol array from a named preset.
+) -> "ClampProtocol":
+    """Build a protocol from a named preset.
 
     Resolves the parameters with :func:`resolve_protocol_preset`, then
     dispatches to :func:`build_current_protocol` or
@@ -260,7 +261,7 @@ def build_protocol_from_preset(
             (e.g. ``min_stimulus``, ``stimulus_step``).
 
     Returns:
-        2-D array of shape ``(n_sweeps, n_samples)``.
+        The protocol, whose ``stimulus`` has shape ``(n_sweeps, n_samples)``.
 
     Raises:
         KeyError: If *preset_name* is not in :data:`PROTOCOL_PRESETS`.

@@ -156,7 +156,7 @@ def test_trn_spike_train_transients_have_positive_amplitude() -> None:
     """
     # Sweep 4 fires an initial burst whose large Ca²⁺ transient is followed by
     # a spike train riding on its decay.
-    protocol = build_protocol_from_preset(FI_CURVE, TRN)[4]
+    protocol = build_protocol_from_preset(FI_CURVE, TRN).stimulus[4]
     result = simulate_current_clamp(NEURON_PRESETS[TRN](), protocol)
     analysis = analyze_calcium_transients_from_result(result)
     assert analysis is not None
@@ -201,7 +201,7 @@ def _reported_taus(preset: str, protocol_preset: str) -> list[list[float]]:
     voltage_clamp = PROTOCOL_PRESETS[protocol_preset]["clamp_mode"] == "Voltage Clamp"
     simulate = simulate_voltage_clamp if voltage_clamp else simulate_current_clamp
     taus: list[list[float]] = []
-    for protocol in build_protocol_from_preset(protocol_preset, preset):
+    for protocol in build_protocol_from_preset(protocol_preset, preset).stimulus:
         analysis = analyze_calcium_transients_from_result(simulate(neuron, protocol))
         assert analysis is not None
         taus.append(
@@ -252,7 +252,7 @@ def test_thalamic_relay_burst_tail_decay_tau_matches_tau_ca() -> None:
     to rather than its own baseline, and matches ``tau_ca``.
     """
     tau_ca = _tau_ca_ms(THALAMIC_RELAY)
-    protocol = build_protocol_from_preset(FI_CURVE, THALAMIC_RELAY)[4]
+    protocol = build_protocol_from_preset(FI_CURVE, THALAMIC_RELAY).stimulus[4]
     analysis = analyze_calcium_transients_from_result(
         simulate_current_clamp(NEURON_PRESETS[THALAMIC_RELAY](), protocol)
     )

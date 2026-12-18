@@ -125,7 +125,7 @@ def test_frequency_response_preset_yields_profile_for_every_neuron(name: str) ->
         FREQUENCY_RESPONSE,
         neuron_preset=name,
         sampling_frequency=SIM_SAMPLING_FREQ,
-    )[0]
+    ).stimulus[0]
     result = neuroclamp.simulate_current_clamp(neuron, stim)
     time = np.asarray(result["time"])
     voltage = np.asarray(result["voltage"])

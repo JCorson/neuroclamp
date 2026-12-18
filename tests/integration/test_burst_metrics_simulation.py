@@ -297,7 +297,9 @@ def test_trn_hyperpolarization_steps_protocol_produces_burst_per_sweep() -> None
     cover.
     """
     neuron = NEURON_PRESETS[TRN]()
-    protocol = build_protocol_from_preset(HYPERPOLARIZATION_STEPS, neuron_preset=TRN)
+    protocol = build_protocol_from_preset(
+        HYPERPOLARIZATION_STEPS, neuron_preset=TRN
+    ).stimulus
     assert protocol.shape[0] == 5, (
         f"Expected 5 sweeps for TRN HYPERPOLARIZATION_STEPS, got {protocol.shape[0]}"
     )

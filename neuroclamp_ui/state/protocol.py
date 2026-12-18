@@ -429,7 +429,7 @@ class ProtocolState(rx.State):
                 end_frequency=self.end_frequency,
                 mean_current=self.mean_current,
                 std_current=self.std_current,
-            )
+            ).stimulus
             if arrays.shape[0] > 1:
                 return self._attach_step_labels(arrays, "{:+.1f} µA/cm²")
             return [(arrays[0], "")]
@@ -450,7 +450,7 @@ class ProtocolState(rx.State):
                 min_stimulus=self.min_stimulus,
                 max_stimulus=self.max_stimulus,
                 stimulus_step=self.stimulus_step,
-            )
+            ).stimulus
             if arrays.shape[0] > 1:
                 label_fmt = (
                     "{:+.0f} mV prepulse"

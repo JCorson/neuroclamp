@@ -198,3 +198,26 @@ def _generate_pulse_train_protocol(
         protocol_array[pulse_mask] = pulse_amplitude
 
     return protocol_array
+
+
+def _step_levels(
+    min_stimulus: float, max_stimulus: float, stimulus_step: float
+) -> np.ndarray:
+    """Return the level of each sweep of a stepped protocol family.
+
+    The family runs from ``min_stimulus`` to ``max_stimulus`` in increments of
+    ``stimulus_step``; the number of levels is rounded so that a range that is
+    not an exact multiple of the step still ends on ``max_stimulus``.
+
+    Args:
+        min_stimulus: First level (µA/cm² or mV).
+        max_stimulus: Last level; equal to ``min_stimulus`` for a single sweep.
+        stimulus_step: Spacing between levels; ignored for a single sweep.
+
+    Returns:
+        1-D array of levels, one per sweep.
+    """
+    if min_stimulus == max_stimulus:
+        return np.array([min_stimulus], dtype=float)
+    n_steps = round((max_stimulus - min_stimulus) / stimulus_step) + 1
+    return np.linspace(min_stimulus, max_stimulus, n_steps)

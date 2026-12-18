@@ -1,14 +1,11 @@
 """A built clamp protocol that keeps its timing and step levels.
 
-:func:`~neuroclamp.protocols.build_current_protocol` and
-:func:`~neuroclamp.protocols.build_voltage_protocol` return a bare stimulus
-array. :class:`ClampProtocol` keeps that array together with what an analysis
+:class:`ClampProtocol` keeps a stimulus array together with what an analysis
 needs to read the recording: the clamp mode, the protocol type, the parameters
 it was built from, the stimulus window and the level of each sweep.
 """
 
-import inspect
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
@@ -20,11 +17,10 @@ from ..constants import (
     CURRENT_CLAMP,
     CURRENT_PROTOCOLS,
     INACTIVATION_PROTOCOL,
-    SIM_SAMPLING_FREQ,
     VOLTAGE_CLAMP,
     VOLTAGE_PROTOCOLS,
 )
-from .builders import _step_levels, build_current_protocol, build_voltage_protocol
+from .common import _step_levels
 
 _PROTOCOLS_BY_MODE: dict[str, list[str]] = {
     CURRENT_CLAMP: CURRENT_PROTOCOLS,
@@ -40,10 +36,11 @@ _FILL_WHEN_ZERO_DURATION = frozenset({"Sinusoidal", CHIRP_PROTOCOL, "Noise"})
 class ClampProtocol:
     """A built protocol: its stimulus array and the timing needed to analyze it.
 
-    Build one with :func:`current_clamp_protocol` or
-    :func:`voltage_clamp_protocol`. The windows are ``(start, end)`` times in
-    ms from the start of the sweep, both ends included, so they unpack
-    directly into the window arguments of the analysis functions.
+    Build one with :func:`~neuroclamp.protocols.build_current_protocol` or
+    :func:`~neuroclamp.protocols.build_voltage_protocol`. The windows are
+    ``(start, end)`` times in ms from the start of the sweep, both ends
+    included, so they unpack directly into the window arguments of the
+    analysis functions.
 
     Attributes:
         clamp_mode: ``CURRENT_CLAMP`` or ``VOLTAGE_CLAMP``.
@@ -140,116 +137,28 @@ class ClampProtocol:
         return float(self.time_ms[-1])
 
 
-def current_clamp_protocol(
-    protocol_type: str,
-    sampling_frequency: float = SIM_SAMPLING_FREQ,
-    **parameters: Any,
-) -> ClampProtocol:
-    """Build a current-clamp protocol record.
-
-    Takes the same arguments as
-    :func:`~neuroclamp.protocols.build_current_protocol`, which documents each
-    parameter, and builds the same stimulus.
-
-    Args:
-        protocol_type: A member of ``CURRENT_PROTOCOLS``.
-        sampling_frequency: Sampling frequency in Hz. The default is the
-            simulator's rate, which :func:`~neuroclamp.simulate_protocol`
-            requires.
-        **parameters: Keyword arguments of ``build_current_protocol``. A
-            Noise protocol without a ``seed`` gets a random one, which the
-            record keeps so the stimulus can be rebuilt.
-
-    Returns:
-        The protocol record.
-
-    Raises:
-        TypeError: If a keyword is not a parameter of
-            ``build_current_protocol``.
-        ValueError: If the protocol type or parameters are invalid.
-    """
-    if protocol_type == "Noise" and parameters.get("seed") is None:
-        parameters["seed"] = int(np.random.default_rng().integers(2**31))
-    return _make_protocol(
-        CURRENT_CLAMP,
-        build_current_protocol,
-        protocol_type,
-        sampling_frequency,
-        parameters,
-    )
-
-
-def voltage_clamp_protocol(
-    protocol_type: str,
-    sampling_frequency: float = SIM_SAMPLING_FREQ,
-    **parameters: Any,
-) -> ClampProtocol:
-    """Build a voltage-clamp protocol record.
-
-    Takes the same arguments as
-    :func:`~neuroclamp.protocols.build_voltage_protocol`, which documents each
-    parameter, and builds the same stimulus.
-
-    Args:
-        protocol_type: A member of ``VOLTAGE_PROTOCOLS``.
-        sampling_frequency: Sampling frequency in Hz. The default is the
-            simulator's rate, which :func:`~neuroclamp.simulate_protocol`
-            requires.
-        **parameters: Keyword arguments of ``build_voltage_protocol``.
-
-    Returns:
-        The protocol record.
-
-    Raises:
-        TypeError: If a keyword is not a parameter of
-            ``build_voltage_protocol``.
-        ValueError: If the protocol type or parameters are invalid.
-    """
-    return _make_protocol(
-        VOLTAGE_CLAMP,
-        build_voltage_protocol,
-        protocol_type,
-        sampling_frequency,
-        parameters,
-    )
-
-
-def _make_protocol(
+def _protocol_record(
     clamp_mode: str,
-    builder: Callable[..., np.ndarray],
     protocol_type: str,
     sampling_frequency: float,
-    parameters: dict[str, Any],
+    parameters: Mapping[str, Any],
+    stimulus: np.ndarray,
 ) -> ClampProtocol:
-    """Build a stimulus with ``builder`` and record it with its timing.
+    """Record a built stimulus with its windows and step levels.
 
     Args:
         clamp_mode: ``CURRENT_CLAMP`` or ``VOLTAGE_CLAMP``.
-        builder: ``build_current_protocol`` or ``build_voltage_protocol``.
-        protocol_type: Protocol type passed to the builder.
+        protocol_type: Protocol type the stimulus was built as.
         sampling_frequency: Sampling frequency in Hz.
-        parameters: The other keyword arguments of the builder.
+        parameters: Every other builder argument, defaults included.
+        stimulus: The built stimulus, of shape ``(n_sweeps, n_samples)``.
 
     Returns:
         The protocol record.
-
-    Raises:
-        TypeError: If a keyword is not a parameter of ``builder``.
-        ValueError: If the builder rejects the protocol type or parameters.
     """
-    bound = inspect.signature(builder).bind(
-        protocol_type, sampling_frequency, **parameters
-    )
-    bound.apply_defaults()
-    stimulus = builder(*bound.args, **bound.kwargs)
-    full = {
-        name: value
-        for name, value in bound.arguments.items()
-        if name not in ("protocol_type", "sampling_frequency")
-    }
-    pre = float(full["pre_stimulus_duration"])
-    stim = float(full["stimulus_duration"])
-    total = pre + stim + float(full["post_stimulus_duration"])
+    pre = float(parameters["pre_stimulus_duration"])
+    stim = float(parameters["stimulus_duration"])
+    total = pre + stim + float(parameters["post_stimulus_duration"])
     prepulse_window: tuple[float, float] | None = None
     test_window: tuple[float, float] | None = None
     levels: tuple[float | None, ...]
@@ -257,7 +166,9 @@ def _make_protocol(
         levels = tuple(
             float(level)
             for level in _step_levels(
-                full["min_stimulus"], full["max_stimulus"], full["stimulus_step"]
+                parameters["min_stimulus"],
+                parameters["max_stimulus"],
+                parameters["stimulus_step"],
             )
         )
     else:
@@ -276,7 +187,7 @@ def _make_protocol(
     return ClampProtocol(
         clamp_mode=clamp_mode,
         protocol_type=protocol_type,
-        parameters=full,
+        parameters=parameters,
         stimulus=stimulus,
         sampling_frequency=float(sampling_frequency),
         stimulus_window_ms=window,

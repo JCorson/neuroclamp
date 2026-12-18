@@ -54,7 +54,7 @@ def test_action_potential_run_matches_the_library_pipeline() -> None:
     assert summary.sweeps[0].stimulus == 10.0
     record = default_registry().get(summary.run_id)
     assert record is not None
-    stimulus = build_protocol_from_preset(ACTION_POTENTIAL, SQUID_GIANT_AXON)
+    stimulus = build_protocol_from_preset(ACTION_POTENTIAL, SQUID_GIANT_AXON).stimulus
     neuron = start_at_rest(NEURON_PRESETS[SQUID_GIANT_AXON]())
     expected = simulate_current_clamp(neuron, stimulus[0])
     np.testing.assert_array_equal(record.results[0]["voltage"], expected["voltage"])
