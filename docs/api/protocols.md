@@ -2,7 +2,7 @@
 
 Stimulus builders for current- and voltage-clamp simulations. The dispatchers
 (`build_current_protocol`, `build_voltage_protocol`) select a generator by name
-and return a `ClampProtocol`; the generators can also be called directly for
+and return the protocol record for it; the generators can also be called directly for
 single-sweep stimulus arrays.
 
 ## Dispatchers
@@ -11,9 +11,33 @@ single-sweep stimulus arrays.
 
 ::: neuroclamp.build_voltage_protocol
 
-## Protocol record
+## Protocol records
 
 ::: neuroclamp.ClampProtocol
+
+### Current clamp
+
+::: neuroclamp.CurrentStepProtocol
+
+::: neuroclamp.CurrentRampProtocol
+
+::: neuroclamp.CurrentPulseTrainProtocol
+
+::: neuroclamp.SinusoidalProtocol
+
+::: neuroclamp.ChirpProtocol
+
+::: neuroclamp.NoiseProtocol
+
+### Voltage clamp
+
+::: neuroclamp.VoltageStepProtocol
+
+::: neuroclamp.VoltageRampProtocol
+
+::: neuroclamp.VoltagePulseTrainProtocol
+
+::: neuroclamp.InactivationProtocol
 
 ## Current-clamp generators
 

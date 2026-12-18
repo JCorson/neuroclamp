@@ -32,7 +32,7 @@ The low-level builders (`step_current`, `ramp_current`, ...) return a single
 **1-D** stimulus array ready to pass straight to `simulate_current_clamp`. The
 higher-level `build_current_protocol(protocol_type, ...)` dispatches to them by
 name with a uniform keyword interface and returns a `ClampProtocol` (see
-[Protocol and run records](#protocol-and-run-records)).
+[Protocol records](#protocol-records)).
 
 ## Voltage-clamp protocols
 
@@ -131,22 +131,23 @@ functions raise a `TypeError` naming the channel and gate. They raise a
 `ValueError` for a neuron whose channels share a gate name or that has a
 non-finite parameter.
 
-## Protocol and run records
+## Protocol records
 
 `build_current_protocol`, `build_voltage_protocol` and
-`build_protocol_from_preset` return a `ClampProtocol`: the stimulus array, as
-`protocol.stimulus`, together with its clamp mode, type, parameters (defaults
-included), stimulus window and the level of each sweep. `simulate_protocol` runs
-one on a neuron in its clamp mode and returns a `ClampRun` holding the neuron,
-the protocol and one result per sweep:
+`build_protocol_from_preset` return a protocol record: one frozen class per
+protocol type, such as `CurrentStepProtocol` or `InactivationProtocol`, all
+subclasses of `ClampProtocol`. Its fields are the parameters that type uses,
+and it builds its stimulus from them, as `protocol.stimulus`. It also gives the
+protocol's `clamp_mode`, `protocol_type`, `stimulus_window_ms` and the level of
+each sweep, `step_levels`:
 
 ```python
 protocol = neuroclamp.build_current_protocol(
     "Step", min_stimulus=0.0, max_stimulus=20.0, stimulus_step=5.0
 )
-run = neuroclamp.simulate_protocol(neuron, protocol)
+family = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus)
 start, end = protocol.stimulus_window_ms
-for level, sweep in zip(protocol.step_levels, run.results):
+for level, sweep in zip(protocol.step_levels, family):
     ...
 ```
 
@@ -160,10 +161,11 @@ The windows are `(start, end)` times in ms from the start of the sweep:
 | Sinusoidal, Chirp, Noise | the stimulus, or from its start to the end of the sweep when `stimulus_duration` is 0 | `None` |
 | Inactivation | the test pulse | the conditioning prepulse voltage of each sweep |
 
-An Inactivation protocol also sets `prepulse_window_ms` and `test_window_ms`.
-A Noise protocol built without a `seed` records the one it drew, so
-`protocol.parameters["seed"]` rebuilds the same noise. `simulate_protocol` needs
-the protocol sampled at the simulator's 40 kHz, the default.
+An `InactivationProtocol` also has `prepulse_window_ms` and `test_window_ms`.
+A Noise protocol built without a `seed` records the one it drew as
+`protocol.seed`, which rebuilds the same noise. `protocol.time_ms` is the time
+of each sample; at the default 40 kHz it matches the `time` field of the
+simulation result.
 
 ## Analysis
 
