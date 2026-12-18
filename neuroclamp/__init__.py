@@ -118,9 +118,11 @@ from .presets import (
     resolve_protocol_preset,
 )
 from .protocols import (
+    ClampProtocol,
     build_current_protocol,
     build_voltage_protocol,
     chirp_current,
+    current_clamp_protocol,
     noise_current,
     pulse_train,
     pulse_train_voltage,
@@ -130,6 +132,7 @@ from .protocols import (
     step_current,
     # Voltage clamp protocols
     step_voltage,
+    voltage_clamp_protocol,
 )
 from .resting_state import StartingPoint, find_starting_point, start_at_rest
 
@@ -235,6 +238,9 @@ __all__ = [
     "start_at_rest",
     "build_current_protocol",
     "build_voltage_protocol",
+    "ClampProtocol",
+    "current_clamp_protocol",
+    "voltage_clamp_protocol",
     "step_current",
     "ramp_current",
     "pulse_train",
