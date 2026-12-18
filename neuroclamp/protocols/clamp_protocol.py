@@ -126,18 +126,18 @@ class ClampProtocol:
         return int(self.stimulus.shape[0])
 
     @property
-    def duration_ms(self) -> float:
-        """Total sweep duration in ms: pre-stimulus, stimulus and post-stimulus."""
-        return float(
-            self.parameters["pre_stimulus_duration"]
-            + self.parameters["stimulus_duration"]
-            + self.parameters["post_stimulus_duration"]
-        )
+    def time_ms(self) -> np.ndarray:
+        """Time of each stimulus sample in ms, starting at 0.
+
+        Samples are spaced at the sampling interval, as in the ``"time"``
+        field of a simulation result.
+        """
+        return np.arange(self.stimulus.shape[1]) * (1000.0 / self.sampling_frequency)
 
     @property
-    def time_ms(self) -> np.ndarray:
-        """Time of each stimulus sample in ms, starting at 0."""
-        return np.linspace(0.0, self.duration_ms, self.stimulus.shape[1])
+    def duration_ms(self) -> float:
+        """Time of the last stimulus sample in ms."""
+        return float(self.time_ms[-1])
 
 
 def current_clamp_protocol(
@@ -266,8 +266,8 @@ def _make_protocol(
         prepulse_window = (0.0, pre)
         test_window = (pre, pre + stim)
     if protocol_type == "Pulse Train":
-        # The pulses repeat from the train start to the end of the recording;
-        # the builder does not use stimulus_duration for this waveform.
+        # The pulses repeat from the train start to the end of the sweep;
+        # stimulus_duration only sets the sweep length.
         window = (pre, total)
     elif protocol_type in _FILL_WHEN_ZERO_DURATION and stim == 0.0:
         window = (pre, total)

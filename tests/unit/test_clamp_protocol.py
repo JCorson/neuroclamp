@@ -108,7 +108,7 @@ def test_chirp_window() -> None:
     assert protocol.stimulus_window_ms == (PRE, PRE + STIM)
     assert protocol.step_levels == (None,)
     filled = current_clamp_protocol("Chirp", FS, stimulus_duration=0.0)
-    assert filled.stimulus_window_ms == (PRE, PRE + POST)
+    assert filled.stimulus_window_ms == (PRE, PRE + 0.0 + POST)
 
 
 @pytest.mark.parametrize("protocol_type", ["Sinusoidal", "Noise"])
@@ -117,7 +117,7 @@ def test_periodic_and_noise_windows(protocol_type: str) -> None:
     protocol = current_clamp_protocol(protocol_type, FS, seed=1)
     assert protocol.stimulus_window_ms == (PRE, PRE + STIM)
     filled = current_clamp_protocol(protocol_type, FS, seed=1, stimulus_duration=0.0)
-    assert filled.stimulus_window_ms == (PRE, PRE + POST)
+    assert filled.stimulus_window_ms == (PRE, PRE + 0.0 + POST)
 
 
 @pytest.mark.parametrize("record", [current_clamp_protocol, voltage_clamp_protocol])
@@ -177,7 +177,7 @@ def test_stimulus_is_a_read_only_copy() -> None:
 def test_time_axis_matches_samples() -> None:
     """The time axis has one entry per sample and spans the whole sweep."""
     protocol = current_clamp_protocol("Step", FS)
-    assert protocol.duration_ms == TOTAL
+    assert protocol.duration_ms == pytest.approx(TOTAL)
     assert protocol.time_ms.shape == (protocol.stimulus.shape[1],)
     assert protocol.time_ms[-1] == pytest.approx(TOTAL)
 
@@ -256,3 +256,20 @@ def test_simulate_protocol_rejects_other_sampling_rates(hh_model: Neuron) -> Non
     protocol = current_clamp_protocol("Step", FS)
     with pytest.raises(ValueError, match="SIM_SAMPLING_FREQ"):
         simulate_protocol(hh_model, protocol)
+
+
+def test_time_axis_follows_sampling_interval_off_grid() -> None:
+    """The time axis steps by the sampling interval when the duration is off-grid."""
+    protocol = current_clamp_protocol(
+        "Step",
+        pre_stimulus_duration=7.3,
+        stimulus_duration=11.1,
+        post_stimulus_duration=3.3,
+    )
+    np.testing.assert_allclose(np.diff(protocol.time_ms), 0.025)
+
+
+def test_duration_does_not_need_parameters() -> None:
+    """A record built by hand reports its duration from the stimulus."""
+    protocol = _record(stimulus=np.zeros((1, 11)))
+    assert protocol.duration_ms == pytest.approx(10 * 1000.0 / FS)
