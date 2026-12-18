@@ -188,33 +188,44 @@ git checkout -b <branch-name>
 
 Name the branch descriptively (e.g. `issue-42-voltage-clamp-fix`). Do all work for that issue on that branch. Do not commit issue-related changes directly to `main`.
 
-## Stacked PRs for large changes
+## Split PRs for large changes
 
 One issue can produce several PRs. When a change would go well past about
-400 changed lines (not counting tests), split it into a stack of PRs, each small
-enough to review in one sitting. Decide the split while planning, before any
-code is written. Each PR in the stack:
+400 changed lines (not counting tests), split it into slices, one PR each,
+small enough to review in one sitting. Decide the split while planning, before
+any code is written, and record which slices each slice depends on.
 
-- covers one reviewable layer (for example, a core library change, then the
-  agent tools that use it, then the UI);
-- has its own branch (`issue-42-<slug>-1`, `issue-42-<slug>-2`, …) and targets
-  the previous PR's branch; the first one targets `main`;
+Stack only where there is a dependency. A slice that needs no other slice
+branches off `main` and is reviewed and merged on its own schedule; a slice
+that needs another targets that slice's branch. The result is a tree, not a
+chain: for example, a core library change, with the agent tool and the UI
+panel that use it each based on it, and an unrelated docs fix off `main`.
+Order the work so that the slices others depend on are opened first; they
+merge first, and the PRs above them are then based on `main`.
+
+Each PR:
+
+- covers one reviewable layer;
+- has its own branch (`issue-42-<slug>-1`, `issue-42-<slug>-2`, …) that
+  targets `main` or the branch of the slice it depends on;
 - passes the pre-PR checks by itself. Code added for a later PR is fine if it
   is tested;
-- says in its body where it sits in the stack (`Part 2/3 of #42`, with links
-  to the others). Only the last PR says `Closes #42`;
+- has a `## Related PRs` section in its body naming the PR it depends on, if
+  any, and the issue's other PRs. The PR planned to merge last says
+  `Closes #42`; the others say `Part of #42`;
 - carries its own `CHANGELOG.md` entry if it changes user-visible behavior.
 
-Keeping a stack current:
+Keeping a stack current, with `--update-refs` so that one rebase moves every
+branch between the base and the top:
 
-- A fix in a lower PR is committed on its branch and then rebased up through
-  every branch above it (`git rebase <lower-branch>` on each, in order), and
-  each is pushed with `git push --force-with-lease`.
-- PRs are squash-merged and their branches deleted, so after the bottom PR
-  merges GitHub retargets the next PR to `main`, but its branch still carries
-  the original commits. Move it with
-  `git rebase --onto main <old-bottom-branch-tip> <next-branch>` and push with
-  `--force-with-lease`.
+- A review fix in a lower PR is committed on its branch. Then, for each
+  topmost branch above it, `git rebase --update-refs <lower-branch> <top-branch>`
+  and push every moved branch with `git push --force-with-lease`.
+- PRs are squash-merged and their branches deleted. GitHub retargets the PRs
+  above to `main`, but their branches still carry the merged commits. While
+  the merged branch still exists locally, move each stack above it with
+  `git rebase --update-refs --onto main <merged-branch> <top-branch>` and push
+  with `--force-with-lease`.
 
 If a change cannot be split cleanly (for example, a refactor that has to land
 all at once), keep one PR and say why in its body.
