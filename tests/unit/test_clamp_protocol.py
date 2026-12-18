@@ -11,9 +11,11 @@ from neuroclamp import (
     VOLTAGE_CLAMP,
     VOLTAGE_PROTOCOLS,
     ClampProtocol,
+    Neuron,
     build_current_protocol,
     build_voltage_protocol,
     current_clamp_protocol,
+    simulate_protocol,
     voltage_clamp_protocol,
 )
 
@@ -247,3 +249,10 @@ def test_record_rejects_inconsistent_fields(
     """A record whose fields contradict each other is rejected."""
     with pytest.raises(ValueError, match=match):
         _record(**overrides)
+
+
+def test_simulate_protocol_rejects_other_sampling_rates(hh_model: Neuron) -> None:
+    """A protocol not sampled at the simulator's rate is rejected before simulating."""
+    protocol = current_clamp_protocol("Step", FS)
+    with pytest.raises(ValueError, match="SIM_SAMPLING_FREQ"):
+        simulate_protocol(hh_model, protocol)
