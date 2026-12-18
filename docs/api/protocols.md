@@ -10,6 +10,14 @@ the generators can also be called directly for single-sweep stimuli.
 
 ::: neuroclamp.build_voltage_protocol
 
+## Protocol records
+
+::: neuroclamp.ClampProtocol
+
+::: neuroclamp.current_clamp_protocol
+
+::: neuroclamp.voltage_clamp_protocol
+
 ## Current-clamp generators
 
 ::: neuroclamp.step_current

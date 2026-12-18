@@ -9,6 +9,12 @@ plus the electrochemistry and equilibrium helpers.
 
 ::: neuroclamp.simulate_voltage_clamp
 
+## Runs
+
+::: neuroclamp.simulate_protocol
+
+::: neuroclamp.ClampRun
+
 ## Result
 
 ::: neuroclamp.SimulationResult

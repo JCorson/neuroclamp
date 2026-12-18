@@ -129,6 +129,41 @@ functions raise a `TypeError` naming the channel and gate. They raise a
 `ValueError` for a neuron whose channels share a gate name or that has a
 non-finite parameter.
 
+## Protocol and run records
+
+The builders return a bare array, which loses the protocol's timing. A
+`ClampProtocol` keeps it: `current_clamp_protocol` and `voltage_clamp_protocol`
+take the same arguments as `build_current_protocol` and `build_voltage_protocol`
+and return the stimulus together with its clamp mode, type, parameters (defaults
+included), stimulus window and the level of each sweep. `simulate_protocol` runs
+one on a neuron in its clamp mode and returns a `ClampRun` holding the neuron,
+the protocol and one result per sweep:
+
+```python
+protocol = neuroclamp.current_clamp_protocol(
+    "Step", min_stimulus=0.0, max_stimulus=20.0, stimulus_step=5.0
+)
+run = neuroclamp.simulate_protocol(neuron, protocol)
+start, end = protocol.stimulus_window_ms
+for level, sweep in zip(protocol.step_levels, run.results):
+    ...
+```
+
+The windows are `(start, end)` times in ms from the start of the sweep:
+
+| Protocol type | `stimulus_window_ms` | `step_levels` |
+|---|---|---|
+| Step | the step | the step amplitude of each sweep |
+| Ramp | the ramp | `None` |
+| Pulse Train | from the first pulse to the end of the sweep, where the pulses run | `None` |
+| Sinusoidal, Chirp, Noise | the stimulus, or from its start to the end of the sweep when `stimulus_duration` is 0 | `None` |
+| Inactivation | the test pulse | the conditioning prepulse voltage of each sweep |
+
+An Inactivation protocol also sets `prepulse_window_ms` and `test_window_ms`.
+A Noise protocol built without a `seed` records the one it drew, so
+`protocol.parameters["seed"]` rebuilds the same noise. `simulate_protocol` needs
+the protocol sampled at the simulator's 40 kHz, the default.
+
 ## Analysis
 
 The `neuroclamp.analysis` subpackage turns a recorded trace into physiological
