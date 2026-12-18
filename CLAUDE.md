@@ -64,6 +64,12 @@ Keep these layers cleanly separated: do not import Reflex types into `neuroclamp
 
 Any file the library or the UI reads at runtime must live inside its package (`neuroclamp/`, `neuroclamp_agent/` or `neuroclamp_ui/`) and be located relative to `__file__`. Paths that reach up to the repository root work in a checkout but break the installed wheel.
 
+### One way to do each thing
+
+The public API has one way to build each kind of object and one way to run a simulation in each clamp mode (`simulate_current_clamp`, `simulate_voltage_clamp`). Before adding a public function, check whether an existing one already does the job with other inputs or outputs. If one does, change that function rather than adding a second path beside it. Signs of a second path: a docstring saying it "gives the same results as" or "takes the same arguments as" another function, or a function that only picks between existing ones.
+
+Before 1.0, change an existing function's signature or return type rather than add a parallel one. Breaking changes are allowed, listed under **Changed** and marked **Breaking:** in `CHANGELOG.md`. Add a second path only when the two serve needs that one function cannot; ask the user first, and say why in the PR body. Apply this when planning, too: a plan that adds a parallel function to avoid a breaking change is the wrong plan.
+
 ## UI framework
 
 The UI uses **Reflex** (v0.8+), a Python framework that compiles to Next.js.
