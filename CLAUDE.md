@@ -188,6 +188,48 @@ git checkout -b <branch-name>
 
 Name the branch descriptively (e.g. `issue-42-voltage-clamp-fix`). Do all work for that issue on that branch. Do not commit issue-related changes directly to `main`.
 
+## Split PRs for large changes
+
+One issue can produce several PRs. When a change would go well past about
+400 changed lines (not counting tests), split it into slices, one PR each,
+small enough to review in one sitting. Decide the split while planning, before
+any code is written, and record which slices each slice depends on.
+
+Stack only where there is a dependency. A slice that needs no other slice
+branches off `main` and is reviewed and merged on its own schedule; a slice
+that needs another targets that slice's branch. The result is a tree, not a
+chain: for example, a core library change, with the agent tool and the UI
+panel that use it each based on it, and an unrelated docs fix off `main`.
+Order the work so that the slices others depend on are opened first; they
+merge first, and the PRs above them are then based on `main`.
+
+Each PR:
+
+- covers one reviewable layer;
+- has its own branch (`issue-42-<slug>-1`, `issue-42-<slug>-2`, …) that
+  targets `main` or the branch of the slice it depends on;
+- passes the pre-PR checks by itself. Code added for a later PR is fine if it
+  is tested;
+- has a `## Related PRs` section in its body naming the PR it depends on, if
+  any, and the issue's other PRs. The PR planned to merge last says
+  `Closes #42`; the others say `Part of #42`;
+- carries its own `CHANGELOG.md` entry if it changes user-visible behavior.
+
+Keeping a stack current, with `--update-refs` so that one rebase moves every
+branch between the base and the top:
+
+- A review fix in a lower PR is committed on its branch. Then, for each
+  topmost branch above it, `git rebase --update-refs <lower-branch> <top-branch>`
+  and push every moved branch with `git push --force-with-lease`.
+- PRs are squash-merged and their branches deleted. GitHub retargets the PRs
+  above to `main`, but their branches still carry the merged commits. While
+  the merged branch still exists locally, move each stack above it with
+  `git rebase --update-refs --onto main <merged-branch> <top-branch>` and push
+  with `--force-with-lease`.
+
+If a change cannot be split cleanly (for example, a refactor that has to land
+all at once), keep one PR and say why in its body.
+
 ## Committing during multi-step plans
 
 When executing a plan that has discrete numbered steps, commit after each step
