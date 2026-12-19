@@ -73,7 +73,9 @@ def test_estimate_rheobase_integration_hh(hh_model):
     that the estimated rheobase is positive and lies within the tested range.
     """
     fi, _ = _run_fi_sweeps(hh_model)
-    rheobase = estimate_rheobase(fi)
+    estimate = estimate_rheobase(fi)
+    rheobase = estimate.rheobase
+    assert estimate.fires_spontaneously is False
 
     # At least one step must be suprathreshold for the HH model
     assert rheobase is not None

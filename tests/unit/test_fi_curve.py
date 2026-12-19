@@ -13,6 +13,7 @@ from neuroclamp.analysis.ap_metrics import analyze_aps
 from neuroclamp.analysis.fi_curve import (
     FIAnalysisResult,
     FIPoint,
+    RheobaseEstimate,
     analyze_fi,
     compute_fi_point,
     estimate_rheobase,
@@ -72,7 +73,9 @@ def _make_spike_voltage(
 
 
 def _make_fi_result(
-    spike_counts: list[int], current_steps: list[float]
+    spike_counts: list[int],
+    current_steps: list[float],
+    pre_stimulus_spike_counts: list[int] | None = None,
 ) -> FIAnalysisResult:
     """Build a synthetic FIAnalysisResult with given spike counts and current steps.
 
@@ -82,20 +85,26 @@ def _make_fi_result(
     Args:
         spike_counts: Number of spikes for each point, parallel to current_steps.
         current_steps: Injected current amplitude for each point (µA/cm²).
+        pre_stimulus_spike_counts: Spikes before the stimulus for each point;
+            zero for every point when ``None``.
 
     Returns:
         An :class:`FIAnalysisResult` with one :class:`FIPoint` per entry.
     """
+    if pre_stimulus_spike_counts is None:
+        pre_stimulus_spike_counts = [0] * len(spike_counts)
     points = [
         FIPoint(
             current_step=step,
             spike_count=count,
-            pre_stimulus_spike_count=0,
+            pre_stimulus_spike_count=early,
             mean_firing_rate=None,
             initial_firing_rate=None,
             steady_state_firing_rate=None,
         )
-        for step, count in zip(current_steps, spike_counts)
+        for step, count, early in zip(
+            current_steps, spike_counts, pre_stimulus_spike_counts
+        )
     ]
     return FIAnalysisResult(points=points)
 
@@ -312,26 +321,35 @@ def test_analyze_fi_convenience_properties_length():
 # ---------------------------------------------------------------------------
 
 
-def test_estimate_rheobase_returns_first_spiking_step():
-    """estimate_rheobase returns the current step of the first spiking point.
-
-    With two silent steps followed by one spiking step, the rheobase equals
-    the current step of that first spiking point.
-    """
+def test_estimate_rheobase_brackets_the_first_spiking_step():
+    """The rheobase is the first spiking step, bracketed by the silent step below."""
     fi = _make_fi_result(spike_counts=[0, 0, 3], current_steps=[5.0, 10.0, 15.0])
-    assert estimate_rheobase(fi) == pytest.approx(15.0)
+    estimate = estimate_rheobase(fi)
+    assert estimate == RheobaseEstimate(
+        rheobase=15.0,
+        lowest_firing_step=15.0,
+        highest_silent_step=10.0,
+        fires_spontaneously=False,
+    )
 
 
-def test_estimate_rheobase_all_silent_returns_none():
-    """estimate_rheobase returns None when no sweep produced a spike."""
+def test_estimate_rheobase_all_silent_has_no_rheobase():
+    """With no spiking step the rheobase is None and the bracket starts at the top."""
     fi = _make_fi_result(spike_counts=[0, 0, 0], current_steps=[1.0, 2.0, 3.0])
-    assert estimate_rheobase(fi) is None
+    estimate = estimate_rheobase(fi)
+    assert estimate.rheobase is None
+    assert estimate.lowest_firing_step is None
+    assert estimate.highest_silent_step == pytest.approx(3.0)
+    assert estimate.fires_spontaneously is False
 
 
-def test_estimate_rheobase_all_spiking_returns_lowest():
-    """estimate_rheobase returns the lowest current step when all sweeps spike."""
+def test_estimate_rheobase_all_spiking_has_no_silent_step():
+    """When the weakest step fires, the rheobase is at or below it."""
     fi = _make_fi_result(spike_counts=[2, 4, 6], current_steps=[5.0, 10.0, 20.0])
-    assert estimate_rheobase(fi) == pytest.approx(5.0)
+    estimate = estimate_rheobase(fi)
+    assert estimate.rheobase == pytest.approx(5.0)
+    assert estimate.highest_silent_step is None
+    assert estimate.fires_spontaneously is False
 
 
 def test_estimate_rheobase_single_spike_sufficient():
@@ -341,11 +359,75 @@ def test_estimate_rheobase_single_spike_sufficient():
     constitutes rheobase-level excitation.
     """
     fi = _make_fi_result(spike_counts=[0, 1, 5], current_steps=[5.0, 10.0, 15.0])
-    result = estimate_rheobase(fi)
-    assert result == pytest.approx(10.0)
+    estimate = estimate_rheobase(fi)
+    assert estimate.rheobase == pytest.approx(10.0)
+    assert estimate.highest_silent_step == pytest.approx(5.0)
 
 
-def test_estimate_rheobase_empty_points_returns_none():
-    """estimate_rheobase returns None for an FIAnalysisResult with no points."""
-    fi = FIAnalysisResult(points=[])
-    assert estimate_rheobase(fi) is None
+def test_estimate_rheobase_empty_points_has_nothing():
+    """An FIAnalysisResult with no points has no rheobase and no bracket."""
+    estimate = estimate_rheobase(FIAnalysisResult(points=[]))
+    assert estimate == RheobaseEstimate(
+        rheobase=None,
+        lowest_firing_step=None,
+        highest_silent_step=None,
+        fires_spontaneously=False,
+    )
+
+
+def test_estimate_rheobase_accepts_points_in_any_order():
+    """Points are sorted by current before the bracket is found."""
+    fi = _make_fi_result(spike_counts=[3, 0, 0], current_steps=[15.0, 10.0, 5.0])
+    estimate = estimate_rheobase(fi)
+    assert estimate.rheobase == pytest.approx(15.0)
+    assert estimate.highest_silent_step == pytest.approx(10.0)
+
+
+def test_estimate_rheobase_ignores_silent_steps_above_the_first_firing_step():
+    """A step silenced by depolarization block does not move the bracket."""
+    fi = _make_fi_result(spike_counts=[0, 2, 5, 0], current_steps=[0.0, 4.0, 8.0, 12.0])
+    estimate = estimate_rheobase(fi)
+    assert estimate.rheobase == pytest.approx(4.0)
+    assert estimate.highest_silent_step == pytest.approx(0.0)
+
+
+def test_estimate_rheobase_spikes_before_stimulus_mean_spontaneous():
+    """Spikes before the stimulus mark the neuron as spontaneous, with no rheobase."""
+    fi = _make_fi_result(
+        spike_counts=[0, 2, 5],
+        current_steps=[0.0, 5.0, 10.0],
+        pre_stimulus_spike_counts=[1, 0, 0],
+    )
+    estimate = estimate_rheobase(fi)
+    assert estimate.fires_spontaneously is True
+    assert estimate.rheobase is None
+    assert estimate.lowest_firing_step == pytest.approx(5.0)
+    assert estimate.highest_silent_step == pytest.approx(0.0)
+
+
+def test_estimate_rheobase_firing_at_zero_current_is_spontaneous():
+    """A neuron that fires during a 0 µA/cm² step has no rheobase."""
+    fi = _make_fi_result(spike_counts=[3, 5], current_steps=[0.0, 5.0])
+    estimate = estimate_rheobase(fi)
+    assert estimate.fires_spontaneously is True
+    assert estimate.rheobase is None
+    assert estimate.lowest_firing_step == pytest.approx(0.0)
+    assert estimate.highest_silent_step is None
+
+
+def test_estimate_rheobase_firing_at_negative_current_is_spontaneous():
+    """Firing during a hyperpolarizing step means the neuron fires on its own."""
+    fi = _make_fi_result(spike_counts=[1, 0, 4], current_steps=[-5.0, 0.0, 5.0])
+    estimate = estimate_rheobase(fi)
+    assert estimate.fires_spontaneously is True
+    assert estimate.rheobase is None
+    assert estimate.lowest_firing_step == pytest.approx(-5.0)
+
+
+def test_estimate_rheobase_silent_negative_steps_bracket_from_below():
+    """Silent hyperpolarizing steps count as silent steps below the rheobase."""
+    fi = _make_fi_result(spike_counts=[0, 0, 4], current_steps=[-5.0, -2.5, 5.0])
+    estimate = estimate_rheobase(fi)
+    assert estimate.rheobase == pytest.approx(5.0)
+    assert estimate.highest_silent_step == pytest.approx(-2.5)
+    assert estimate.fires_spontaneously is False

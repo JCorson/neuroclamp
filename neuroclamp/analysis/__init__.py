@@ -46,6 +46,7 @@ from .derivatives import compute_dvdt
 from .fi_curve import (
     FIAnalysisResult,
     FIPoint,
+    RheobaseEstimate,
     analyze_fi,
     compute_fi_point,
     estimate_rheobase,
@@ -178,6 +179,7 @@ __all__ = [
     "MEMBRANE_TEST_STEP_MS",
     "PassiveProperties",
     "PassivePropertiesAnalysisResult",
+    "RheobaseEstimate",
     "RunAPAnalysisResult",
     "RunBurstAnalysisResult",
     "RunSFAAnalysisResult",

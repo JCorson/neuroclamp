@@ -408,6 +408,42 @@ def test_compute_cc_multi_sweep_step_count_mismatch_returns_empty_fi() -> None:
         assert ap_summary["rheobase"] == "—"
 
 
+def test_compute_cc_multi_sweep_shows_rheobase_of_first_firing_step() -> None:
+    """The rheobase is the weakest step that fires during the stimulus."""
+    sweeps = [
+        _make_cc_sweep(label="0.0"),
+        _make_cc_sweep(label="1.0", spikes_at=[40.0]),
+        _make_cc_sweep(label="2.0", spikes_at=[30.0, 60.0]),
+    ]
+    _, ap_summary, _, _, _ = _compute_cc_multi_sweep_analysis(
+        sweeps,
+        min_stimulus=0.0,
+        max_stimulus=2.0,
+        stimulus_step=1.0,
+        pre_stimulus_duration=10.0,
+        stimulus_duration=80.0,
+    )
+    assert ap_summary["rheobase"] == "1.00"
+
+
+def test_compute_cc_multi_sweep_spontaneous_firing_has_no_rheobase() -> None:
+    """A neuron that fires before the stimulus shows an em-dash for rheobase."""
+    sweeps = [
+        _make_cc_sweep(label="0.0", spikes_at=[5.0]),
+        _make_cc_sweep(label="1.0", spikes_at=[5.0, 40.0]),
+        _make_cc_sweep(label="2.0", spikes_at=[5.0, 30.0, 60.0]),
+    ]
+    _, ap_summary, _, _, _ = _compute_cc_multi_sweep_analysis(
+        sweeps,
+        min_stimulus=0.0,
+        max_stimulus=2.0,
+        stimulus_step=1.0,
+        pre_stimulus_duration=10.0,
+        stimulus_duration=80.0,
+    )
+    assert ap_summary["rheobase"] == "—"
+
+
 # ---------------------------------------------------------------------------
 # Voltage-clamp analysis data — runs the analyses reject
 # ---------------------------------------------------------------------------

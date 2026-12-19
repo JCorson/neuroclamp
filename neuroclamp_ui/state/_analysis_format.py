@@ -705,7 +705,7 @@ def _compute_cc_multi_sweep_analysis(
 
     fi_points.sort(key=lambda p: p.current_step)
     fi_result = neuroclamp.FIAnalysisResult(points=fi_points)
-    rheobase = neuroclamp.estimate_rheobase(fi_result)
+    rheobase = neuroclamp.estimate_rheobase(fi_result).rheobase
     fi_data: dict[str, Any] = {
         "current_steps": fi_result.current_steps,
         "mean_firing_rates": fi_result.mean_firing_rates,

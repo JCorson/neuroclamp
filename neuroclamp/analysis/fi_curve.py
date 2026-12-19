@@ -7,6 +7,7 @@ an :class:`FIAnalysisResult`.
 Data classes:
     FIPoint: Per-step firing rate measurement record.
     FIAnalysisResult: Aggregated F-I analysis output.
+    RheobaseEstimate: The rheobase and the steps that bracket it.
 """
 
 import dataclasses
@@ -85,6 +86,33 @@ class FIAnalysisResult:
         return [p.steady_state_firing_rate for p in self.points]
 
 
+@dataclasses.dataclass(frozen=True)
+class RheobaseEstimate:
+    """The rheobase of an F-I family and the steps that bracket it.
+
+    The rheobase lies in ``(highest_silent_step, lowest_firing_step]``.
+
+    Attributes:
+        rheobase: The estimated rheobase (µA/cm²), equal to
+            ``lowest_firing_step``, or ``None`` when no step fires or the
+            neuron fires spontaneously.
+        lowest_firing_step: The weakest step with a spike in its stimulus
+            window (µA/cm²), or ``None`` when no step fires.
+        highest_silent_step: The strongest silent step below
+            ``lowest_firing_step`` (µA/cm²); when no step fires, the
+            strongest step tested. ``None`` when the weakest step tested
+            already fires, so the rheobase may lie below the tested range.
+        fires_spontaneously: ``True`` when the neuron fires with no injected
+            current: a sweep has a spike before its stimulus window, or a step
+            of zero or negative current fires.
+    """
+
+    rheobase: float | None = dataclasses.field(metadata=UA_PER_CM2)
+    lowest_firing_step: float | None = dataclasses.field(metadata=UA_PER_CM2)
+    highest_silent_step: float | None = dataclasses.field(metadata=UA_PER_CM2)
+    fires_spontaneously: bool
+
+
 def compute_fi_point(
     ap_result: APAnalysisResult,
     current_step: float,
@@ -148,24 +176,52 @@ def compute_fi_point(
     )
 
 
-def estimate_rheobase(fi_result: FIAnalysisResult) -> float | None:
-    """Estimate the rheobase from F-I analysis results.
+def estimate_rheobase(fi_result: FIAnalysisResult) -> RheobaseEstimate:
+    """Estimate the rheobase from F-I analysis results, with its bracket.
 
     The rheobase is the minimum injected current that elicits at least one
-    action potential.  It is identified as the lowest current step with a
-    non-zero spike count.  A single spike qualifies as suprathreshold even
-    though it produces no ISI-derived firing rate.
+    action potential. It is identified as the lowest current step with a
+    non-zero spike count in the stimulus window; a single spike qualifies even
+    though it gives no ISI-derived firing rate. The true rheobase lies between
+    the highest silent step below it and that step, so the estimate is only as
+    precise as the spacing of the steps.
+
+    A neuron that fires spontaneously has no rheobase: it fires with no
+    injected current. It is reported as spontaneous when any sweep has a spike
+    before its stimulus window, or when a step of zero or negative current
+    fires.
+
+    Steps above the lowest firing step are ignored, so a curve that falls
+    silent again at strong currents (depolarization block) does not change the
+    estimate.
 
     Args:
-        fi_result: F-I analysis result.  Points may be in any order.
+        fi_result: F-I analysis result. Points may be in any order.
 
     Returns:
-        The rheobase current in µA/cm² (the ``current_step`` of the first
-        :class:`FIPoint` with ``spike_count >= 1``), or ``None`` when no
-        sweep produced a spike.
+        A :class:`RheobaseEstimate`. Its ``rheobase`` is ``None`` when no step
+        fires or the neuron fires spontaneously; when no step fires,
+        ``highest_silent_step`` is the strongest step tested.
     """
-    spiking = [p.current_step for p in fi_result.points if p.spike_count >= 1]
-    return min(spiking) if spiking else None
+    points = sorted(fi_result.points, key=lambda p: p.current_step)
+    firing = [p.current_step for p in points if p.spike_count >= 1]
+    lowest_firing = firing[0] if firing else None
+    silent_below = [
+        p.current_step
+        for p in points
+        if p.spike_count == 0
+        and (lowest_firing is None or p.current_step < lowest_firing)
+    ]
+    highest_silent = silent_below[-1] if silent_below else None
+    fires_spontaneously = any(p.pre_stimulus_spike_count > 0 for p in points) or (
+        lowest_firing is not None and lowest_firing <= 0.0
+    )
+    return RheobaseEstimate(
+        rheobase=None if fires_spontaneously else lowest_firing,
+        lowest_firing_step=lowest_firing,
+        highest_silent_step=highest_silent,
+        fires_spontaneously=fires_spontaneously,
+    )
 
 
 def analyze_fi(
