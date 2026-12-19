@@ -147,8 +147,11 @@ def result_units(result_type: type) -> dict[str, Any]:
     Example:
         >>> from neuroclamp.analysis import APAnalysisResult, result_units
         >>> units = result_units(APAnalysisResult)
-        >>> units["firing_rate"], units["spikes"]["peak_voltage"]
-        ('Hz', 'mV')
+        >>> units["firing_rate"]
+        'Hz'
+        >>> spike_units = units["spikes"]
+        >>> spike_units["peak_voltage"]
+        'mV'
     """
     if not (isinstance(result_type, type) and dataclasses.is_dataclass(result_type)):
         raise TypeError(f"{result_type!r} is not a dataclass type")

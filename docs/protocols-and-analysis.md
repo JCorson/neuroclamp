@@ -272,35 +272,28 @@ units = {f.name: f.metadata.get("unit") for f in dataclasses.fields(SpikeMetrics
 `to_jsonable(result)` converts any result object to plain dicts, lists,
 numbers, strings and `None`, ready for `json.dumps(..., allow_nan=False)`.
 Numpy scalars and arrays become Python numbers and lists, and NaN and infinite
-values become `None`. With `unit_suffixes=True`, each field's unit is appended
-to its key in lower-case ASCII:
+values become `None`. Keys are the field names.
+
+`result_units(type(result))` gives the units with the same nesting as the
+converted result. Each numeric field maps to its unit symbol, a list of
+records maps to its element's units once, and flags and labels are left out.
+Send the two side by side, so that a reader looks up each unit rather than
+inferring it from a field's name:
 
 ```python
 import json
 
-from neuroclamp.analysis import analyze_aps, to_jsonable
+from neuroclamp.analysis import analyze_aps, result_units, to_jsonable
 
 result = analyze_aps(time, voltage)
-print(json.dumps(to_jsonable(result, unit_suffixes=True), allow_nan=False))
-# {"spike_count": 3, "spikes": [{"index": 0, "threshold_voltage_mv": ...}],
-#  "isis_ms": [...], ..., "firing_rate_hz": ...}
+payload = {"values": to_jsonable(result), "units": result_units(type(result))}
+print(json.dumps(payload, allow_nan=False, ensure_ascii=False))
+# {"values": {"spike_count": 3, "spikes": [{"index": 0, ...}, ...], ...},
+#  "units": {"spike_count": "", "spikes": {"index": "", "peak_voltage": "mV", ...},
+#            "isis": "ms", ..., "firing_rate": "Hz"}}
 ```
 
-| Unit | Key suffix |
-| --- | --- |
-| mV | `mv` |
-| ms | `ms` |
-| Hz | `hz` |
-| µA/cm² | `ua_per_cm2` |
-| (µA/cm²)² | `ua_per_cm2_sq` |
-| mS/cm² | `ms_per_cm2` |
-| kΩ·cm² | `kohm_cm2` |
-| MΩ | `mohm` |
-| µF/cm² | `uf_per_cm2` |
-| pF | `pf` |
-| cm² | `cm2` |
-| µM | `um` |
-| deg (degrees) | `deg` |
-
-A field whose name already ends in its unit, such as `isi_threshold_ms` or
-`input_resistance_mohm`, keeps its name.
+The unit symbols are `mV`, `ms`, `Hz`, `µA/cm²`, `(µA/cm²)²`, `mS/cm²`,
+`kΩ·cm²`, `MΩ`, `µF/cm²`, `pF`, `cm²`, `µM` and `deg` (degrees of phase).
+They keep their case and the micro sign, so `ms` (milliseconds) and `mS/cm²`
+(millisiemens per square centimeter) stay distinct.

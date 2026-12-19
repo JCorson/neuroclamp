@@ -31,11 +31,13 @@ listed under **Changed** or **Removed**.
 - Units of analysis results: every numeric field of a result object in
   `neuroclamp.analysis` declares its unit (for example `"mV"`, `"ms"` or
   `"Hz"`, or `""` for a count or ratio) as dataclass field metadata under the
-  key `"unit"`.
+  key `"unit"`. `result_units()` returns the units of a result type's fields,
+  nested like the result, for example
+  `{"firing_rate": "Hz", "spikes": {"peak_voltage": "mV", ...}, ...}`.
 - `to_jsonable()` converts any analysis result to plain dicts, lists, numbers,
   strings and `None`, ready for `json.dumps(..., allow_nan=False)`. NaN and
-  infinite values become `None`. With `unit_suffixes=True`, each field's unit
-  is appended to its key (`mean_peak_voltage` becomes `mean_peak_voltage_mv`).
+  infinite values become `None`. Keys are the field names; send
+  `result_units()` beside the values for their units.
 - The `neuroclamp_agent` package, installed with the `agent` extra: tool
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.
