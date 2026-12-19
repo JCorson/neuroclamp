@@ -280,12 +280,47 @@ def test_stimulus_is_built_once() -> None:
 _RAMP = {"start_current": 0.0, "end_current": 1.0}
 _STEP = {"min_stimulus": 1.0, "max_stimulus": 1.0, "stimulus_step": 0.0}
 _PULSES = {"pulse_amplitude": 1.0}
+_VOLTAGE_RAMP = {"holding_voltage": -70.0, "start_voltage": -80.0, "end_voltage": 40.0}
+_VOLTAGE_PULSES = {"holding_voltage": -70.0, "pulse_amplitude": 0.0}
 
 
 @pytest.mark.parametrize(
     ("record", "fields", "match"),
     [
         (CurrentRampProtocol, {**_common(sampling_frequency=0.0), **_RAMP}, "sampling"),
+        (
+            CurrentStepProtocol,
+            {**_common(sampling_frequency=-1.0), **_STEP},
+            "sampling",
+        ),
+        (
+            VoltageStepProtocol,
+            {
+                **_common(
+                    pre_stimulus_duration=0.0,
+                    stimulus_duration=0.0,
+                    post_stimulus_duration=0.0,
+                ),
+                **_STEP,
+                "holding_voltage": -70.0,
+            },
+            "sweep duration",
+        ),
+        (
+            VoltageRampProtocol,
+            {**_common(stimulus_duration=0.0), **_VOLTAGE_RAMP},
+            "ramp",
+        ),
+        (
+            VoltagePulseTrainProtocol,
+            {**_common(), **_VOLTAGE_PULSES, "pulse_width": 2.0, "pulse_interval": 2.0},
+            "pulse_width",
+        ),
+        (
+            VoltagePulseTrainProtocol,
+            {**_common(), **_VOLTAGE_PULSES, "pulse_width": 3.0, "pulse_interval": 2.0},
+            "pulse_width",
+        ),
         (
             CurrentRampProtocol,
             {
