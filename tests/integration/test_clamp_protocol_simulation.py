@@ -15,8 +15,8 @@ from neuroclamp import (
     simulate_voltage_clamp,
 )
 
-# Durations that are not whole multiples of the 0.025 ms sampling interval,
-# or that are but give 11.999999999999998 intervals when divided by it (0.3).
+# 2.31 ms is not a whole number of 0.025 ms sampling intervals; 0.3 ms is 12
+# samples but gives 11.999999999999998 intervals when divided by the interval.
 _OFF_GRID = [
     {
         "pre_stimulus_duration": 2.31,

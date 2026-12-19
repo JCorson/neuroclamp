@@ -160,8 +160,8 @@ for level, sweep in zip(protocol.step_levels, family):
 
 The windows are `(start, end)` times in ms from the start of the sweep, both
 ends included. Durations are rounded to the nearest sample at the protocol's
-sampling frequency, and each window time is the time of the sample at which
-the stimulus changes level, so it is one of the protocol's sample times:
+sampling frequency, and the window times are the times of the first and last
+samples at the stimulus level, so they are among the protocol's sample times:
 
 | Protocol type | `stimulus_window_ms` | `step_levels` |
 |---|---|---|
