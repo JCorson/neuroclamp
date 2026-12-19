@@ -25,7 +25,6 @@ from neuroclamp import (
     VoltageStepProtocol,
     build_current_protocol,
     build_voltage_protocol,
-    step_current,
 )
 
 FS = 10_000.0  # Hz; ms * 10 is the sample index
@@ -130,17 +129,15 @@ def test_constructing_a_record_builds_its_stimulus() -> None:
     np.testing.assert_array_equal(protocol.stimulus, built.stimulus)
 
 
-def test_single_step_stimulus_matches_its_generator() -> None:
-    """A single current step is the step_current waveform."""
+def test_single_step_stimulus_is_a_rectangular_step() -> None:
+    """A single current step is 0, then its amplitude over the stimulus, then 0."""
     protocol = build_current_protocol("Step", FS, min_stimulus=3.0, max_stimulus=3.0)
-    expected = step_current(
-        duration=TOTAL,
-        current_amplitude=3.0,
-        step_start=PRE,
-        step_duration=STIM,
-        sampling_frequency=FS,
-    )
-    np.testing.assert_array_equal(protocol.stimulus, [expected])
+    sweep = protocol.stimulus[0]
+    t = protocol.time_ms
+    assert sweep.shape == (int(TOTAL * FS / 1000.0) + 1,)
+    np.testing.assert_array_equal(sweep[t < PRE], 0.0)
+    np.testing.assert_array_equal(sweep[(t > PRE) & (t < PRE + STIM)], 3.0)
+    np.testing.assert_array_equal(sweep[t > PRE + STIM], 0.0)
     assert protocol.step_levels == (3.0,)
 
 

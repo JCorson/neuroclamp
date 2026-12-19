@@ -24,8 +24,8 @@ from neuroclamp.constants import (
 )
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS, build_protocol_from_preset
-from neuroclamp.protocols import step_current
 from tests._rebound import post_release_rebound
+from tests._stimuli import current_step
 
 
 def test_purkinje_tonic_firing_reports_zero_bursts() -> None:
@@ -52,12 +52,7 @@ def test_purkinje_tonic_firing_reports_zero_bursts() -> None:
     test is pinning.
     """
     neuron = NEURON_PRESETS[PURKINJE]()
-    protocol = step_current(
-        duration=600.0,
-        current_amplitude=10.0,
-        step_start=10.0,
-        step_duration=580.0,
-    )
+    protocol = current_step(10.0, pre_ms=10.0, stimulus_ms=580.0, post_ms=10.0)
     result = simulate_current_clamp(neuron, protocol)
     time = np.asarray(result["time"])
     voltage = np.asarray(result["voltage"])
@@ -89,12 +84,7 @@ def test_classic_hh_tonic_firing_reports_zero_bursts(
     Args:
         hh_model: Classic Hodgkin-Huxley neuron fixture.
     """
-    protocol = step_current(
-        duration=200.0,
-        current_amplitude=10.0,
-        step_start=10.0,
-        step_duration=180.0,
-    )
+    protocol = current_step(10.0, pre_ms=10.0, stimulus_ms=180.0, post_ms=10.0)
     result = simulate_current_clamp(hh_model, protocol)
     time = np.asarray(result["time"])
     total_duration_ms = float(time[-1] - time[0])
@@ -131,12 +121,7 @@ def test_classic_hh_short_stimulus_tonic_does_not_trip_tight_cluster(
     # ~150 ms of step at HH's tonic ~66 Hz (+10 µA/cm²) yields ~10 spikes →
     # 9 ISIs, comfortably above _TIGHT_CLUSTER_MAX_ISIS so the count cap is
     # exercised.
-    protocol = step_current(
-        duration=170.0,
-        current_amplitude=10.0,
-        step_start=10.0,
-        step_duration=150.0,
-    )
+    protocol = current_step(10.0, pre_ms=10.0, stimulus_ms=150.0, post_ms=10.0)
     result = simulate_current_clamp(hh_model, protocol)
     time = np.asarray(result["time"])
     total_duration_ms = float(time[-1] - time[0])
@@ -174,12 +159,7 @@ def test_thalamic_relay_step_release_produces_multi_spike_lts_burst() -> None:
     pre = 50.0
     stim = 300.0
     post = 200.0
-    protocol = step_current(
-        duration=pre + stim + post,
-        current_amplitude=-10.0,
-        step_start=pre,
-        step_duration=stim,
-    )
+    protocol = current_step(-10.0, pre_ms=pre, stimulus_ms=stim, post_ms=post)
     result = simulate_current_clamp(neuron, protocol)
     analysis = analyze_bursts_from_result(result, isi_threshold_ms=50.0)
     assert analysis.burst_count >= 1, (
@@ -233,12 +213,7 @@ def test_trn_step_release_produces_hp92_rebound_burst() -> None:
     pre = 200.0
     stim = 500.0
     post = 200.0
-    protocol = step_current(
-        duration=pre + stim + post,
-        current_amplitude=-2.0,
-        step_start=pre,
-        step_duration=stim,
-    )
+    protocol = current_step(-2.0, pre_ms=pre, stimulus_ms=stim, post_ms=post)
     result = simulate_current_clamp(neuron, protocol)
     release_ms = pre + stim
 
@@ -365,11 +340,11 @@ def test_no_spikes_returns_empty_burst_result_on_simulation(
     Args:
         hh_model: Classic Hodgkin-Huxley neuron fixture.
     """
-    protocol = step_current(
-        duration=20.0,
-        current_amplitude=0.5,  # well below rheobase
-        step_start=2.0,
-        step_duration=15.0,
+    protocol = current_step(
+        0.5,  # well below rheobase
+        pre_ms=2.0,
+        stimulus_ms=15.0,
+        post_ms=3.0,
     )
     result = simulate_current_clamp(hh_model, protocol)
     analysis = analyze_bursts_from_result(result)
@@ -387,12 +362,7 @@ def test_user_supplied_threshold_changes_grouping() -> None:
     everything into a single burst.
     """
     neuron = NEURON_PRESETS[PURKINJE]()
-    protocol = step_current(
-        duration=400.0,
-        current_amplitude=10.0,
-        step_start=10.0,
-        step_duration=380.0,
-    )
+    protocol = current_step(10.0, pre_ms=10.0, stimulus_ms=380.0, post_ms=10.0)
     result = simulate_current_clamp(neuron, protocol)
     time = np.asarray(result["time"])
     total_duration_ms = float(time[-1] - time[0])
@@ -429,12 +399,7 @@ def test_stn_conditional_burst_mode_under_hyperpolarizing_step_release() -> None
     pre = 50.0
     stim = 300.0
     post = 100.0
-    protocol = step_current(
-        duration=pre + stim + post,
-        current_amplitude=-10.0,
-        step_start=pre,
-        step_duration=stim,
-    )
+    protocol = current_step(-10.0, pre_ms=pre, stimulus_ms=stim, post_ms=post)
     result = simulate_current_clamp(neuron, protocol)
     # The STN rebound is a tight cluster (3–8 spikes >100 Hz, ISIs <10 ms)
     # — too few ISIs (<4) for the histogram, but the tight-cluster

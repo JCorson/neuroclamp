@@ -19,6 +19,7 @@ from neuroclamp.clamp_simulations import (
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_squid_giant_axon
+from tests._stimuli import voltage_step
 
 
 def _hh_with(*extras: IonChannel, **overrides: object) -> Neuron:
@@ -37,7 +38,7 @@ _FS = SIM_SAMPLING_FREQ
 def _make_iv_protocols(
     voltage_min: float = -100.0,
     voltage_max: float = 60.0,
-    voltage_step: float = 10.0,
+    voltage_increment: float = 10.0,
     step_duration: float = 20.0,
     pre_pulse_duration: float = 5.0,
     post_pulse_duration: float = 5.0,
@@ -48,7 +49,7 @@ def _make_iv_protocols(
     Args:
         voltage_min: Minimum test voltage in mV.
         voltage_max: Maximum test voltage in mV.
-        voltage_step: Voltage increment between steps in mV.
+        voltage_increment: Voltage increment between steps in mV.
         step_duration: Duration of the test pulse in milliseconds.
         pre_pulse_duration: Duration of the pre-pulse holding period in ms.
         post_pulse_duration: Duration of the post-pulse holding period in ms.
@@ -57,15 +58,14 @@ def _make_iv_protocols(
     Returns:
         Tuple of (voltages array, list of protocol arrays), one protocol per voltage.
     """
-    sweep_duration = pre_pulse_duration + step_duration + post_pulse_duration
-    n_steps = round((voltage_max - voltage_min) / voltage_step) + 1
+    n_steps = round((voltage_max - voltage_min) / voltage_increment) + 1
     voltages = np.linspace(voltage_min, voltage_max, n_steps)
     protocols = [
-        neuroclamp.step_voltage(
-            duration=sweep_duration,
-            voltage_amplitude=float(v),
-            step_start=pre_pulse_duration,
-            step_duration=step_duration,
+        voltage_step(
+            float(v),
+            pre_ms=pre_pulse_duration,
+            stimulus_ms=step_duration,
+            post_ms=post_pulse_duration,
             holding_voltage=holding_voltage,
             sampling_frequency=_FS,
         )
@@ -77,7 +77,7 @@ def _make_iv_protocols(
 def _make_iv_sweeps(
     voltage_min: float = -100.0,
     voltage_max: float = 60.0,
-    voltage_step: float = 10.0,
+    voltage_increment: float = 10.0,
     step_duration: float = 20.0,
     pre_pulse_duration: float = 5.0,
     post_pulse_duration: float = 5.0,
@@ -88,7 +88,7 @@ def _make_iv_sweeps(
     Args:
         voltage_min: Minimum test voltage in mV.
         voltage_max: Maximum test voltage in mV.
-        voltage_step: Voltage increment between steps in mV.
+        voltage_increment: Voltage increment between steps in mV.
         step_duration: Duration of the test pulse in milliseconds.
         pre_pulse_duration: Duration of the pre-pulse holding period in ms.
         post_pulse_duration: Duration of the post-pulse holding period in ms.
@@ -98,16 +98,15 @@ def _make_iv_sweeps(
         List of (protocol_array, result_array) tuples, one per voltage.
     """
     neuron = make_squid_giant_axon()
-    sweep_duration = pre_pulse_duration + step_duration + post_pulse_duration
-    n_steps = round((voltage_max - voltage_min) / voltage_step) + 1
+    n_steps = round((voltage_max - voltage_min) / voltage_increment) + 1
     voltages = np.linspace(voltage_min, voltage_max, n_steps)
     results: list[tuple[np.ndarray, np.ndarray]] = []
     for voltage in voltages:
-        protocol = neuroclamp.step_voltage(
-            duration=sweep_duration,
-            voltage_amplitude=float(voltage),
-            step_start=pre_pulse_duration,
-            step_duration=step_duration,
+        protocol = voltage_step(
+            float(voltage),
+            pre_ms=pre_pulse_duration,
+            stimulus_ms=step_duration,
+            post_ms=post_pulse_duration,
             holding_voltage=holding_voltage,
             sampling_frequency=_FS,
         )
@@ -125,12 +124,12 @@ def test_iv_curve_produces_correct_sweep_count() -> None:
     """I-V curve sweeps match the number of voltage steps."""
     voltage_min = -100.0
     voltage_max = 60.0
-    voltage_step = 10.0
-    expected_count = round((voltage_max - voltage_min) / voltage_step) + 1
+    voltage_increment = 10.0
+    expected_count = round((voltage_max - voltage_min) / voltage_increment) + 1
     sweeps = _make_iv_sweeps(
         voltage_min=voltage_min,
         voltage_max=voltage_max,
-        voltage_step=voltage_step,
+        voltage_increment=voltage_increment,
     )
     assert len(sweeps) == expected_count
 
@@ -141,7 +140,7 @@ def test_iv_curve_each_sweep_has_single_step_protocol() -> None:
     step_duration = 20.0
     pre_pulse_duration = 5.0
     sweeps = _make_iv_sweeps(
-        voltage_step=20.0,  # fewer sweeps for speed
+        voltage_increment=20.0,  # fewer sweeps for speed
         step_duration=step_duration,
         pre_pulse_duration=pre_pulse_duration,
         holding_voltage=holding_voltage,
@@ -163,7 +162,7 @@ def test_iv_curve_sweeps_are_independent() -> None:
     same across all sweeps (all start at holding voltage, not carried over
     from a previous step).
     """
-    sweeps = _make_iv_sweeps(voltage_step=20.0)  # fewer sweeps for speed
+    sweeps = _make_iv_sweeps(voltage_increment=20.0)  # fewer sweeps for speed
     first_currents = [df["Itotal"][0] for _proto, df in sweeps]
     # All sweeps start at holding voltage → first current values should be
     # nearly identical (same initial state).
@@ -174,14 +173,14 @@ def test_iv_curve_protocol_peak_voltage_matches_step_voltage() -> None:
     """The peak voltage in each sweep's protocol equals the commanded step voltage."""
     voltage_min = -80.0
     voltage_max = 40.0
-    voltage_step = 20.0
+    voltage_increment = 20.0
     holding_voltage = -70.0
-    n_steps = round((voltage_max - voltage_min) / voltage_step) + 1
+    n_steps = round((voltage_max - voltage_min) / voltage_increment) + 1
     expected_voltages = np.linspace(voltage_min, voltage_max, n_steps)
     sweeps = _make_iv_sweeps(
         voltage_min=voltage_min,
         voltage_max=voltage_max,
-        voltage_step=voltage_step,
+        voltage_increment=voltage_increment,
         holding_voltage=holding_voltage,
     )
     for (protocol, _df), expected_v in zip(sweeps, expected_voltages):
@@ -203,7 +202,7 @@ def test_family_preserves_order() -> None:
     voltages, protocols = _make_iv_protocols(
         voltage_min=-80.0,
         voltage_max=40.0,
-        voltage_step=20.0,
+        voltage_increment=20.0,
     )
     results = simulate_voltage_clamp(neuron, np.stack(protocols), max_threads=2)
     assert len(results) == len(voltages)
@@ -228,11 +227,11 @@ def test_family_with_calcium_channels() -> None:
     neuron = _hh_with(ical, calcium_dynamics=cd)
     voltages = [-40.0, 0.0, 40.0]
     protocols = [
-        neuroclamp.step_voltage(
-            duration=30.0,
-            voltage_amplitude=float(v),
-            step_start=5.0,
-            step_duration=20.0,
+        voltage_step(
+            float(v),
+            pre_ms=5.0,
+            stimulus_ms=20.0,
+            post_ms=5.0,
             holding_voltage=-70.0,
             sampling_frequency=_FS,
         )

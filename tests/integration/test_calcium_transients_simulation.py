@@ -33,8 +33,8 @@ from neuroclamp.constants import (
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS, make_squid_giant_axon
 from neuroclamp.presets.protocols import PROTOCOL_PRESETS, build_protocol_from_preset
-from neuroclamp.protocols import step_current
 from neuroclamp.rates import Const
+from tests._stimuli import current_step
 
 
 def _hh_with(*extras: IonChannel, **overrides: object) -> Neuron:
@@ -72,12 +72,7 @@ def test_purkinje_preset_produces_calcium_transients() -> None:
     neuron = NEURON_PRESETS[PURKINJE]()
     assert neuron.calcium_dynamics is not None
 
-    protocol = step_current(
-        duration=200.0,
-        current_amplitude=10.0,
-        step_start=10.0,
-        step_duration=180.0,
-    )
+    protocol = current_step(10.0, pre_ms=10.0, stimulus_ms=180.0, post_ms=10.0)
     result = simulate_current_clamp(neuron, protocol)
     assert result.dtype.names is not None
     assert "ca_i" in result.dtype.names
@@ -101,12 +96,7 @@ def test_classic_hh_returns_none(hh_model: Neuron) -> None:
         hh_model: Classic Hodgkin–Huxley neuron fixture (no calcium dynamics).
     """
     assert hh_model.calcium_dynamics is None
-    protocol = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=2.0,
-        step_duration=15.0,
-    )
+    protocol = current_step(10.0, pre_ms=2.0, stimulus_ms=15.0, post_ms=3.0)
     result = simulate_current_clamp(hh_model, protocol)
     assert result.dtype.names is not None
     assert "ca_i" not in result.dtype.names
@@ -126,12 +116,7 @@ def test_mock_ca_channel_step_produces_recoverable_transient() -> None:
     """
     cd = CalciumDynamics(alpha_ca=1e-3, tau_ca=200.0, ca_rest=1e-4)
     neuron = _hh_with(_MOCK_CALCIUM_CHANNEL, calcium_dynamics=cd)
-    protocol = step_current(
-        duration=600.0,
-        current_amplitude=0.0,
-        step_start=50.0,
-        step_duration=50.0,
-    )
+    protocol = current_step(0.0, pre_ms=50.0, stimulus_ms=50.0, post_ms=500.0)
     result = simulate_current_clamp(neuron, protocol)
     analysis = analyze_calcium_transients_from_result(result)
     assert analysis is not None

@@ -24,7 +24,7 @@ from neuroclamp.clamp_simulations import (
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_squid_giant_axon
-from neuroclamp.protocols import step_current, step_voltage
+from tests._stimuli import current_step, voltage_step
 
 
 def _hh(**overrides: object) -> Neuron:
@@ -68,12 +68,8 @@ def test_q10_scaling_speeds_up_m_gate() -> None:
     # Hold at -70 mV, then step to 0 mV at t=5 ms so gating starts from
     # the low m_inf at rest.  Protocol must be at SIM_SAMPLING_FREQ so that
     # each array element maps to exactly one simulation time step.
-    v_protocol = step_voltage(
-        duration=6.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        holding_voltage=-70.0,
-        sampling_frequency=_SF,
+    v_protocol = voltage_step(
+        0.0, pre_ms=5.0, stimulus_ms=1.0, holding_voltage=-70.0, sampling_frequency=_SF
     )
 
     cold = _hh(T=_T_REF, T_ref=_T_REF, Q10=3.0)
@@ -102,11 +98,8 @@ def test_q10_scaling_preserves_steady_state_gating() -> None:
     converge to the same steady-state m, h, and n.
     """
     # Clamp at -30 mV long enough for all gates to reach steady state.
-    v_protocol = step_voltage(
-        duration=200.0,
-        voltage_amplitude=-30.0,
-        step_start=0.0,
-        sampling_frequency=_SF,
+    v_protocol = voltage_step(
+        -30.0, pre_ms=0.0, stimulus_ms=200.0, sampling_frequency=_SF
     )
 
     cold = _hh(T=_T_REF, T_ref=_T_REF, Q10=3.0)
@@ -130,12 +123,7 @@ def test_q10_of_one_produces_no_temperature_effect() -> None:
     different temperatures produce identical gating variable traces when clamped
     at the same voltage.
     """
-    v_protocol = step_voltage(
-        duration=10.0,
-        voltage_amplitude=0.0,
-        step_start=0.0,
-        sampling_frequency=_SF,
-    )
+    v_protocol = voltage_step(0.0, pre_ms=0.0, stimulus_ms=10.0, sampling_frequency=_SF)
 
     at_ref = _hh(T=_T_REF, T_ref=_T_REF, Q10=1.0)
     at_phys = _hh(T=_T_PHYS, T_ref=_T_REF, Q10=1.0)
@@ -169,7 +157,7 @@ def test_q10_current_clamp_earlier_ap_onset() -> None:
 
     # Near-threshold current so the subthreshold buildup is long enough for the
     # kinetic difference to shift AP onset by at least a few samples.
-    protocol = step_current(duration=50.0, current_amplitude=7.5)
+    protocol = current_step(7.5, stimulus_ms=50.0)
 
     slow_result = simulate_current_clamp(slow, current_external=protocol)
     fast_result = simulate_current_clamp(fast, current_external=protocol)

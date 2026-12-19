@@ -21,7 +21,7 @@ from neuroclamp.clamp_simulations import (
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_dopaminergic
-from neuroclamp.protocols import step_current, step_voltage
+from tests._stimuli import current_step, voltage_step
 from tests.integration._ap_shape import assert_ap_shape
 
 # ---------------------------------------------------------------------------
@@ -278,10 +278,7 @@ def test_da_modest_step_sustains_firing(da_neuron: Neuron) -> None:
     regular-firing range; 2 s of 1 µA/cm² should produce sustained firing
     in a band consistent with regular tonic mode (1–15 Hz).
     """
-    protocol = step_current(
-        duration=_DA_STEP_DURATION_MS,
-        current_amplitude=_DA_STEP_CURRENT,
-    )
+    protocol = current_step(_DA_STEP_CURRENT, stimulus_ms=_DA_STEP_DURATION_MS)
     result = simulate_current_clamp(da_neuron, current_external=protocol)
     ap = analyze_aps_from_result(result)
     assert_ap_shape(
@@ -315,7 +312,7 @@ def test_da_sustained_drive_enters_depolarization_block(
         in_block: Whether the step is expected to push the cell into block.
     """
     result = simulate_current_clamp(
-        da_neuron, step_current(duration=1000.0, current_amplitude=amplitude)
+        da_neuron, current_step(amplitude, stimulus_ms=1000.0)
     )
     late = np.asarray(result["voltage"][-_ms_to_samples(300.0) :])
     if in_block:
@@ -343,7 +340,7 @@ def test_da_ui_fi_protocol_fires_below_block(
         da_neuron: The SNc dopaminergic neuron.
         amplitude: Step amplitude in µA/cm².
     """
-    protocol = step_current(duration=200.0, current_amplitude=amplitude)
+    protocol = current_step(amplitude, stimulus_ms=200.0)
     result = simulate_current_clamp(da_neuron, current_external=protocol)
     voltage = np.asarray(result["voltage"])
     assert _upward_zero_crossings(voltage).size >= 1
@@ -366,7 +363,7 @@ def test_da_ui_fi_protocol_blocks_at_high_drive(
         da_neuron: The SNc dopaminergic neuron.
         amplitude: Step amplitude in µA/cm².
     """
-    protocol = step_current(duration=200.0, current_amplitude=amplitude)
+    protocol = current_step(amplitude, stimulus_ms=200.0)
     result = simulate_current_clamp(da_neuron, current_external=protocol)
     voltage = np.asarray(result["voltage"])
     assert 1 <= _upward_zero_crossings(voltage).size <= 2
@@ -484,12 +481,8 @@ def test_da_inap_slow_inactivation_engages_under_depol_clamp(
     spikes and AHPs move the voltage the gate sees.
     """
     hold_ms, step_ms = 100.0, 300.0
-    protocol = step_voltage(
-        duration=hold_ms + step_ms,
-        voltage_amplitude=-15.0,
-        step_start=hold_ms,
-        step_duration=step_ms,
-        holding_voltage=-75.0,
+    protocol = voltage_step(
+        -15.0, pre_ms=hold_ms, stimulus_ms=step_ms, holding_voltage=-75.0
     )
     result = simulate_voltage_clamp(da_neuron, protocol)
     sNaP_at_rest = float(result["sNaP_snc"][_ms_to_samples(hold_ms) - 1])
@@ -520,12 +513,8 @@ def test_da_fast_na_slow_inactivation_engages_under_depol_clamp(
     depolarized voltage instead of the spike and AHP cycle.
     """
     hold_ms, step_ms = 100.0, 300.0
-    protocol = step_voltage(
-        duration=hold_ms + step_ms,
-        voltage_amplitude=-15.0,
-        step_start=hold_ms,
-        step_duration=step_ms,
-        holding_voltage=-75.0,
+    protocol = voltage_step(
+        -15.0, pre_ms=hold_ms, stimulus_ms=step_ms, holding_voltage=-75.0
     )
     result = simulate_voltage_clamp(da_neuron, protocol)
     sNa_at_rest = float(result["sNa_da"][_ms_to_samples(hold_ms) - 1])

@@ -9,6 +9,7 @@ import numpy as np
 
 import neuroclamp
 from neuroclamp.analysis.fi_curve import estimate_rheobase
+from tests._stimuli import current_step
 
 _STIM_START = 10.0
 _STIM_DURATION = 50.0
@@ -26,12 +27,7 @@ def _run_fi_sweeps(hh_model):
         Tuple of (FIAnalysisResult, time array).
     """
     protocols = [
-        neuroclamp.step_current(
-            duration=_STIM_START + _STIM_DURATION + 10.0,
-            current_amplitude=amp,
-            step_start=_STIM_START,
-            step_duration=_STIM_DURATION,
-        )
+        current_step(amp, pre_ms=_STIM_START, stimulus_ms=_STIM_DURATION, post_ms=10.0)
         for amp in _CURRENT_STEPS
     ]
     results = list(neuroclamp.simulate_current_clamp(hh_model, np.stack(protocols)))

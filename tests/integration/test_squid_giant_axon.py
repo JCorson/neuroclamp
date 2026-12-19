@@ -19,7 +19,7 @@ from neuroclamp.clamp_simulations import simulate_current_clamp
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_squid_giant_axon
-from neuroclamp.protocols import step_current
+from tests._stimuli import current_step
 from tests.integration._ap_shape import assert_ap_shape
 
 # ---------------------------------------------------------------------------
@@ -43,10 +43,7 @@ def squid_neuron() -> Neuron:
 @pytest.fixture
 def squid_ap_shape_result(squid_neuron: Neuron):
     """AP analysis under the standard HH52 suprathreshold step."""
-    protocol = step_current(
-        duration=_HH52_STEP_DURATION_MS,
-        current_amplitude=_HH52_STEP_CURRENT,
-    )
+    protocol = current_step(_HH52_STEP_CURRENT, stimulus_ms=_HH52_STEP_DURATION_MS)
     result = simulate_current_clamp(squid_neuron, current_external=protocol)
     return analyze_aps_from_result(result)
 

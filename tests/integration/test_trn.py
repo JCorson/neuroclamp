@@ -19,7 +19,7 @@ from neuroclamp.clamp_simulations import simulate_current_clamp
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_trn
-from neuroclamp.protocols import step_current
+from tests._stimuli import current_step
 from tests.integration._ap_shape import assert_ap_shape
 
 # ---------------------------------------------------------------------------
@@ -62,12 +62,7 @@ def trn_intra_burst_ap_result(trn_neuron: Neuron):
     pre = 200.0
     stim = 500.0
     post = 200.0
-    protocol = step_current(
-        duration=pre + stim + post,
-        current_amplitude=-2.0,
-        step_start=pre,
-        step_duration=stim,
-    )
+    protocol = current_step(-2.0, pre_ms=pre, stimulus_ms=stim, post_ms=post)
     result = simulate_current_clamp(trn_neuron, current_external=protocol)
     burst_analysis = analyze_bursts_from_result(result)
     assert burst_analysis.burst_count >= 1, "HP92 rebound burst not detected"
@@ -193,13 +188,9 @@ def test_trn_no_depol_block_on_cold_start_repetitive_firing(
     peak voltages).
     """
     pre_ms, stim_ms, post_ms = 10.0, 200.0, 10.0
-    duration_ms = pre_ms + stim_ms + post_ms
     step_amplitude = 3.0
-    protocol = step_current(
-        duration=duration_ms,
-        current_amplitude=step_amplitude,
-        step_start=pre_ms,
-        step_duration=stim_ms,
+    protocol = current_step(
+        step_amplitude, pre_ms=pre_ms, stimulus_ms=stim_ms, post_ms=post_ms
     )
     result = simulate_current_clamp(trn_neuron, current_external=protocol)
 

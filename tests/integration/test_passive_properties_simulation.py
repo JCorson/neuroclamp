@@ -13,6 +13,7 @@ from neuroclamp.analysis.passive_properties import (
     analyze_passive_properties,
     is_subthreshold,
 )
+from tests._stimuli import current_step
 
 _PRE_MS = 50.0
 # Long stim so the HH subthreshold damped oscillation settles to its true
@@ -40,11 +41,8 @@ def _run_subthreshold_sim(
     """
     stim_start = _PRE_MS
     stim_end = _PRE_MS + _STIM_MS
-    stimulus = neuroclamp.step_current(
-        duration=_PRE_MS + _STIM_MS + _POST_MS,
-        current_amplitude=current_amplitude,
-        step_start=stim_start,
-        step_duration=_STIM_MS,
+    stimulus = current_step(
+        current_amplitude, pre_ms=stim_start, stimulus_ms=_STIM_MS, post_ms=_POST_MS
     )
     result = neuroclamp.simulate_current_clamp(hh_model, stimulus)
     return result, stim_start, stim_end
@@ -78,11 +76,8 @@ def _suprathreshold_result() -> neuroclamp.SimulationResult:
         Simulation result for a spiking trace.
     """
     neuron = neuroclamp.presets.make_squid_giant_axon()
-    stimulus = neuroclamp.step_current(
-        duration=_PRE_MS + _STIM_MS + _POST_MS,
-        current_amplitude=20.0,
-        step_start=_PRE_MS,
-        step_duration=_STIM_MS,
+    stimulus = current_step(
+        20.0, pre_ms=_PRE_MS, stimulus_ms=_STIM_MS, post_ms=_POST_MS
     )
     return neuroclamp.simulate_current_clamp(neuron, stimulus)
 

@@ -42,6 +42,7 @@ from neuroclamp.presets import (
     NEURON_PROTOCOL_ADJUSTMENTS,
     PROTOCOL_PRESETS,
 )
+from tests._stimuli import current_step
 
 _SAMPLING_FREQ = 40_000.0
 
@@ -71,17 +72,16 @@ def _run_hyperpolarization_sweeps(
     min_i = base["min_stimulus"]
     max_i = base["max_stimulus"]
     step_i = base["stimulus_step"]
-    total = pre + stim + post
 
     n_steps = round((max_i - min_i) / step_i) + 1
     current_steps = list(np.linspace(min_i, max_i, n_steps))
 
     protocols = [
-        neuroclamp.step_current(
-            duration=total,
-            current_amplitude=float(amp),
-            step_start=pre,
-            step_duration=stim,
+        current_step(
+            float(amp),
+            pre_ms=pre,
+            stimulus_ms=stim,
+            post_ms=post,
             sampling_frequency=_SAMPLING_FREQ,
         )
         for amp in current_steps

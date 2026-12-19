@@ -21,7 +21,7 @@ from neuroclamp.clamp_simulations import simulate_current_clamp
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_cortical_pyramidal
-from neuroclamp.protocols import step_current
+from tests._stimuli import current_step
 from tests.integration._ap_shape import assert_ap_shape
 
 # ---------------------------------------------------------------------------
@@ -106,11 +106,7 @@ def test_voltage_sag_on_hyperpolarization(cp_neuron: Neuron) -> None:
     voltage is more positive than the initial peak confirms Ih is active.
     """
     duration_ms = 300.0
-    protocol = step_current(
-        duration=duration_ms,
-        current_amplitude=-5.0,
-        step_start=50.0,
-    )
+    protocol = current_step(-5.0, pre_ms=50.0, stimulus_ms=duration_ms - 50.0)
     result = simulate_current_clamp(cp_neuron, current_external=protocol)
     voltage = result["voltage"]
 
@@ -148,14 +144,14 @@ def test_subthreshold_amplification(cp_neuron: Neuron) -> None:
     column in the simulation result should be negative throughout the step,
     confirming the channel is active and contributing to amplification.
     """
-    protocol = step_current(
-        duration=200.0,
+    protocol = current_step(
         # AP threshold for this preset is ~0.22 µA/cm²; 0.2 µA stays
         # comfortably subthreshold while still activating INaP enough to
         # test the inward-current assertion.
-        current_amplitude=0.2,
-        step_start=50.0,
-        step_duration=100.0,
+        0.2,
+        pre_ms=50.0,
+        stimulus_ms=100.0,
+        post_ms=50.0,
     )
     result = simulate_current_clamp(cp_neuron, current_external=protocol)
 
@@ -194,7 +190,7 @@ def test_spike_frequency_adaptation(cp_neuron: Neuron) -> None:
     time as IM builds up — the mean of the last three ISIs must exceed the
     mean of the first three.
     """
-    protocol = step_current(duration=800.0, current_amplitude=5.0)
+    protocol = current_step(5.0, stimulus_ms=800.0)
     result = simulate_current_clamp(cp_neuron, current_external=protocol)
     voltage = result["voltage"]
     time = result["time"]
@@ -235,7 +231,7 @@ def test_suprathreshold_fires_action_potentials(cp_neuron: Neuron) -> None:
     Confirms that the Pospischil Na⁺/K⁺ kinetics and reduced auxiliary
     channel conductances still support normal action potential generation.
     """
-    protocol = step_current(duration=100.0, current_amplitude=10.0)
+    protocol = current_step(10.0, stimulus_ms=100.0)
     result = simulate_current_clamp(cp_neuron, current_external=protocol)
     voltage = result["voltage"]
 
@@ -283,9 +279,8 @@ def cp_ap_shape_result(cp_neuron: Neuron):
     Cached per-test via the ``cp_neuron`` fixture so that each shape-band
     test does not re-run the simulation.
     """
-    protocol = step_current(
-        duration=_AP_SHAPE_STEP_DURATION_MS,
-        current_amplitude=_AP_SHAPE_STEP_CURRENT,
+    protocol = current_step(
+        _AP_SHAPE_STEP_CURRENT, stimulus_ms=_AP_SHAPE_STEP_DURATION_MS
     )
     result = simulate_current_clamp(cp_neuron, current_external=protocol)
     return analyze_aps_from_result(result)

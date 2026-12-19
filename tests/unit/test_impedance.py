@@ -43,14 +43,16 @@ def _chirp_and_time(
     Returns:
         Tuple of (time array in ms, chirp current array).
     """
-    current = neuroclamp.chirp_current(
-        duration=duration_ms,
+    current = neuroclamp.ChirpProtocol(
+        sampling_frequency=_FS_HZ,
+        pre_stimulus_duration=0.0,
+        stimulus_duration=duration_ms,
+        post_stimulus_duration=0.0,
         dc_offset=dc_offset,
         amplitude=amplitude,
         start_frequency=f_start,
         end_frequency=f_end,
-        sampling_frequency=_FS_HZ,
-    )
+    ).stimulus[0]
     time = np.arange(current.size, dtype=float) * _DT_MS
     return time, current
 

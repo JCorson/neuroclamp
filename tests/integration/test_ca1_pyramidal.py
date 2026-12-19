@@ -18,7 +18,7 @@ from neuroclamp.clamp_simulations import simulate_current_clamp
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_ca1_pyramidal
-from neuroclamp.protocols import step_current
+from tests._stimuli import current_step
 from tests.integration._ap_shape import assert_ap_shape
 
 # ---------------------------------------------------------------------------
@@ -47,10 +47,7 @@ def ca1_ap_shape_result(ca1_neuron: Neuron):
     Shared by every shape-band test in this module so each test does not
     re-run the simulation.
     """
-    protocol = step_current(
-        duration=_CA1_STEP_DURATION_MS,
-        current_amplitude=_CA1_STEP_CURRENT,
-    )
+    protocol = current_step(_CA1_STEP_CURRENT, stimulus_ms=_CA1_STEP_DURATION_MS)
     result = simulate_current_clamp(ca1_neuron, current_external=protocol)
     return analyze_aps_from_result(result)
 
