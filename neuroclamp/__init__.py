@@ -72,9 +72,11 @@ from .analysis import (
     impedance_unavailable_reason,
     is_subthreshold,
     longest_subthreshold_run,
+    result_units,
     run_membrane_test,
     single_exp_decay,
     single_exp_rise,
+    to_jsonable,
 )
 from .calcium import CalciumDynamics
 from .clamp_simulations import (
@@ -191,9 +193,11 @@ __all__ = [
     "impedance_unavailable_reason",
     "is_subthreshold",
     "longest_subthreshold_run",
+    "result_units",
     "run_membrane_test",
     "single_exp_decay",
     "single_exp_rise",
+    "to_jsonable",
     "CHIRP_PROTOCOL",
     "CURRENT_CLAMP",
     "CURRENT_PROTOCOLS",

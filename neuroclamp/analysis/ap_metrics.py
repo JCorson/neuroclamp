@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from neuroclamp.analysis._units import HZ, MS, MV, UNITLESS
+
 if TYPE_CHECKING:
     from neuroclamp.clamp_simulations import SimulationResult
 
@@ -42,14 +44,14 @@ class SpikeMetrics:
             with no subsequent data).
     """
 
-    index: int
-    threshold_voltage: float
-    threshold_time: float
-    peak_voltage: float
-    peak_time: float
-    rise_time: float
-    half_width: float
-    ahp_depth: float | None
+    index: int = dataclasses.field(metadata=UNITLESS)
+    threshold_voltage: float = dataclasses.field(metadata=MV)
+    threshold_time: float = dataclasses.field(metadata=MS)
+    peak_voltage: float = dataclasses.field(metadata=MV)
+    peak_time: float = dataclasses.field(metadata=MS)
+    rise_time: float = dataclasses.field(metadata=MS)
+    half_width: float = dataclasses.field(metadata=MS)
+    ahp_depth: float | None = dataclasses.field(metadata=MV)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -76,16 +78,16 @@ class APAnalysisResult:
             ``None`` when fewer than two spikes were detected.
     """
 
-    spike_count: int
+    spike_count: int = dataclasses.field(metadata=UNITLESS)
     spikes: list[SpikeMetrics]
-    isis: list[float]
-    mean_threshold_voltage: float | None
-    mean_peak_voltage: float | None
-    mean_rise_time: float | None
-    mean_half_width: float | None
-    mean_ahp_depth: float | None
-    mean_isi: float | None
-    firing_rate: float | None
+    isis: list[float] = dataclasses.field(metadata=MS)
+    mean_threshold_voltage: float | None = dataclasses.field(metadata=MV)
+    mean_peak_voltage: float | None = dataclasses.field(metadata=MV)
+    mean_rise_time: float | None = dataclasses.field(metadata=MS)
+    mean_half_width: float | None = dataclasses.field(metadata=MS)
+    mean_ahp_depth: float | None = dataclasses.field(metadata=MV)
+    mean_isi: float | None = dataclasses.field(metadata=MS)
+    firing_rate: float | None = dataclasses.field(metadata=HZ)
 
 
 #: Minimum number of samples that must separate two threshold crossings.

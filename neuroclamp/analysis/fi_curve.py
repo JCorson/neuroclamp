@@ -13,6 +13,7 @@ import dataclasses
 
 import numpy as np
 
+from neuroclamp.analysis._units import HZ, UA_PER_CM2, UNITLESS
 from neuroclamp.analysis.ap_metrics import APAnalysisResult, analyze_aps
 
 
@@ -32,11 +33,11 @@ class FIPoint:
             were detected.
     """
 
-    current_step: float
-    spike_count: int
-    mean_firing_rate: float | None
-    initial_firing_rate: float | None
-    steady_state_firing_rate: float | None
+    current_step: float = dataclasses.field(metadata=UA_PER_CM2)
+    spike_count: int = dataclasses.field(metadata=UNITLESS)
+    mean_firing_rate: float | None = dataclasses.field(metadata=HZ)
+    initial_firing_rate: float | None = dataclasses.field(metadata=HZ)
+    steady_state_firing_rate: float | None = dataclasses.field(metadata=HZ)
 
 
 @dataclasses.dataclass(frozen=True)

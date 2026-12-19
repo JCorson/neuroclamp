@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 
+from neuroclamp.analysis._units import HZ, UNITLESS
 from neuroclamp.analysis.ap_metrics import APAnalysisResult
 
 
@@ -31,9 +32,9 @@ class SFACurve:
             ``"10.0 µA/cm²"``).  Empty string for single-sweep use.
     """
 
-    spike_indices: list[int]
-    instantaneous_frequencies: list[float]
-    adaptation_index: float
+    spike_indices: list[int] = dataclasses.field(metadata=UNITLESS)
+    instantaneous_frequencies: list[float] = dataclasses.field(metadata=HZ)
+    adaptation_index: float = dataclasses.field(metadata=UNITLESS)
     label: str
 
 

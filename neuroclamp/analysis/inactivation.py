@@ -23,6 +23,7 @@ import logging
 import numpy as np
 from scipy.optimize import curve_fit
 
+from ._units import MV, UA_PER_CM2, UNITLESS
 from .gv_curve import BoltzmannFit, boltzmann
 from .iv_curve import IVAnalysisResult
 
@@ -51,9 +52,9 @@ class InactivationPoint:
             (dimensionless, clamped to 0–1).
     """
 
-    prepulse_voltage: float
-    peak_inward_current: float
-    h_normalized: float
+    prepulse_voltage: float = dataclasses.field(metadata=MV)
+    peak_inward_current: float = dataclasses.field(metadata=UA_PER_CM2)
+    h_normalized: float = dataclasses.field(metadata=UNITLESS)
 
 
 @dataclasses.dataclass(frozen=True)

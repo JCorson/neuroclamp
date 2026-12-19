@@ -257,3 +257,48 @@ The result objects are frozen dataclasses: assigning to a field raises, and
 A minimal current-clamp-then-analyze example is in the
 [overview](index.md#a-first-simulation-in-code). For full signatures and the
 result-object fields, see the **API reference** section of this site.
+
+### Units and JSON output
+
+Every numeric field of a result object declares its unit as dataclass field
+metadata under the key `"unit"`. An empty unit (`""`) marks a count or a
+dimensionless ratio, such as `spike_count` or `duty_cycle`. Flags, labels and
+nested result objects declare no unit.
+
+```python
+import dataclasses
+
+from neuroclamp.analysis import SpikeMetrics
+
+units = {f.name: f.metadata.get("unit") for f in dataclasses.fields(SpikeMetrics)}
+# {"index": "", "threshold_voltage": "mV", "threshold_time": "ms", ...}
+```
+
+`to_jsonable(result)` converts any result object to plain dicts, lists,
+numbers, strings and `None`, ready for `json.dumps(..., allow_nan=False)`.
+Numpy scalars and arrays become Python numbers and lists, and NaN and infinite
+values become `None`. Keys are the field names.
+
+`result_units(type(result))` gives the units with the same nesting as the
+converted result. Each numeric field maps to its unit symbol, a list of
+records maps to its element's units once, and flags and labels are left out.
+Send the two side by side, so that a reader looks up each unit rather than
+inferring it from a field's name:
+
+```python
+import json
+
+from neuroclamp.analysis import analyze_aps, result_units, to_jsonable
+
+result = analyze_aps(time, voltage)
+payload = {"values": to_jsonable(result), "units": result_units(type(result))}
+print(json.dumps(payload, allow_nan=False, ensure_ascii=False))
+# {"values": {"spike_count": 3, "spikes": [{"index": 0, ...}, ...], ...},
+#  "units": {"spike_count": "", "spikes": {"index": "", "peak_voltage": "mV", ...},
+#            "isis": "ms", ..., "firing_rate": "Hz"}}
+```
+
+The unit symbols are `mV`, `ms`, `Hz`, `µA/cm²`, `(µA/cm²)²`, `mS/cm²`,
+`kΩ·cm²`, `MΩ`, `µF/cm²`, `pF`, `cm²`, `µM` and `deg` (degrees of phase).
+They keep their case and the micro sign, so `ms` (milliseconds) and `mS/cm²`
+(millisiemens per square centimeter) stay distinct.

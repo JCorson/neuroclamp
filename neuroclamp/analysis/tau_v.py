@@ -22,6 +22,8 @@ from collections.abc import Callable
 import numpy as np
 from scipy.optimize import curve_fit, least_squares
 
+from neuroclamp.analysis._units import MS, MV, UA_PER_CM2, UA_PER_CM2_SQ
+
 logger = logging.getLogger(__name__)
 
 # Relative singular-value cut-off for the linear solve inside the
@@ -88,21 +90,21 @@ class ExponentialFit:
     """Fitted parameters for a single exponential model.
 
     Attributes:
-        amplitude: Pre-exponential coefficient ``A``.  Sign convention follows
-            the chosen model (positive for ``single_exp_rise``, signed for
-            ``single_exp_decay``).
+        amplitude: Pre-exponential coefficient ``A`` (µA/cm²).  Sign
+            convention follows the chosen model (positive for
+            ``single_exp_rise``, signed for ``single_exp_decay``).
         tau_ms: Time constant τ in ms.
         offset: Baseline / asymptote ``C`` (µA/cm²).
         converged: ``True`` when ``scipy.optimize.curve_fit`` succeeded.
-        rss: Residual sum of squares of the fit; used to compare against
-            the double-exponential fit.  ``inf`` when the fit failed.
+        rss: Residual sum of squares of the fit ((µA/cm²)²); used to compare
+            against the double-exponential fit.  ``inf`` when the fit failed.
     """
 
-    amplitude: float
-    tau_ms: float
-    offset: float
+    amplitude: float = dataclasses.field(metadata=UA_PER_CM2)
+    tau_ms: float = dataclasses.field(metadata=MS)
+    offset: float = dataclasses.field(metadata=UA_PER_CM2)
     converged: bool
-    rss: float
+    rss: float = dataclasses.field(metadata=UA_PER_CM2_SQ)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -113,23 +115,23 @@ class DoubleExponentialFit:
     with the convention ``τ_fast <= τ_slow``.
 
     Attributes:
-        amplitude_fast: Fast component pre-exponential.
+        amplitude_fast: Fast component pre-exponential (µA/cm²).
         tau_fast_ms: Faster of the two time constants (ms).
-        amplitude_slow: Slow component pre-exponential.
+        amplitude_slow: Slow component pre-exponential (µA/cm²).
         tau_slow_ms: Slower of the two time constants (ms).
         offset: Baseline / asymptote ``C`` (µA/cm²).
         converged: ``True`` when the fit converged with amplitudes and
             offset inside their limits.
-        rss: Residual sum of squares of the fit.
+        rss: Residual sum of squares of the fit ((µA/cm²)²).
     """
 
-    amplitude_fast: float
-    tau_fast_ms: float
-    amplitude_slow: float
-    tau_slow_ms: float
-    offset: float
+    amplitude_fast: float = dataclasses.field(metadata=UA_PER_CM2)
+    tau_fast_ms: float = dataclasses.field(metadata=MS)
+    amplitude_slow: float = dataclasses.field(metadata=UA_PER_CM2)
+    tau_slow_ms: float = dataclasses.field(metadata=MS)
+    offset: float = dataclasses.field(metadata=UA_PER_CM2)
     converged: bool
-    rss: float
+    rss: float = dataclasses.field(metadata=UA_PER_CM2_SQ)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -157,10 +159,10 @@ class TauVPoint:
             was preferred over the single-exponential fit.
     """
 
-    voltage_step: float
-    tau_activation_ms: float | None
-    tau_inactivation_ms: float | None
-    tau_inactivation_slow_ms: float | None
+    voltage_step: float = dataclasses.field(metadata=MV)
+    tau_activation_ms: float | None = dataclasses.field(metadata=MS)
+    tau_inactivation_ms: float | None = dataclasses.field(metadata=MS)
+    tau_inactivation_slow_ms: float | None = dataclasses.field(metadata=MS)
     activation_converged: bool
     inactivation_converged: bool
     inactivation_is_double: bool

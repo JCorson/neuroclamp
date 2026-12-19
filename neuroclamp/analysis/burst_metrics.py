@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from neuroclamp.analysis._units import HZ, MS, UNITLESS
 from neuroclamp.analysis.ap_metrics import (
     APAnalysisResult,
     analyze_aps_from_result,
@@ -159,13 +160,13 @@ class BurstMetrics:
             burst (ms).  ``None`` for single-spike bursts.
     """
 
-    index: int
-    start_time: float
-    end_time: float
-    duration: float
-    spike_count: int
-    intra_burst_frequency: float | None
-    mean_intra_burst_isi: float | None
+    index: int = dataclasses.field(metadata=UNITLESS)
+    start_time: float = dataclasses.field(metadata=MS)
+    end_time: float = dataclasses.field(metadata=MS)
+    duration: float = dataclasses.field(metadata=MS)
+    spike_count: int = dataclasses.field(metadata=UNITLESS)
+    intra_burst_frequency: float | None = dataclasses.field(metadata=HZ)
+    mean_intra_burst_isi: float | None = dataclasses.field(metadata=MS)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -203,14 +204,14 @@ class BurstAnalysisResult:
             tonic-train protection (issue #290).
     """
 
-    burst_count: int
+    burst_count: int = dataclasses.field(metadata=UNITLESS)
     bursts: list[BurstMetrics]
-    unburst_spike_count: int
-    mean_spikes_per_burst: float | None
-    mean_intra_burst_frequency: float | None
-    mean_inter_burst_interval: float | None
-    duty_cycle: float | None
-    isi_threshold_ms: float
+    unburst_spike_count: int = dataclasses.field(metadata=UNITLESS)
+    mean_spikes_per_burst: float | None = dataclasses.field(metadata=UNITLESS)
+    mean_intra_burst_frequency: float | None = dataclasses.field(metadata=HZ)
+    mean_inter_burst_interval: float | None = dataclasses.field(metadata=MS)
+    duty_cycle: float | None = dataclasses.field(metadata=UNITLESS)
+    isi_threshold_ms: float = dataclasses.field(metadata=MS)
     threshold_method: str
 
 

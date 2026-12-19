@@ -28,6 +28,16 @@ listed under **Changed** or **Removed**.
   `simulate_current_clamp` or `simulate_voltage_clamp`; it raises `ValueError`
   if the results do not match the protocol's sweeps, samples or sampling
   frequency.
+- Units of analysis results: every numeric field of a result object in
+  `neuroclamp.analysis` declares its unit (for example `"mV"`, `"ms"` or
+  `"Hz"`, or `""` for a count or ratio) as dataclass field metadata under the
+  key `"unit"`. `result_units()` returns the units of a result type's fields,
+  nested like the result, for example
+  `{"firing_rate": "Hz", "spikes": {"peak_voltage": "mV", ...}, ...}`.
+- `to_jsonable()` converts any analysis result to plain dicts, lists, numbers,
+  strings and `None`, ready for `json.dumps(..., allow_nan=False)`. NaN and
+  infinite values become `None`. Keys are the field names; send
+  `result_units()` beside the values for their units.
 - The `neuroclamp_agent` package, installed with the `agent` extra: tool
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.

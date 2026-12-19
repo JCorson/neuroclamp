@@ -34,6 +34,7 @@ import dataclasses
 
 import numpy as np
 
+from neuroclamp.analysis._units import MV, UA_PER_CM2, UNITLESS
 from neuroclamp.analysis.ap_metrics import APAnalysisResult, analyze_aps
 
 
@@ -57,11 +58,11 @@ class SagPoint:
             or HH anode-break excitation are all counted.
     """
 
-    current_step: float
-    peak_voltage: float
-    steady_state_voltage: float
-    sag_amplitude: float
-    rebound_spike_count: int
+    current_step: float = dataclasses.field(metadata=UA_PER_CM2)
+    peak_voltage: float = dataclasses.field(metadata=MV)
+    steady_state_voltage: float = dataclasses.field(metadata=MV)
+    sag_amplitude: float = dataclasses.field(metadata=MV)
+    rebound_spike_count: int = dataclasses.field(metadata=UNITLESS)
 
 
 @dataclasses.dataclass(frozen=True)
