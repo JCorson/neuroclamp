@@ -82,7 +82,8 @@ def run_membrane_test(neuron: Neuron) -> PassiveProperties:
 
     Returns:
         The passive properties measured by :func:`analyze_passive_properties`
-        on the passive copy's response to the test step.
+        on the passive copy's response to the test step. A passive copy has no
+        channel that can fire, so the measurement does not raise.
     """
     # Effective leak equilibrium: weighted average of each passive channel's
     # reversal potential.  This is the zero-current voltage of the passive

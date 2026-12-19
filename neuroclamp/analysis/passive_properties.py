@@ -2,8 +2,8 @@
 
 Provides :func:`analyze_passive_properties` for measuring input resistance,
 membrane time constant and capacitance from a current-clamp Step run. It
-chooses a step whose baseline and step are free of spikes and measures it only
-up to the step's end.
+chooses a step whose baseline and step are free of spikes, ignoring rebound
+spikes after a hyperpolarizing step.
 
 Data classes:
     PassiveProperties: Passive membrane property measurements.
@@ -342,8 +342,13 @@ def _measure_passive_sweep(
     stim_end_ms: float,
     max_fit_window_ms: float,
     area_cm2: float | None,
-) -> PassiveProperties | None:
+) -> PassiveProperties:
     """Measure input resistance and membrane time constant on one step response.
+
+    Only the baseline before the step and the step itself are used, so the
+    trace after ``stim_end_ms`` does not affect the result. The caller checks
+    that the current is nonzero, that the baseline and step have samples, and
+    that the sweep is subthreshold.
 
     R_in is computed as ΔV / ΔI where ΔV is the steady-state voltage
     deflection from baseline and ΔI is ``current_amplitude``.  The result is
@@ -370,31 +375,20 @@ def _measure_passive_sweep(
             density values.
 
     Returns:
-        The properties, or ``None`` when the current is zero, the step is
-        shorter than :data:`_MIN_STIM_DURATION_MS`, the trace contains a
-        spike, or the baseline, steady-state or fit window has no samples.
+        The properties.
     """
     time = np.asarray(time, dtype=float)
     voltage = np.asarray(voltage, dtype=float)
 
     stim_duration = stim_end_ms - stim_start_ms
-    if current_amplitude == 0.0 or stim_duration < _MIN_STIM_DURATION_MS:
-        return None
-
-    if not is_subthreshold(time, voltage):
-        return None
 
     # --- Baseline voltage: mean of samples before the step ---
     pre_mask = time < stim_start_ms
-    if not np.any(pre_mask):
-        return None
     v_baseline = float(np.mean(voltage[pre_mask]))
 
     # --- Steady-state voltage: mean of last _SS_FRACTION of the step ---
     ss_start_ms = stim_end_ms - _SS_FRACTION * stim_duration
     ss_mask = (time >= ss_start_ms) & (time < stim_end_ms)
-    if not np.any(ss_mask):
-        return None
     v_ss = float(np.mean(voltage[ss_mask]))
 
     # --- Input resistance ---
@@ -407,8 +401,6 @@ def _measure_passive_sweep(
     # not distort the single-exponential fit of the fast capacitative transient.
     fit_end_ms = stim_start_ms + min(_FIT_FRACTION * stim_duration, max_fit_window_ms)
     fit_mask = (time >= stim_start_ms) & (time < fit_end_ms)
-    if not np.any(fit_mask):
-        return None
 
     t_fit = time[fit_mask] - stim_start_ms  # relative to step onset
     v_fit = voltage[fit_mask]
@@ -463,15 +455,16 @@ def analyze_passive_properties(
     """Measure input resistance, time constant and capacitance from a Step run.
 
     The run must be a current-clamp Step with a baseline before the step and
-    at least :data:`_MIN_STIM_DURATION_MS` of step. Each sweep is measured only
-    up to the end of its step: the baseline and the step must be free of
-    spikes, and spikes after the step, such as a rebound after a
-    hyperpolarizing step, do not count.
+    at least 2 ms of step. The measurement uses only the baseline and the
+    step, and a sweep can be measured when no spike starts in either. After a
+    hyperpolarizing step, spikes do not count: they are rebound firing
+    released by the step's end. After a depolarizing step they do, since the
+    step itself drove the cell to threshold.
 
     When ``sweep`` is left out, the sweep measured is the one with the smallest
-    nonzero current that has no spike before its step ends, since a small step
-    gives the most linear response. Of two steps of equal size, the
-    hyperpolarizing one is measured, since it stays further from threshold.
+    nonzero current that can be measured, since a small step gives the most
+    linear response. Of two steps of equal size, the hyperpolarizing one is
+    measured, since it stays further from threshold.
 
     R_in is the steady-state deflection divided by the step current, in
     kΩ·cm². τₘ comes from a single-exponential fit to the start of the step,
@@ -492,7 +485,7 @@ def analyze_passive_properties(
     Args:
         run: A current-clamp Step run.
         sweep: Index of the sweep to measure; left out, the smallest nonzero
-            step without spikes before its end.
+            step that can be measured.
         max_fit_window_ms: Maximum duration of the exponential fit window in
             ms. The default, 25 ms, keeps slow gating relaxations out of the
             fit; a passive-only neuron can use a longer window.
@@ -503,27 +496,26 @@ def analyze_passive_properties(
     Raises:
         ValueError: If the run is not a current-clamp Step, has no baseline
             before the step, or has a step shorter than 2 ms; if every sweep
-            injects no current or fires before its step ends; or if ``sweep``
-            is out of range, injects no current or fires before its step ends.
+            injects no current, fires spontaneously before its step or fires
+            because of its step; or if ``sweep`` is out of range, injects no
+            current or fires.
     """
     start_ms, end_ms = _passive_window(run)
     # A Step protocol gives every sweep a level.
     levels = tuple(
         0.0 if level is None else level for level in run.protocol.step_levels
     )
-    index = _passive_sweep(run, levels, sweep, end_ms)
-    time, voltage = _through_step(run, index, end_ms)
+    index = _passive_sweep(run, levels, sweep, start_ms, end_ms)
+    result = run.results[index]
     properties = _measure_passive_sweep(
-        time,
-        voltage,
+        result["time"],
+        result["voltage"],
         levels[index],
         start_ms,
         end_ms,
         max_fit_window_ms,
         run.neuron.area_cm2,
     )
-    if properties is None:
-        raise ValueError(f"Sweep {index} has no measurable steady state.")
     return PassivePropertiesAnalysisResult(
         sweep_index=index, current_step=levels[index], properties=properties
     )
@@ -563,29 +555,41 @@ def _passive_window(run: ClampRun) -> tuple[float, float]:
     return start_ms, end_ms
 
 
-def _through_step(
-    run: ClampRun, index: int, end_ms: float
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return the time and voltage of a sweep from its start to its step's end.
+def _disqualifying_spikes(
+    run: ClampRun, index: int, level: float, end_ms: float
+) -> tuple[float, ...]:
+    """Return the onsets of the spikes that keep a sweep from being measured.
+
+    Spikes are detected on the whole sweep, so a spike that starts just
+    before the step's end is found from its full waveform. A spike counts
+    when it starts by the step's end, or, after a depolarizing step, at any
+    time: the step drove the cell to threshold. After a hyperpolarizing step
+    it is rebound firing, which the measurement does not use.
 
     Args:
         run: The run.
         index: The sweep.
+        level: Step current of the sweep in µA/cm².
         end_ms: End of the step in ms.
 
     Returns:
-        Time in ms and voltage in mV, up to and including the last sample of
-        the step.
+        Threshold-crossing times in ms of the spikes that count, empty when
+        the sweep can be measured.
     """
     result = run.results[index]
-    stop = int(np.searchsorted(result["time"], end_ms, side="right"))
-    return result["time"][:stop], result["voltage"][:stop]
+    spikes = analyze_aps(result["time"], result["voltage"]).spikes
+    return tuple(
+        spike.threshold_time
+        for spike in spikes
+        if level > 0.0 or spike.threshold_time <= end_ms
+    )
 
 
 def _passive_sweep(
     run: ClampRun,
     levels: tuple[float, ...],
     sweep: int | None,
+    start_ms: float,
     end_ms: float,
 ) -> int:
     """Choose, or check, the sweep to measure passive properties on.
@@ -594,31 +598,32 @@ def _passive_sweep(
         run: The run.
         levels: Step current of each sweep in µA/cm².
         sweep: The sweep asked for, or ``None`` to choose one.
+        start_ms: Start of the step in ms.
         end_ms: End of the step in ms.
 
     Returns:
-        The index of a sweep with nonzero current and no spike before its
-        step ends.
+        The index of a sweep with nonzero current and no spike that counts
+        (see :func:`_disqualifying_spikes`).
 
     Raises:
-        ValueError: If ``sweep`` is out of range, injects no current or fires
-            before its step ends; or, when ``sweep`` is ``None``, if no sweep
-            injects current or every sweep that does fires before its step
-            ends.
+        ValueError: If ``sweep`` is out of range, injects no current or fires;
+            or, when ``sweep`` is ``None``, if no sweep injects current or
+            every sweep that does fires.
     """
     if sweep is not None:
         if not 0 <= sweep < len(levels):
             raise ValueError(
-                f"sweep {sweep} is out of range for a run of {len(levels)} sweeps."
+                f"Sweep {sweep} is out of range for a run of {len(levels)} sweeps."
             )
         if levels[sweep] == 0.0:
             raise ValueError(
                 f"Sweep {sweep} injects no current, so it has no passive response."
             )
-        if not is_subthreshold(*_through_step(run, sweep, end_ms)):
+        if _disqualifying_spikes(run, sweep, levels[sweep], end_ms):
+            when = "before its step ends" if levels[sweep] < 0.0 else "with its step"
             raise ValueError(
-                f"Sweep {sweep} fires before its step ends ({levels[sweep]:g} "
-                "µA/cm²); choose a subthreshold sweep or leave sweep out."
+                f"Sweep {sweep} ({levels[sweep]:g} µA/cm²) fires {when}; choose a "
+                "subthreshold sweep or leave sweep out."
             )
         return sweep
 
@@ -630,12 +635,22 @@ def _passive_sweep(
         raise ValueError(
             "Every sweep of the run injects no current, so none has a passive response."
         )
+    first_spikes: list[float] = []
     for index in candidates:
-        if is_subthreshold(*_through_step(run, index, end_ms)):
+        spikes = _disqualifying_spikes(run, index, levels[index], end_ms)
+        if not spikes:
             return index
+        first_spikes.append(min(spikes))
+    if all(onset < start_ms for onset in first_spikes):
+        raise ValueError(
+            "The cell fires spontaneously before the step in every sweep with "
+            "current, so no sweep has a passive response. Use run_membrane_test "
+            "to measure the passive membrane alone."
+        )
     tried = ", ".join(f"{levels[i]:g}" for i in sorted(candidates))
     raise ValueError(
-        "The cell fires before the step ends in every sweep with current "
-        f"({tried} µA/cm²), so no sweep has a passive response. Use smaller "
-        "steps, or run_membrane_test to measure the passive membrane alone."
+        "The cell fires with the step in every sweep with current "
+        f"({tried} µA/cm²), so no sweep has a passive response. "
+        "Use smaller steps, or run_membrane_test to measure the passive "
+        "membrane alone."
     )

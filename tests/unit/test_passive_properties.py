@@ -389,6 +389,29 @@ def test_ignores_spikes_after_the_step(hh_model: Neuron) -> None:
     assert analyze_passive_properties(run).sweep_index == 1
 
 
+def test_skips_a_spike_that_starts_in_the_step_and_peaks_after_it(
+    hh_model: Neuron,
+) -> None:
+    """A spike that starts just before the step's end rules the sweep out."""
+    end = _PRE_MS + _STIM_MS
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes={1: [end - 0.5]})
+    assert analyze_passive_properties(run).sweep_index == 3
+
+
+def test_skips_a_depolarizing_sweep_that_fires_after_its_step(
+    hh_model: Neuron,
+) -> None:
+    """A spike after a depolarizing step counts: the step drove the cell to it.
+
+    The -1 step fires during the step and the +1 step just after it, so the
+    -2 step is measured.
+    """
+    end = _PRE_MS + _STIM_MS
+    spikes = {1: [100.0], 3: [end + 1.0]}
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes=spikes)
+    assert analyze_passive_properties(run).sweep_index == 0
+
+
 def test_measures_a_given_sweep(hh_model: Neuron) -> None:
     """A sweep that is asked for is measured, even when a smaller one exists."""
     run = _rc_run(hh_model, _step_protocol(-2.0, 2.0))
@@ -418,6 +441,16 @@ def test_rejects_a_sweep_out_of_range(hh_model: Neuron, sweep: int) -> None:
         analyze_passive_properties(run, sweep)
 
 
+def test_rejects_a_given_depolarizing_sweep_that_fires_after_its_step(
+    hh_model: Neuron,
+) -> None:
+    """A given depolarizing sweep with a spike after its step is an error."""
+    end = _PRE_MS + _STIM_MS
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes={3: [end + 1.0]})
+    with pytest.raises(ValueError, match=r"Sweep 3 \(1 µA/cm²\) fires with its step"):
+        analyze_passive_properties(run, 3)
+
+
 def test_rejects_a_given_sweep_without_current(hh_model: Neuron) -> None:
     """The zero-current sweep has no passive response to measure."""
     run = _rc_run(hh_model, _step_protocol(-2.0, 2.0))
@@ -428,7 +461,9 @@ def test_rejects_a_given_sweep_without_current(hh_model: Neuron) -> None:
 def test_rejects_a_given_sweep_that_fires(hh_model: Neuron) -> None:
     """A given sweep that fires during its step is an error, not a fallback."""
     run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes={1: [100.0]})
-    with pytest.raises(ValueError, match="Sweep 1 fires before its step ends"):
+    with pytest.raises(
+        ValueError, match=r"Sweep 1 \(-1 µA/cm²\) fires before its step ends"
+    ):
         analyze_passive_properties(run, 1)
 
 
@@ -478,7 +513,21 @@ def test_rejects_a_run_that_fires_in_every_step(hh_model: Neuron) -> None:
     run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes=spikes)
     with pytest.raises(
         ValueError,
-        match=r"fires before the step ends in every sweep with current "
+        match=r"fires with the step in every sweep with current "
         r"\(-2, -1, 1, 2 µA/cm²\)",
+    ):
+        analyze_passive_properties(run)
+
+
+def test_rejects_a_run_that_fires_spontaneously(hh_model: Neuron) -> None:
+    """A cell that fires before the step in every sweep is told to use the test.
+
+    Smaller steps cannot help a spontaneously firing cell, so the error says
+    so and points to ``run_membrane_test``.
+    """
+    spikes = {index: [20.0] for index in range(5)}
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes=spikes)
+    with pytest.raises(
+        ValueError, match="fires spontaneously before the step.*run_membrane_test"
     ):
         analyze_passive_properties(run)

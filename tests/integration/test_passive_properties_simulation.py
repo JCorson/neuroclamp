@@ -6,23 +6,20 @@ simulate_current_clamp output.
 Unit tests with synthetic traces live in tests/unit/test_passive_properties.py.
 """
 
-import numpy as np
 import pytest
 
 import neuroclamp
 from neuroclamp.analysis.passive_properties import (
-    _MAX_FIT_WINDOW_MS,
     PassiveProperties,
-    PassivePropertiesAnalysisResult,
-    _measure_passive_sweep,
     analyze_passive_properties,
     is_subthreshold,
 )
 from neuroclamp.constants import (
+    ACTION_POTENTIAL,
     CORTICAL_PYRAMIDAL,
     HYPERPOLARIZATION_STEPS,
-    SQUID_GIANT_AXON,
-    SUBTHRESHOLD_RESPONSE,
+    PURKINJE,
+    TRN,
 )
 from neuroclamp.presets import NEURON_PRESETS, build_protocol_from_preset
 
@@ -75,22 +72,26 @@ def _preset_run(neuron_preset: str, protocol_preset: str) -> neuroclamp.ClampRun
     return neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
 
 
-def _sweep_through(
-    run: neuroclamp.ClampRun, index: int, end_ms: float
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return a sweep's time and voltage up to and including ``end_ms``.
+def _steady_state_resistance(run: neuroclamp.ClampRun, index: int) -> float:
+    """Read a sweep's input resistance straight from its trace.
+
+    Divides the mean voltage over the last fifth of the step, less the mean
+    baseline voltage, by the step current.
 
     Args:
         run: The run.
         index: The sweep.
-        end_ms: Last time to keep in ms.
 
     Returns:
-        Time in ms and voltage in mV.
+        Input resistance in kΩ·cm².
     """
-    result = run.results[index]
-    keep = result["time"] <= end_ms
-    return result["time"][keep], result["voltage"][keep]
+    start, end = run.protocol.stimulus_window_ms
+    level = run.protocol.step_levels[index]
+    assert level is not None
+    time, voltage = run.results[index]["time"], run.results[index]["voltage"]
+    baseline = voltage[time < start].mean()
+    steady = voltage[(time >= end - 0.2 * (end - start)) & (time < end)].mean()
+    return float((steady - baseline) / level)
 
 
 @pytest.fixture(scope="module")
@@ -145,7 +146,7 @@ def test_rejects_a_run_that_fires_during_its_step(
     _suprathreshold_run: neuroclamp.ClampRun,
 ) -> None:
     """A run whose only step fires has no passive response to measure."""
-    with pytest.raises(ValueError, match="fires before the step ends in every sweep"):
+    with pytest.raises(ValueError, match="fires with the step in every sweep"):
         analyze_passive_properties(_suprathreshold_run)
 
 
@@ -241,50 +242,38 @@ def test_cortical_hyperpolarization_measures_despite_rebound_spikes(
     assert passive.properties.input_resistance > 0.0
 
 
-def test_cortical_result_matches_the_sweep_measured_through_its_step(
+def test_cortical_input_resistance_matches_the_trace(
     _cortical_hyperpolarization: neuroclamp.ClampRun,
 ) -> None:
-    """The result equals the single-sweep measurement of the chosen sweep.
+    """R_in is the chosen sweep's steady deflection over its current.
 
-    The chosen sweep is measured from its start to its step's end, with the
-    run's window, step current and membrane area.
+    The rebound spike after the step does not enter the measurement, and the
+    absolute value follows from the neuron's membrane area.
     """
     run = _cortical_hyperpolarization
     passive = analyze_passive_properties(run)
-    start, end = run.protocol.stimulus_window_ms
+    expected = _steady_state_resistance(run, passive.sweep_index)
 
-    expected = _measure_passive_sweep(
-        *_sweep_through(run, passive.sweep_index, end),
-        passive.current_step,
-        start,
-        end,
-        _MAX_FIT_WINDOW_MS,
-        run.neuron.area_cm2,
+    assert passive.properties.input_resistance == pytest.approx(expected)
+    assert run.neuron.area_cm2 is not None
+    assert passive.properties.input_resistance_mohm == pytest.approx(
+        expected / run.neuron.area_cm2 / 1000.0
     )
 
-    assert passive.properties == expected
 
+def test_rejects_a_step_that_sets_off_a_burst_after_it_ends() -> None:
+    """A depolarizing step whose burst starts just after it is not passive.
 
-def test_subthreshold_run_is_measured_as_if_uncut() -> None:
-    """Without spikes after the step, cutting at its end changes nothing.
-
-    On the squid 'Subthreshold Response' preset the measurement of the whole
-    sweep equals the run-level result.
+    On the TRN 'Action Potential' preset the short step brings the cell to
+    threshold and the burst begins after the step has ended.
     """
-    run = _preset_run(SQUID_GIANT_AXON, SUBTHRESHOLD_RESPONSE)
-    passive = analyze_passive_properties(run)
-    start, end = run.protocol.stimulus_window_ms
-    result = run.results[passive.sweep_index]
+    run = _preset_run(TRN, ACTION_POTENTIAL)
+    with pytest.raises(ValueError, match="fires with the step in every sweep"):
+        analyze_passive_properties(run)
 
-    whole_sweep = _measure_passive_sweep(
-        result["time"],
-        result["voltage"],
-        passive.current_step,
-        start,
-        end,
-        _MAX_FIT_WINDOW_MS,
-        run.neuron.area_cm2,
-    )
 
-    assert isinstance(passive, PassivePropertiesAnalysisResult)
-    assert passive.properties == whole_sweep
+def test_rejects_a_spontaneously_firing_cell() -> None:
+    """A Purkinje cell fires before every step and is pointed to the test."""
+    run = _preset_run(PURKINJE, HYPERPOLARIZATION_STEPS)
+    with pytest.raises(ValueError, match="fires spontaneously before the step"):
+        analyze_passive_properties(run)
