@@ -36,7 +36,7 @@ class FIPoint:
         spike_count: Number of spikes detected within the stimulus window.
         pre_stimulus_spike_count: Number of spikes that cross threshold before
             the stimulus window. With no current injected before the step,
-            these are spontaneous.
+            and a run that starts at rest, these are spontaneous.
         mean_firing_rate: Mean firing rate in Hz (``1000 / mean_ISI``), or
             ``None`` when fewer than two spikes were detected.
         initial_firing_rate: Initial firing rate in Hz (``1000 / first_ISI``),
@@ -95,7 +95,10 @@ class FIAnalysisResult:
 class RheobaseEstimate:
     """The rheobase of an F-I family and the steps that bracket it.
 
-    The rheobase lies in ``(highest_silent_step, lowest_firing_step]``.
+    For a neuron that does not fire spontaneously, the rheobase lies in
+    ``(highest_silent_step, lowest_firing_step]``. For one that does, the
+    steps are still reported, but a step may be silent only because it
+    hyperpolarized the neuron, so they bracket no threshold.
 
     Attributes:
         rheobase: The estimated rheobase (µA/cm²), equal to
@@ -194,7 +197,9 @@ def estimate_rheobase(fi_result: FIAnalysisResult) -> RheobaseEstimate:
     A neuron that fires spontaneously has no rheobase: it fires with no
     injected current. It is reported as spontaneous when any sweep has a spike
     before its stimulus window, or when a step of zero or negative current
-    fires.
+    fires. Start the run at rest (see :func:`~neuroclamp.start_at_rest`): a
+    run that starts away from rest can fire at onset, and that spike would
+    hide the rheobase.
 
     Steps above the lowest firing step are ignored, so a curve that falls
     silent again at strong currents (depolarization block) does not change the

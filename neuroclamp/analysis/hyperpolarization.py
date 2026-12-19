@@ -66,8 +66,8 @@ class SagPoint:
             mechanism-agnostic: spikes from ICaT de-inactivation, Ih overshoot,
             or HH anode-break excitation are all counted.
         pre_stimulus_spike_count: Number of spikes that cross threshold before
-            the step. With no current injected before the step, these are
-            spontaneous.
+            the step. With no current injected before the step, and a run that
+            starts at rest, these are spontaneous.
     """
 
     current_step: float = dataclasses.field(metadata=UA_PER_CM2)
