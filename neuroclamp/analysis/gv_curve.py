@@ -21,9 +21,8 @@ import logging
 import numpy as np
 from scipy.optimize import curve_fit
 
-from neuroclamp.channels import IonChannel
+from neuroclamp.channels import IonChannel, carries_sodium
 from neuroclamp.neuron import Neuron
-from neuroclamp.presets.protocols import carries_sodium
 
 from ._units import MS_PER_CM2, MV, UNITLESS
 from .iv_curve import IVAnalysisResult
@@ -131,7 +130,7 @@ def boltzmann(
 
 
 def gv_sodium_channel(neuron: Neuron) -> IonChannel | None:
-    """Choose the Na⁺ channel whose reversal potential a sodium g-V uses.
+    """Choose the Na⁺ channel whose reversal potential a sodium G-V uses.
 
     A channel is a candidate when all of these hold:
 
@@ -150,7 +149,7 @@ def gv_sodium_channel(neuron: Neuron) -> IonChannel | None:
 
     Every Nernst Na⁺ channel of a neuron shares E_Na, which depends only on the
     neuron's Na⁺ concentrations and temperature. The choice therefore decides
-    whether a sodium g-V exists and which channel it is reported for, never
+    whether a sodium G-V exists and which channel it is reported for, never
     the reversal potential: use ``channel.reversal_potential(neuron)``.
 
     Args:

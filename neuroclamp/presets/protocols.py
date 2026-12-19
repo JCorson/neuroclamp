@@ -10,7 +10,7 @@ builder.
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from neuroclamp.channels import IonChannel, IonSpecies, NernstSpec
+from neuroclamp.channels import carries_sodium
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CURRENT_CLAMP,
@@ -157,21 +157,6 @@ PROTOCOL_PRESET_DESCRIPTIONS: dict[str, str] = {
     STEADY_STATE_INACTIVATION: "Conditioning prepulses then a fixed test pulse.",
     FREQUENCY_RESPONSE: "A chirp current for impedance and resonance.",
 }
-
-
-def carries_sodium(channel: IonChannel) -> bool:
-    """Return whether *channel* carries Na⁺ through a Nernst reversal.
-
-    Args:
-        channel: An ion channel.
-
-    Returns:
-        ``True`` if the channel's reversal is the Na⁺ Nernst potential.
-        Mixed-cation channels such as Ih, which use the Goldman equation,
-        return ``False`` although they pass some Na⁺.
-    """
-    spec = channel.reversal_spec
-    return isinstance(spec, NernstSpec) and spec.species is IonSpecies.SODIUM
 
 
 def _non_sodium_channels(neuron: Neuron) -> tuple[str, ...]:

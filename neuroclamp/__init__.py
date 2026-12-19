@@ -86,6 +86,7 @@ from .analysis import (
     to_jsonable,
 )
 from .calcium import CalciumDynamics
+from .channels import carries_sodium
 from .clamp_simulations import (
     ClampState,
     SimulationResult,
@@ -123,7 +124,6 @@ from .presets import (
     PROTOCOL_PRESET_NAMES,
     PROTOCOL_PRESETS,
     build_protocol_from_preset,
-    carries_sodium,
     resolve_protocol_preset,
 )
 from .protocols import (

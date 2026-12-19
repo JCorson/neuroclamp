@@ -28,6 +28,7 @@ from .base import (
     IonSpecies,
     NernstSpec,
     ReversalSpec,
+    carries_sodium,
 )
 from .hh52 import (
     SINGULARITY_THRESHOLD,
@@ -129,6 +130,7 @@ __all__ = [
     "NernstSpec",
     "ReversalSpec",
     "_CA_NERNST_FLOOR",
+    "carries_sodium",
     # hh52
     "SINGULARITY_THRESHOLD",
     "alpha_h",

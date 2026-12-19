@@ -271,3 +271,18 @@ class IonChannel:
             if e_rev is None:
                 e_rev = self.reversal_potential(neuron)
         return g * (V - e_rev)
+
+
+def carries_sodium(channel: IonChannel) -> bool:
+    """Return whether *channel* carries Na⁺ through a Nernst reversal.
+
+    Args:
+        channel: An ion channel.
+
+    Returns:
+        ``True`` if the channel's reversal is the Na⁺ Nernst potential.
+        Mixed-cation channels such as Ih, which use the Goldman equation,
+        return ``False`` although they pass some Na⁺.
+    """
+    spec = channel.reversal_spec
+    return isinstance(spec, NernstSpec) and spec.species is IonSpecies.SODIUM

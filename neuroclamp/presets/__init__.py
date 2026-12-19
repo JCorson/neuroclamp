@@ -44,7 +44,6 @@ from .protocols import (
     PROTOCOL_PRESET_NAMES,
     PROTOCOL_PRESETS,
     build_protocol_from_preset,
-    carries_sodium,
     resolve_protocol_preset,
 )
 from .purkinje import make_purkinje
@@ -88,7 +87,6 @@ __all__ = [
     "PROTOCOL_PRESETS",
     "PROTOCOL_PRESET_NAMES",
     "build_protocol_from_preset",
-    "carries_sodium",
     "resolve_protocol_preset",
     "make_ca1_pyramidal",
     "make_cortical_pyramidal",

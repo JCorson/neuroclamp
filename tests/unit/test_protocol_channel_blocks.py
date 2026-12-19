@@ -1,6 +1,7 @@
 """Tests for what protocol presets block and how they are described."""
 
 from neuroclamp.channels import (
+    carries_sodium,
     make_ical_channel,
     make_ih_channel,
     make_inap_channel,
@@ -14,7 +15,6 @@ from neuroclamp.presets import (
     PROTOCOL_CHANNEL_BLOCKS,
     PROTOCOL_PRESET_DESCRIPTIONS,
     PROTOCOL_PRESETS,
-    carries_sodium,
 )
 
 
