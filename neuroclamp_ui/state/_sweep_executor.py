@@ -412,21 +412,7 @@ def _simulate_and_analyze(
                 if iv_result is not None:
                     inactivation_data = _compute_inactivation_data(iv_result)
             elif iv_result is not None:
-                # Pick the first *gated* Na⁺ channel — the leak channel "NaL"
-                # also has NernstSpec(SODIUM) but has no gating variables, so
-                # filtering on gating_variables avoids feeding E_NaL into the
-                # G-V analysis if a future preset listed NaL before Na.
-                na_channel = next(
-                    (
-                        ch
-                        for ch in neuron.channels
-                        if isinstance(ch.reversal_spec, neuroclamp.channels.NernstSpec)
-                        and ch.reversal_spec.species
-                        is neuroclamp.channels.IonSpecies.SODIUM
-                        and ch.gating_variables
-                    ),
-                    None,
-                )
+                na_channel = neuroclamp.gv_sodium_channel(neuron)
                 if na_channel is not None:
                     gv_data = _compute_gv_data(
                         iv_result, na_channel.reversal_potential(neuron)
