@@ -252,3 +252,55 @@ metrics. Each family has a high-level entry point and a typed result object.
 A minimal current-clamp-then-analyze example is in the
 [overview](index.md#a-first-simulation-in-code). For full signatures and the
 result-object fields, see the **API reference** section of this site.
+
+### Units and JSON output
+
+Every numeric field of a result object declares its unit as dataclass field
+metadata under the key `"unit"`. An empty unit (`""`) marks a count or a
+dimensionless ratio, such as `spike_count` or `duty_cycle`. Flags, labels and
+nested result objects declare no unit.
+
+```python
+import dataclasses
+
+from neuroclamp.analysis import SpikeMetrics
+
+units = {f.name: f.metadata.get("unit") for f in dataclasses.fields(SpikeMetrics)}
+# {"index": "", "threshold_voltage": "mV", "threshold_time": "ms", ...}
+```
+
+`to_jsonable(result)` converts any result object to plain dicts, lists,
+numbers, strings and `None`, ready for `json.dumps(..., allow_nan=False)`.
+Numpy scalars and arrays become Python numbers and lists, and NaN and infinite
+values become `None`. With `unit_suffixes=True`, each field's unit is appended
+to its key in lower-case ASCII:
+
+```python
+import json
+
+from neuroclamp.analysis import analyze_aps, to_jsonable
+
+result = analyze_aps(time, voltage)
+print(json.dumps(to_jsonable(result, unit_suffixes=True), allow_nan=False))
+# {"spike_count": 3, "spikes": [{"index": 0, "threshold_voltage_mv": ...}],
+#  "isis_ms": [...], "firing_rate_hz": ..., ...}
+```
+
+| Unit | Key suffix |
+| --- | --- |
+| mV | `mv` |
+| ms | `ms` |
+| Hz | `hz` |
+| µA/cm² | `ua_per_cm2` |
+| (µA/cm²)² | `ua_per_cm2_sq` |
+| mS/cm² | `ms_per_cm2` |
+| kΩ·cm² | `kohm_cm2` |
+| MΩ | `mohm` |
+| µF/cm² | `uf_per_cm2` |
+| pF | `pf` |
+| cm² | `cm2` |
+| µM | `um` |
+| degrees | `deg` |
+
+A field whose name already ends in its unit, such as `isi_threshold_ms` or
+`input_resistance_mohm`, keeps its name.
