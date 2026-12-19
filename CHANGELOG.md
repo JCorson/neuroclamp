@@ -73,7 +73,7 @@ listed under **Changed** or **Removed**.
   `time_ms` and with the result's `time` field, which are now identical. A
   sweep such as 0.3 ms at 40 kHz has all 13 of its samples instead of 12.
   Presets are unchanged: their durations are whole numbers of samples.
-- **Breaking:** a sweep shorter than one sampling interval, or a ramp whose
+- **Breaking:** a sweep shorter than one sampling interval, or a ramp or chirp whose
   start and end round to the same sample, raises `ValueError`.
 
 ### Removed
