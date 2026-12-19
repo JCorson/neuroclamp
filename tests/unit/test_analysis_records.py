@@ -24,7 +24,7 @@ def _result_types() -> list[type]:
 
 def test_result_types_are_enumerated() -> None:
     """The export scan finds the result records, so the checks are not vacuous."""
-    assert len(_result_types()) >= 19
+    assert len(_result_types()) >= 25
 
 
 @pytest.mark.parametrize("cls", _result_types(), ids=lambda cls: cls.__name__)

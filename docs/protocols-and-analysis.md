@@ -202,6 +202,8 @@ It does not check the clamp mode or the neuron the results came from.
 
 The `neuroclamp.analysis` subpackage turns a recorded trace into physiological
 metrics. Each family has a high-level entry point and a typed result object.
+The result objects are frozen dataclasses: assigning to a field raises, and
+`dataclasses.replace(result, ...)` builds a changed copy.
 
 - **Action potentials** — `analyze_aps(time, voltage)` returns an
   `APAnalysisResult` (`spike_count`, `firing_rate`, per-spike `SpikeMetrics`,
