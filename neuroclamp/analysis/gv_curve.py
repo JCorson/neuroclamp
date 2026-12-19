@@ -18,8 +18,7 @@ import logging
 import numpy as np
 from scipy.optimize import curve_fit
 
-from neuroclamp.analysis._units import MS_PER_CM2, MV, UNITLESS
-
+from ._units import MS_PER_CM2, MV, UNITLESS
 from .iv_curve import IVAnalysisResult
 
 logger = logging.getLogger(__name__)

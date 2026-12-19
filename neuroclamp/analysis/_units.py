@@ -119,7 +119,8 @@ def to_jsonable(value: object, *, unit_suffixes: bool = False) -> Any:
 
     - a dataclass instance becomes a dict of its fields, in declaration
       order (properties are left out);
-    - a mapping with string keys becomes a dict;
+    - a mapping with string keys becomes a dict (an enum key becomes its
+      value);
     - a list, tuple or numpy array becomes a list;
     - numpy scalars become ``bool``, ``int`` or ``float``;
     - NaN and infinite floats become ``None``;
@@ -154,7 +155,13 @@ def to_jsonable(value: object, *, unit_suffixes: bool = False) -> Any:
 
     Example:
         >>> from neuroclamp.analysis import FIPoint, to_jsonable
-        >>> point = FIPoint(10.0, 3, 25.0, 40.0, float("nan"))
+        >>> point = FIPoint(
+        ...     current_step=10.0,
+        ...     spike_count=3,
+        ...     mean_firing_rate=25.0,
+        ...     initial_firing_rate=40.0,
+        ...     steady_state_firing_rate=float("nan"),
+        ... )
         >>> to_jsonable(point, unit_suffixes=True)["current_step_ua_per_cm2"]
         10.0
         >>> to_jsonable(point)["steady_state_firing_rate"] is None
@@ -183,6 +190,8 @@ def to_jsonable(value: object, *, unit_suffixes: bool = False) -> Any:
     if isinstance(value, Mapping):
         converted: dict[str, Any] = {}
         for key, item in value.items():
+            if isinstance(key, enum.Enum):
+                key = key.value
             if not isinstance(key, str):
                 raise TypeError(
                     f"mapping key {key!r} is a {type(key).__name__}, not a str"

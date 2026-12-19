@@ -63,12 +63,25 @@ def _is_numeric(hint: Any) -> bool:
         hint: A resolved field type hint.
 
     Returns:
-        ``True`` for a number or a list of numbers, optional or not.
+        ``True`` for a number or a list of numbers, optional or not; ``False``
+        for a flag, a label, a nested record or a list of records.
+
+    Raises:
+        AssertionError: If the hint is of a kind the unit checks do not
+            classify, such as a tuple or an array, so a new kind of field
+            cannot slip past them.
     """
     hint = _strip_none(hint)
     if typing.get_origin(hint) is list:
-        return _is_number(_strip_none(typing.get_args(hint)[0]))
-    return _is_number(hint)
+        (item,) = typing.get_args(hint)
+        return _is_numeric(item)
+    if _is_number(hint):
+        return True
+    known = hint in (bool, str) or (
+        isinstance(hint, type) and dataclasses.is_dataclass(hint)
+    )
+    assert known, f"unclassified field type {hint!r}"
+    return False
 
 
 def _example(hint: Any, nonfinite: float) -> Any:

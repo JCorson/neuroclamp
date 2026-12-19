@@ -283,7 +283,7 @@ from neuroclamp.analysis import analyze_aps, to_jsonable
 result = analyze_aps(time, voltage)
 print(json.dumps(to_jsonable(result, unit_suffixes=True), allow_nan=False))
 # {"spike_count": 3, "spikes": [{"index": 0, "threshold_voltage_mv": ...}],
-#  "isis_ms": [...], "firing_rate_hz": ..., ...}
+#  "isis_ms": [...], ..., "firing_rate_hz": ...}
 ```
 
 | Unit | Key suffix |
@@ -300,7 +300,7 @@ print(json.dumps(to_jsonable(result, unit_suffixes=True), allow_nan=False))
 | pF | `pf` |
 | cm² | `cm2` |
 | µM | `um` |
-| degrees | `deg` |
+| deg (degrees) | `deg` |
 
 A field whose name already ends in its unit, such as `isi_threshold_ms` or
 `input_resistance_mohm`, keeps its name.

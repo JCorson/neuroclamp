@@ -50,7 +50,6 @@ def _spike(index: int = 0) -> SpikeMetrics:
         (np.int64(3), 3),
         (np.bool_(True), True),
         (2, 2),
-        (-0.0, -0.0),
         ("spike", "spike"),
         (None, None),
     ],
@@ -80,9 +79,9 @@ def test_non_finite_floats_become_none(value: float) -> None:
     assert to_jsonable(value) is None
 
 
-def test_numpy_bool_is_not_converted_to_int() -> None:
-    """A numpy boolean converts to ``bool``, not to ``int``."""
-    assert to_jsonable(np.bool_(False)) is False
+def test_negative_zero_keeps_its_sign() -> None:
+    """Negative zero is finite and converts with its sign."""
+    assert math.copysign(1.0, to_jsonable(np.float64(-0.0))) == -1.0
 
 
 def test_arrays_become_lists() -> None:
@@ -108,6 +107,7 @@ def test_enum_member_becomes_its_value() -> None:
         VOLTAGE = "voltage"
 
     assert to_jsonable(Mode.VOLTAGE) == "voltage"
+    assert to_jsonable({Mode.CURRENT: 1.0}) == {"current": 1.0}
 
 
 @pytest.mark.parametrize(

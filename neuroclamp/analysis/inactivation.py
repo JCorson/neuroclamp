@@ -23,8 +23,7 @@ import logging
 import numpy as np
 from scipy.optimize import curve_fit
 
-from neuroclamp.analysis._units import MV, UA_PER_CM2, UNITLESS
-
+from ._units import MV, UA_PER_CM2, UNITLESS
 from .gv_curve import BoltzmannFit, boltzmann
 from .iv_curve import IVAnalysisResult
 
