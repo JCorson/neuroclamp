@@ -28,7 +28,7 @@ class AnalysisState(rx.State):
     # Serialized InactivationAnalysisResult (h∞ curve) for the UI.
     inactivation_data: dict[str, Any] = {}
     tau_v_data: dict[str, Any] = {}  # Serialized TauVAnalysisResult for the UI
-    sfa_data: dict[str, Any] = {}  # Serialized SFAAnalysisResult for the UI
+    sfa_data: dict[str, Any] = {}  # Serialized SFA curves for the UI
     hyperpolarization_data: dict[str, Any] = {}  # Serialized sag/rebound analysis
     impedance_data: dict[str, Any] = {}  # Serialized chirp impedance profile
 

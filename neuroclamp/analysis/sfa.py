@@ -2,10 +2,10 @@
 
 Computes instantaneous firing frequency and an adaptation index from a
 pre-computed :class:`~neuroclamp.analysis.ap_metrics.APAnalysisResult`.
+:func:`~neuroclamp.analysis.run_spikes.analyze_run_sfa` applies it to a run.
 
 Data classes:
     SFACurve: Instantaneous-frequency curve for a single sweep.
-    SFAAnalysisResult: Collection of curves, one per eligible sweep.
 """
 
 from __future__ import annotations
@@ -38,18 +38,6 @@ class SFACurve:
     label: str
 
 
-@dataclasses.dataclass(frozen=True)
-class SFAAnalysisResult:
-    """Spike-frequency adaptation analysis, possibly across multiple sweeps.
-
-    Attributes:
-        curves: One :class:`SFACurve` per sweep that contained at least two
-            spikes (one ISI).  Sweeps with fewer spikes are excluded.
-    """
-
-    curves: list[SFACurve]
-
-
 def compute_sfa(ap_result: APAnalysisResult, label: str = "") -> SFACurve | None:
     """Compute an instantaneous-frequency curve from a pre-computed AP analysis.
 
@@ -79,33 +67,3 @@ def compute_sfa(ap_result: APAnalysisResult, label: str = "") -> SFACurve | None
         adaptation_index=adaptation_index,
         label=label,
     )
-
-
-def analyze_sfa(
-    ap_results: list[APAnalysisResult],
-    labels: list[str] | None = None,
-) -> SFAAnalysisResult:
-    """Compute spike-frequency adaptation curves for multiple sweeps.
-
-    Calls :func:`compute_sfa` for each sweep and collects the non-``None``
-    results.  Sweeps with fewer than two spikes are silently excluded.
-
-    Args:
-        ap_results: List of AP analysis results, one per sweep.
-        labels: Optional parallel list of display labels, aligned with
-            ``ap_results``.  Defaults to empty strings for all sweeps.
-
-    Returns:
-        An :class:`SFAAnalysisResult` whose ``curves`` list contains one
-        entry per sweep that had at least two spikes.
-    """
-    if labels is None:
-        labels = [""] * len(ap_results)
-
-    curves: list[SFACurve] = []
-    for ap_result, label in zip(ap_results, labels):
-        curve = compute_sfa(ap_result, label=label)
-        if curve is not None:
-            curves.append(curve)
-
-    return SFAAnalysisResult(curves=curves)

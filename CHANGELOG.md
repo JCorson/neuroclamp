@@ -38,6 +38,23 @@ listed under **Changed** or **Removed**.
   strings and `None`, ready for `json.dumps(..., allow_nan=False)`. NaN and
   infinite values become `None`. Keys are the field names; send
   `result_units()` beside the values for their units.
+- Spike analyses of a current-clamp `ClampRun`, which use the run's own time axis
+  and protocol timing and raise `ValueError` for a voltage-clamp run:
+  - `analyze_run_aps(run, sweeps=None)` returns a `RunAPAnalysisResult`: the
+    per-sweep AP analyses, the spike count and the mean threshold, peak, rise
+    time, half-width and AHP depth over all the spikes of the chosen sweeps (the
+    AHP mean over spikes with a measurable trough). `mean_isi` and `firing_rate`
+    are set only for a single sweep, since intervals pooled across sweeps at
+    different currents would mix firing rates.
+  - `analyze_run_sfa(run, sweep=None)` and `analyze_run_bursts(run, sweep=None)`
+    analyze one sweep, by default the one with the most spikes (the later sweep
+    on a tie, the last sweep when none fires), and return a
+    `RunSFAAnalysisResult` or `RunBurstAnalysisResult` that names the sweep.
+  - `detect_spontaneous_firing(run, sweeps=None)` returns a
+    `SpontaneousFiringResult`: the spikes before the stimulus window, which
+    can only show a pacemaker whose interval is shorter than the pre-stimulus
+    period. It raises `ValueError` when there is no pre-stimulus period or
+    current is injected before the stimulus.
 - The `neuroclamp_agent` package, installed with the `agent` extra: tool
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.
@@ -93,6 +110,9 @@ listed under **Changed** or **Removed**.
 
 ### Removed
 
+- **Breaking:** `analyze_sfa()` and `SFAAnalysisResult`. Use
+  `analyze_run_sfa(run)` for a run, or `compute_sfa()` on each
+  `APAnalysisResult`.
 - **Breaking:** the waveform generators `step_current()`, `ramp_current()`,
   `pulse_train()`, `sinusoidal_current()`, `chirp_current()`,
   `noise_current()`, `step_voltage()`, `ramp_voltage()` and

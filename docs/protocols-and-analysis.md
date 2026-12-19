@@ -199,7 +199,9 @@ stimulus is stored as one row. The record raises `ValueError` if the results
 do not have one sweep per protocol sweep, one sample per stimulus sample, or
 the protocol's time axis; the time-axis check rejects a protocol built at a
 sampling frequency other than the simulator's 40 kHz, the builders' default.
-It does not check the clamp mode or the neuron the results came from.
+It does not check the clamp mode or the neuron the results came from. The
+spike analyses of a current-clamp run are described under
+[Analyzing a run](#analyzing-a-run).
 
 ## Analysis
 
@@ -244,7 +246,7 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   quantify Ih-driven sag and post-inhibitory rebound.
 - **Impedance** — `analyze_impedance` computes an impedance profile from a chirp
   (ZAP) protocol; `impedance_unavailable_reason` explains when it cannot.
-- **Spike-frequency adaptation** — `analyze_sfa` / `compute_sfa` quantify ISI
+- **Spike-frequency adaptation** — `analyze_run_sfa` / `compute_sfa` quantify ISI
   growth across a sustained train.
 - **Kinetics versus voltage (tau-V)** — `analyze_tau_v` / `compute_tau_v_point`
   fit activation and inactivation time constants from the current at each
@@ -253,6 +255,49 @@ The result objects are frozen dataclasses: assigning to a field raises, and
 - **Passive properties** — `analyze_passive_properties` and `run_membrane_test`
   measure input resistance, capacitance, and membrane time constant, returning
   `PassiveProperties`.
+
+### Analyzing a run
+
+Four functions analyze the spikes of a current-clamp `ClampRun`. They use the
+run's own time axis and protocol timing, so no windows or durations are passed:
+
+```python
+aps = neuroclamp.analyze_run_aps(run)  # every sweep
+sfa = neuroclamp.analyze_run_sfa(run)  # the most-spiking sweep
+bursts = neuroclamp.analyze_run_bursts(run, 2)  # sweep 2
+spont = neuroclamp.detect_spontaneous_firing(run)
+```
+
+- `analyze_run_aps(run, sweeps=None)` detects spikes in each chosen sweep
+  (every sweep by default, in the order given) and returns a
+  `RunAPAnalysisResult` with the per-sweep `APAnalysisResult` list and the
+  spike count and mean threshold, peak, rise time, half-width and AHP depth over
+  all the chosen spikes. The AHP mean uses only spikes that have a measurable
+  trough. `mean_isi` and `firing_rate` are set only when exactly one sweep is
+  chosen, because the sweeps of a family are driven at different currents and
+  intervals pooled across them would mix different firing rates.
+- `analyze_run_sfa(run, sweep=None)` and `analyze_run_bursts(run, sweep=None)`
+  analyze one sweep. By default it is the sweep with the most spikes; a tie goes
+  to the later sweep, and when no sweep fires it is the last sweep. The result
+  names the `sweep_index` used. `RunSFAAnalysisResult.curve` is `None` for a
+  sweep with fewer than two spikes, and a sweep with fewer than two spikes has
+  no bursts.
+- `detect_spontaneous_firing(run, sweeps=None)` counts the spikes whose
+  threshold time is before the start of the stimulus window (a spike exactly at
+  the start does not count) and returns a `SpontaneousFiringResult`. Only firing
+  inside the pre-stimulus period can be seen, so a slow pacemaker needs a
+  pre-stimulus period longer than its interspike interval; the substantia nigra
+  dopaminergic preset, for example, paces too slowly to fire within the short
+  pre-stimulus periods of the protocol presets. Spikes are counted from the first
+  sample, so start the run at rest (`start_at_rest`); a run that starts away from
+  rest can fire at onset and be counted as spontaneous. It raises `ValueError` when the
+  pre-stimulus period is empty or when a checked sweep injects current before the
+  stimulus, such as a ramp that starts at a nonzero current.
+
+All four raise `ValueError` for a voltage-clamp run, and for a sweep index that
+is outside the run, repeated or empty; a sweep index that is not an integer
+raises `TypeError`, as does a bare index passed as `sweeps` (pass `[2]` for one
+sweep).
 
 A minimal current-clamp-then-analyze example is in the
 [overview](index.md#a-first-simulation-in-code). For full signatures and the

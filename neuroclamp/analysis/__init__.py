@@ -14,6 +14,7 @@ Modules:
     iv_curve: I-V curve construction from voltage clamp multi-sweep results.
     membrane_test: Dedicated membrane test for passive property characterization.
     passive_properties: Passive membrane property extraction (R_in, τₘ, Cₘ).
+    run_spikes: Spike analyses of a current-clamp ClampRun.
     sfa: Spike-frequency adaptation curves and adaptation index.
     tau_v: Activation/inactivation time-constant fits from voltage-clamp sweeps.
 
@@ -88,7 +89,17 @@ from .passive_properties import (
     is_subthreshold,
     longest_subthreshold_run,
 )
-from .sfa import SFAAnalysisResult, SFACurve, analyze_sfa, compute_sfa
+from .run_spikes import (
+    RunAPAnalysisResult,
+    RunBurstAnalysisResult,
+    RunSFAAnalysisResult,
+    SpontaneousFiringResult,
+    analyze_run_aps,
+    analyze_run_bursts,
+    analyze_run_sfa,
+    detect_spontaneous_firing,
+)
+from .sfa import SFACurve, compute_sfa
 from .tau_v import (
     DoubleExponentialFit,
     ExponentialFit,
@@ -113,7 +124,9 @@ __all__ = [
     "analyze_impedance",
     "analyze_iv",
     "analyze_passive_properties",
-    "analyze_sfa",
+    "analyze_run_aps",
+    "analyze_run_bursts",
+    "analyze_run_sfa",
     "analyze_tau_v",
     "boltzmann",
     "compute_dvdt",
@@ -126,6 +139,7 @@ __all__ = [
     "compute_tau_v_point",
     "density_to_absolute_c_m",
     "density_to_absolute_r_in",
+    "detect_spontaneous_firing",
     "double_exp_decay",
     "estimate_rheobase",
     "impedance_unavailable_reason",
@@ -160,9 +174,12 @@ __all__ = [
     "MEMBRANE_TEST_PRE_MS",
     "MEMBRANE_TEST_STEP_MS",
     "PassiveProperties",
-    "SFAAnalysisResult",
+    "RunAPAnalysisResult",
+    "RunBurstAnalysisResult",
+    "RunSFAAnalysisResult",
     "SFACurve",
     "SpikeMetrics",
+    "SpontaneousFiringResult",
     "TauVAnalysisResult",
     "TauVPoint",
 ]
