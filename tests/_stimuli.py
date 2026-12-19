@@ -114,4 +114,4 @@ def expected_length(duration: float, sampling_frequency: float) -> int:
     Returns:
         Number of samples.
     """
-    return int(duration / (1000.0 / sampling_frequency)) + 1
+    return round(duration * sampling_frequency / 1000.0) + 1
