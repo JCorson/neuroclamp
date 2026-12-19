@@ -1,5 +1,7 @@
 """Tests for the spike-frequency adaptation (SFA) analysis module."""
 
+import dataclasses
+
 import pytest
 
 from neuroclamp.analysis.ap_metrics import APAnalysisResult
@@ -39,8 +41,7 @@ def test_compute_sfa_no_spikes() -> None:
 
 def test_compute_sfa_one_spike() -> None:
     """compute_sfa returns None when only one spike is detected (no ISIs)."""
-    ap = _make_ap_result([])
-    ap.spike_count = 1
+    ap = dataclasses.replace(_make_ap_result([]), spike_count=1)
     assert compute_sfa(ap) is None
 
 

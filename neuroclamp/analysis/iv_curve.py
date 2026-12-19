@@ -14,7 +14,7 @@ import dataclasses
 import numpy as np
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class IVPoint:
     """Current measurements for a single voltage step in an I-V protocol.
 
@@ -34,7 +34,7 @@ class IVPoint:
     steady_state_current: float
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class IVAnalysisResult:
     """Complete I-V analysis from a multi-sweep voltage clamp simulation.
 

@@ -55,7 +55,7 @@ _MIN_STIM_FRAC: float = 0.05
 _PreparedWindow = tuple[np.ndarray, np.ndarray, np.ndarray, float | None]
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class ImpedanceProfile:
     """Membrane impedance profile from a chirp current-clamp run.
 

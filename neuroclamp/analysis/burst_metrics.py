@@ -142,7 +142,7 @@ _LTS_MAX_INTRA_BURST_ISI_MS: float = 6.0
 _LTS_QUIESCENT_TAIL_MS: float = 30.0
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class BurstMetrics:
     """Metrics for a single detected burst.
 
@@ -168,7 +168,7 @@ class BurstMetrics:
     mean_intra_burst_isi: float | None
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class BurstAnalysisResult:
     """Complete burst analysis of a spike train.
 

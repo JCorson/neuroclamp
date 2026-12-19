@@ -37,7 +37,7 @@ import numpy as np
 from neuroclamp.analysis.ap_metrics import APAnalysisResult, analyze_aps
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class SagPoint:
     """Sag and rebound measurements for a single hyperpolarizing current step.
 
@@ -64,7 +64,7 @@ class SagPoint:
     rebound_spike_count: int
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class HyperpolarizationAnalysisResult:
     """Complete hyperpolarization analysis from a multi-sweep simulation.
 
