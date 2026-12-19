@@ -61,8 +61,8 @@ _DISPLAY_DTYPE = np.float32
 
 # Largest deviation, as a fraction of the sample interval, that a time sample
 # may have from an evenly spaced grid for the trace to be sent as ``x0``/``dx``.
-# Simulated time comes from ``np.linspace``, whose samples differ from
-# ``x0 + i * dx`` by rounding alone.
+# Simulated time is ``i * dt``, which ``x0 + i * dx`` reproduces to within
+# rounding.
 _UNIFORM_TIME_TOLERANCE = 1e-6
 
 
@@ -71,8 +71,8 @@ def _time_axis(time: np.ndarray | list[float]) -> dict[str, Any]:
 
     Evenly spaced samples are described by their start and interval
     (``x0``/``dx``), which plotly.js expands to ``x0 + i * dx``: the same
-    arithmetic ``np.linspace`` uses, so the times agree to within rounding,
-    and no time array is sent with each trace.  Samples that are not evenly
+    arithmetic that builds simulated time, so the times agree to within
+    rounding, and no time array is sent with each trace.  Samples that are not evenly
     spaced and increasing, or that number fewer than two, are sent as an
     explicit float64 ``x`` array.
 
