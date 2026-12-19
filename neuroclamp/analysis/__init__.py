@@ -93,9 +93,11 @@ from .run_spikes import (
     RunAPAnalysisResult,
     RunBurstAnalysisResult,
     RunSFAAnalysisResult,
+    SpontaneousFiringResult,
     analyze_run_aps,
     analyze_run_bursts,
     analyze_run_sfa,
+    detect_spontaneous_firing,
 )
 from .sfa import SFACurve, compute_sfa
 from .tau_v import (
@@ -137,6 +139,7 @@ __all__ = [
     "compute_tau_v_point",
     "density_to_absolute_c_m",
     "density_to_absolute_r_in",
+    "detect_spontaneous_firing",
     "double_exp_decay",
     "estimate_rheobase",
     "impedance_unavailable_reason",
@@ -176,6 +179,7 @@ __all__ = [
     "RunSFAAnalysisResult",
     "SFACurve",
     "SpikeMetrics",
+    "SpontaneousFiringResult",
     "TauVAnalysisResult",
     "TauVPoint",
 ]

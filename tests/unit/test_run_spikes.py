@@ -1,5 +1,6 @@
 """Unit tests for the run-level spike analyses, using hand-built results."""
 
+import dataclasses
 from collections.abc import Sequence
 from typing import cast
 
@@ -18,7 +19,9 @@ from neuroclamp import (
     analyze_run_sfa,
     build_current_protocol,
     build_voltage_protocol,
+    detect_spontaneous_firing,
 )
+from neuroclamp.analysis import run_spikes
 
 
 def _protocol() -> ClampProtocol:
@@ -353,3 +356,129 @@ def test_bursts_reject_a_sweep_outside_the_run(hh_model: Neuron) -> None:
     """A sweep index outside the run is a ValueError."""
     with pytest.raises(ValueError, match="3 sweep"):
         analyze_run_bursts(_run(hh_model, [[], [], []]), 5)
+
+
+def test_spontaneous_firing_counts_only_spikes_before_the_stimulus(
+    hh_model: Neuron,
+) -> None:
+    """Spikes before the stimulus window count; spikes during it do not."""
+    run = _run(hh_model, [[5.0, 30.0], [30.0, 40.0], [3.0, 7.0]])
+    result = detect_spontaneous_firing(run)
+    assert result.fires_spontaneously
+    assert result.stimulus_start == pytest.approx(10.0)
+    assert result.sweep_indices == [0, 1, 2]
+    assert result.spike_counts == [1, 0, 2]
+
+
+def test_spontaneous_firing_is_false_when_only_the_stimulus_evokes_spikes(
+    hh_model: Neuron,
+) -> None:
+    """A run that fires only during the stimulus is not spontaneous."""
+    result = detect_spontaneous_firing(_run(hh_model, [[], [30.0], [20.0, 30.0]]))
+    assert not result.fires_spontaneously
+    assert result.spike_counts == [0, 0, 0]
+
+
+def test_spontaneous_firing_spike_onset_decides_not_the_peak(
+    hh_model: Neuron,
+) -> None:
+    """A spike whose onset is before the start counts even if it peaks after it."""
+    run = _run(hh_model, [[10.5], [12.5], []])
+    result = detect_spontaneous_firing(run)
+    assert result.spike_counts == [1, 0, 0]
+
+
+def test_spontaneous_firing_start_is_exclusive(
+    hh_model: Neuron, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A spike whose threshold time equals the stimulus start is not counted."""
+    run = _run(hh_model, [[], [30.0], []])
+    start = run.protocol.stimulus_window_ms[0]
+    ap = analyze_run_aps(run, [1]).per_sweep[0]
+    spike = dataclasses.replace(ap.spikes[0], threshold_time=start)
+    ap_at_start = dataclasses.replace(ap, spikes=[spike])
+    monkeypatch.setattr(
+        run_spikes, "_analyze_sweeps", lambda *args, **kwargs: [ap_at_start]
+    )
+    assert detect_spontaneous_firing(run, [1]).spike_counts == [0]
+    before = dataclasses.replace(spike, threshold_time=start - 0.025)
+    ap_before = dataclasses.replace(ap, spikes=[before])
+    monkeypatch.setattr(
+        run_spikes, "_analyze_sweeps", lambda *args, **kwargs: [ap_before]
+    )
+    assert detect_spontaneous_firing(run, [1]).spike_counts == [1]
+
+
+def test_spontaneous_firing_honors_the_sweep_selection(hh_model: Neuron) -> None:
+    """Only the chosen sweeps are checked, in the order given."""
+    run = _run(hh_model, [[5.0], [], [5.0, 7.0]])
+    result = detect_spontaneous_firing(run, [2, 1])
+    assert result.sweep_indices == [2, 1]
+    assert result.spike_counts == [2, 0]
+
+
+def test_spontaneous_firing_needs_a_pre_stimulus_period(hh_model: Neuron) -> None:
+    """A protocol whose stimulus starts at time zero is rejected."""
+    protocol = build_current_protocol(
+        "Step",
+        pre_stimulus_duration=0.0,
+        stimulus_duration=50.0,
+        post_stimulus_duration=10.0,
+        min_stimulus=0.0,
+        max_stimulus=10.0,
+        stimulus_step=5.0,
+    )
+    run = _run(hh_model, [[], [], []], protocol)
+    with pytest.raises(ValueError, match="pre-stimulus period"):
+        detect_spontaneous_firing(run)
+
+
+def test_spontaneous_firing_rejects_current_before_the_stimulus(
+    hh_model: Neuron,
+) -> None:
+    """A ramp that holds a nonzero current before the stimulus is rejected."""
+    protocol = build_current_protocol(
+        "Ramp",
+        pre_stimulus_duration=10.0,
+        stimulus_duration=50.0,
+        post_stimulus_duration=10.0,
+        start_current=5.0,
+        end_current=20.0,
+    )
+    run = _run(hh_model, [[]], protocol)
+    with pytest.raises(ValueError, match="injects current before the stimulus"):
+        detect_spontaneous_firing(run)
+
+
+def test_spontaneous_firing_accepts_a_ramp_from_zero(hh_model: Neuron) -> None:
+    """A ramp that starts at zero current has nothing injected before it."""
+    protocol = build_current_protocol(
+        "Ramp",
+        pre_stimulus_duration=10.0,
+        stimulus_duration=50.0,
+        post_stimulus_duration=10.0,
+        start_current=0.0,
+        end_current=20.0,
+    )
+    run = _run(hh_model, [[5.0]], protocol)
+    assert detect_spontaneous_firing(run).spike_counts == [1]
+
+
+def test_spontaneous_firing_rejects_a_voltage_clamp_run(hh_model: Neuron) -> None:
+    """A voltage-clamp run is rejected with a ValueError."""
+    with pytest.raises(ValueError, match="current-clamp run"):
+        detect_spontaneous_firing(_voltage_clamp_run(hh_model))
+
+
+@pytest.mark.parametrize("sweeps", [[], [3], [1, 1]])
+def test_spontaneous_firing_rejects_bad_sweep_selections(
+    hh_model: Neuron, sweeps: list[int]
+) -> None:
+    """An empty, out-of-range or repeated selection is a ValueError.
+
+    Args:
+        hh_model: The shared neuron fixture.
+        sweeps: A selection that is not valid for a three-sweep run.
+    """
+    with pytest.raises(ValueError, match="sweep"):
+        detect_spontaneous_firing(_run(hh_model, [[], [], []]), sweeps)

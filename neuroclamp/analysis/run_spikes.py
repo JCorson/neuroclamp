@@ -7,6 +7,7 @@ Data classes:
     RunAPAnalysisResult: Action potential metrics pooled over a run's sweeps.
     RunSFAAnalysisResult: Spike-frequency adaptation of one sweep of a run.
     RunBurstAnalysisResult: Burst analysis of one sweep of a run.
+    SpontaneousFiringResult: Whether a neuron fires before the stimulus.
 """
 
 from __future__ import annotations
@@ -101,6 +102,26 @@ class RunBurstAnalysisResult:
     sweep_index: int = dataclasses.field(metadata=UNITLESS)
     spike_count: int = dataclasses.field(metadata=UNITLESS)
     analysis: BurstAnalysisResult
+
+
+@dataclasses.dataclass(frozen=True)
+class SpontaneousFiringResult:
+    """Whether a neuron fires on its own before the stimulus begins.
+
+    Attributes:
+        fires_spontaneously: ``True`` when at least one checked sweep has a
+            spike before the stimulus window.
+        stimulus_start: Start of the stimulus window (ms); spikes whose
+            threshold time is earlier count as spontaneous.
+        sweep_indices: The checked sweeps, in the order given.
+        spike_counts: Number of spikes before the stimulus in each checked
+            sweep, aligned with ``sweep_indices``.
+    """
+
+    fires_spontaneously: bool
+    stimulus_start: float = dataclasses.field(metadata=MS)
+    sweep_indices: list[int] = dataclasses.field(metadata=UNITLESS)
+    spike_counts: list[int] = dataclasses.field(metadata=UNITLESS)
 
 
 def _analyze_sweeps(
@@ -331,4 +352,67 @@ def analyze_run_bursts(
     )
     return RunBurstAnalysisResult(
         sweep_index=index, spike_count=ap.spike_count, analysis=analysis
+    )
+
+
+def detect_spontaneous_firing(
+    run: ClampRun,
+    sweeps: Sequence[SupportsIndex] | None = None,
+    *,
+    dvdt_threshold: float = 20.0,
+    min_spike_height: float = -20.0,
+) -> SpontaneousFiringResult:
+    """Detect firing in the pre-stimulus period of a current-clamp run.
+
+    Spikes are detected over each checked sweep, and a spike is spontaneous
+    when its threshold time is before the start of the stimulus window; a spike
+    that crosses threshold exactly at the start is not counted.
+
+    Only firing inside the pre-stimulus period can be seen. A slow pacemaker
+    needs a pre-stimulus period longer than its interspike interval: the
+    substantia nigra dopaminergic preset paces near 5 Hz (an interval of about
+    200 ms), so it is not detected with the 10 to 50 ms pre-stimulus periods of
+    the protocol presets.
+
+    Args:
+        run: A current-clamp run with a pre-stimulus period and no injected
+            current before the stimulus.
+        sweeps: Zero-based indices of the sweeps to check, in the order
+            wanted, or ``None`` for every sweep.
+        dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
+        min_spike_height: Minimum peak voltage for a valid spike (mV).
+
+    Returns:
+        A :class:`SpontaneousFiringResult`.
+
+    Raises:
+        ValueError: If the run is not a current-clamp run, the pre-stimulus
+            period is empty, a checked sweep injects current before the
+            stimulus (so firing there would not be spontaneous), or
+            ``sweeps`` is empty, repeats a sweep or has an index outside the
+            run.
+        TypeError: If a sweep index is not an integer.
+    """
+    _require_current_clamp(run, "detect_spontaneous_firing")
+    indices = _check_sweeps(run, sweeps)
+    start = run.protocol.stimulus_window_ms[0]
+    if start <= 0.0:
+        raise ValueError(
+            "detect_spontaneous_firing needs a pre-stimulus period, but the "
+            "stimulus starts at the beginning of the sweep."
+        )
+    before = run.protocol.time_ms < start
+    for i in indices:
+        if np.any(run.protocol.stimulus[i, before] != 0.0):
+            raise ValueError(
+                f"Sweep {i} injects current before the stimulus, so firing "
+                "there would not be spontaneous."
+            )
+    per_sweep = _analyze_sweeps(run, indices, dvdt_threshold, min_spike_height)
+    counts = [sum(s.threshold_time < start for s in ap.spikes) for ap in per_sweep]
+    return SpontaneousFiringResult(
+        fires_spontaneously=any(counts),
+        stimulus_start=start,
+        sweep_indices=indices,
+        spike_counts=counts,
     )
