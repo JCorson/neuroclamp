@@ -1,8 +1,9 @@
-"""Sag and rebound analysis for hyperpolarization multi-sweep simulations.
+"""Sag and rebound analysis of a family of hyperpolarizing current steps.
 
-Provides functions to measure voltage sag (Ih-driven depolarizing drift during a
-negative current step) and count rebound spikes at step offset from each sweep of
-a multi-sweep current-clamp experiment.
+:func:`analyze_run_hyperpolarization` measures voltage sag (Ih-driven
+depolarizing drift during a negative current step) and counts rebound spikes at
+step offset in each negative step of a current-clamp :class:`~neuroclamp.ClampRun`,
+using :func:`compute_sag_point` for each sweep.
 
 Voltage sag is driven by Ih (HCN channels) and is present only in neurons that
 express those channels (cortical pyramidal, thalamic relay, CA1, STN, dopaminergic).
@@ -30,16 +31,20 @@ Data classes:
     HyperpolarizationAnalysisResult: Aggregated analysis output.
 """
 
+from __future__ import annotations
+
 import dataclasses
+from typing import TYPE_CHECKING
 
 import numpy as np
 
+from neuroclamp.analysis._run_checks import _require_step_family
 from neuroclamp.analysis._units import MV, UA_PER_CM2, UNITLESS
-from neuroclamp.analysis.ap_metrics import (
-    APAnalysisResult,
-    _count_spikes_before,
-    analyze_aps,
-)
+from neuroclamp.analysis.ap_metrics import APAnalysisResult, _count_spikes_before
+from neuroclamp.analysis.run_spikes import RunAPAnalysisResult, _every_sweep_aps
+
+if TYPE_CHECKING:
+    from neuroclamp.runs import ClampRun
 
 
 @dataclasses.dataclass(frozen=True)
@@ -190,46 +195,54 @@ def compute_sag_point(
     )
 
 
-def analyze_hyperpolarization(
-    time: np.ndarray,
-    voltages: list[np.ndarray],
-    current_steps: list[float],
-    stim_start_ms: float,
-    stim_end_ms: float,
+def analyze_run_hyperpolarization(
+    run: ClampRun,
+    *,
+    ap_results: RunAPAnalysisResult | None = None,
     rebound_window_ms: float = 50.0,
 ) -> HyperpolarizationAnalysisResult:
-    """Compute sag and rebound metrics from a multi-sweep hyperpolarization run.
+    """Compute sag and rebound metrics from a family of hyperpolarizing steps.
 
-    Calls :func:`compute_sag_point` for each sweep and assembles the results,
-    sorted in ascending order of current step (most negative first).  Rebound
-    spike counts are mechanism-agnostic; see the module docstring for the
-    mechanisms that contribute in different neuron models.
+    The step window and each sweep's amplitude come from the run's protocol,
+    and :func:`compute_sag_point` measures each sweep with a negative step;
+    sweeps with a zero or positive step are left out. Rebound spike counts are
+    mechanism-agnostic; see the module docstring for the mechanisms that
+    contribute in different neuron models. Pass the run's spike analysis as
+    ``ap_results`` to reuse it; to detect spikes with other thresholds, pass
+    ``analyze_run_aps(run, dvdt_threshold=...)``.
 
     Args:
-        time: Shared time axis in ms (same for all sweeps).
-        voltages: List of membrane voltage arrays (mV), one per sweep.
-        current_steps: Injected current amplitude (µA/cm²) for each sweep,
-            parallel to ``voltages``.
-        stim_start_ms: Start of the current step in ms.
-        stim_end_ms: End of the current step in ms.
+        run: A current-clamp run of a Step protocol with at least two sweeps
+            and at least one negative step.
+        ap_results: The run's spike analysis from
+            :func:`~neuroclamp.analysis.analyze_run_aps` over every sweep, or
+            ``None`` to detect spikes with its default thresholds.
         rebound_window_ms: Duration of the post-step window in which rebound
             spikes are counted (ms).
 
     Returns:
-        A :class:`HyperpolarizationAnalysisResult` with per-step measurements
-        sorted by current amplitude (most negative first).
+        A :class:`HyperpolarizationAnalysisResult` with one point per negative
+        step, sorted by current amplitude (most negative first).
+
+    Raises:
+        ValueError: If the run is not a current-clamp Step run, has fewer than
+            two sweeps, a step with no duration or no negative step, or
+            ``ap_results`` does not cover every sweep of the run in order.
     """
-    points = [
-        compute_sag_point(
-            time,
-            voltage,
-            analyze_aps(time, voltage),
-            i_step,
-            stim_start_ms,
-            stim_end_ms,
-            rebound_window_ms,
+    levels = _require_step_family(run, "A hyperpolarization analysis")
+    if not any(level < 0.0 for level in levels):
+        raise ValueError(
+            "analyze_run_hyperpolarization needs at least one negative step, but "
+            f"the run's steps are {levels} µA/cm²."
         )
-        for voltage, i_step in zip(voltages, current_steps)
+    start, end = run.protocol.stimulus_window_ms
+    per_sweep = _every_sweep_aps(run, ap_results)
+    time = run.results["time"]
+    voltage = run.results["voltage"]
+    points = [
+        compute_sag_point(time[i], voltage[i], ap, level, start, end, rebound_window_ms)
+        for i, (ap, level) in enumerate(zip(per_sweep, levels))
+        if level < 0.0
     ]
     points.sort(key=lambda p: p.current_step)
     return HyperpolarizationAnalysisResult(points=points)

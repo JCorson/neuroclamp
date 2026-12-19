@@ -1,19 +1,21 @@
 """Unit tests for neuroclamp.analysis.hyperpolarization with synthetic traces.
 
-All tests use hand-crafted voltage and time arrays to verify the pure
-computation logic in isolation from the ODE solver.
+All tests use hand-crafted voltage traces, alone or in hand-built runs, to
+verify the pure computation logic in isolation from the ODE solver.
 """
 
 import numpy as np
 import pytest
 
+from neuroclamp import ClampProtocol, Neuron, analyze_run_aps, build_current_protocol
 from neuroclamp.analysis.ap_metrics import analyze_aps
 from neuroclamp.analysis.hyperpolarization import (
     HyperpolarizationAnalysisResult,
     SagPoint,
-    analyze_hyperpolarization,
+    analyze_run_hyperpolarization,
     compute_sag_point,
 )
+from tests._runs import run_with_spikes
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -310,58 +312,117 @@ def test_compute_sag_point_sag_amplitude_is_non_negative() -> None:
 
 
 # ---------------------------------------------------------------------------
-# analyze_hyperpolarization
+# analyze_run_hyperpolarization
 # ---------------------------------------------------------------------------
 
 
-def test_analyze_hyperpolarization_sorts_by_current() -> None:
-    """Points are returned in ascending (most negative first) current order.
+def _hyp_protocol(
+    min_stimulus: float = -9.0, max_stimulus: float = -3.0, stimulus_step: float = 3.0
+) -> ClampProtocol:
+    """Build a current-step family with a step from 50 to 250 ms.
 
-    Regardless of the order the sweeps are passed, the result should be sorted
-    by current_step from most negative to least negative.
+    Args:
+        min_stimulus: Step amplitude of the first sweep (µA/cm²).
+        max_stimulus: Step amplitude of the last sweep (µA/cm²).
+        stimulus_step: Spacing between amplitudes (µA/cm²).
+
+    Returns:
+        The protocol, 350 ms long.
     """
-    time = _make_time(200.0)
-    sweeps = [
-        _flat_step_voltage(time, -65.0, -65.0 + amp * 3, 50.0, 150.0)
-        for amp in [-2.0, -5.0, -8.0]
-    ]
-    current_steps = [-2.0, -5.0, -8.0]
-
-    result = analyze_hyperpolarization(time, sweeps, current_steps, 50.0, 150.0)
-
-    steps = result.current_steps
-    assert steps == sorted(steps), f"Expected sorted steps, got {steps}"
-    assert steps[0] == pytest.approx(-8.0)
-    assert steps[-1] == pytest.approx(-2.0)
+    return build_current_protocol(
+        "Step",
+        pre_stimulus_duration=50.0,
+        stimulus_duration=200.0,
+        post_stimulus_duration=100.0,
+        min_stimulus=min_stimulus,
+        max_stimulus=max_stimulus,
+        stimulus_step=stimulus_step,
+    )
 
 
-def test_analyze_hyperpolarization_properties_match_points() -> None:
-    """Convenience properties extract the correct fields from each point."""
-    time = _make_time(300.0)
-    current_steps = [-3.0, -6.0]
-    sweeps = [
-        _sag_voltage(time, -65.0, -70.0, -68.0, 50.0, 250.0),
-        _sag_voltage(time, -65.0, -80.0, -73.0, 50.0, 250.0),
-    ]
+def _sag_voltages(protocol: ClampProtocol) -> list[np.ndarray]:
+    """Build a sagging trace for each sweep, deeper for stronger steps.
 
-    result = analyze_hyperpolarization(time, sweeps, current_steps, 50.0, 250.0)
+    Args:
+        protocol: A current-step protocol with its step from 50 to 250 ms.
 
-    assert result.current_steps == [pt.current_step for pt in result.points]
-    assert result.sag_amplitudes == [pt.sag_amplitude for pt in result.points]
-    assert result.rebound_spike_counts == [
-        pt.rebound_spike_count for pt in result.points
+    Returns:
+        One voltage trace per sweep, sampled at ``protocol.time_ms``.
+    """
+    time = protocol.time_ms
+    return [
+        _sag_voltage(time, -65.0, -65.0 + 3.0 * level, -65.0 + 2.0 * level, 50.0, 250.0)
+        for level in protocol.step_levels
+        if level is not None
     ]
 
 
-def test_analyze_hyperpolarization_single_sweep() -> None:
-    """A single-sweep hyperpolarization run returns one SagPoint."""
-    time = _make_time(200.0)
-    voltage = _flat_step_voltage(time, -65.0, -80.0, 50.0, 150.0)
+def test_analyze_run_hyperpolarization_matches_each_sweep(hh_model: Neuron) -> None:
+    """Each point is the sweep's sag point at the protocol's step and window."""
+    protocol = _hyp_protocol()
+    voltages = _sag_voltages(protocol)
+    run = run_with_spikes(hh_model, protocol, voltages=voltages)
 
-    result = analyze_hyperpolarization(time, [voltage], [-5.0], 50.0, 150.0)
+    result = analyze_run_hyperpolarization(run)
 
-    assert len(result.points) == 1
-    assert result.points[0].current_step == pytest.approx(-5.0)
+    time = protocol.time_ms
+    expected = [
+        compute_sag_point(time, v, analyze_aps(time, v), level, 50.0, 250.0)
+        for v, level in zip(voltages, [-9.0, -6.0, -3.0])
+    ]
+    assert result.points == expected
+    assert result.current_steps == pytest.approx([-9.0, -6.0, -3.0])
+    assert result.sag_amplitudes[0] > result.sag_amplitudes[-1] > 0.0
+
+
+def test_analyze_run_hyperpolarization_skips_non_negative_steps(
+    hh_model: Neuron,
+) -> None:
+    """Sweeps with a zero or positive step are left out."""
+    run = run_with_spikes(hh_model, _hyp_protocol(-5.0, 5.0, 5.0))
+    result = analyze_run_hyperpolarization(run)
+    assert result.current_steps == pytest.approx([-5.0])
+
+
+def test_analyze_run_hyperpolarization_needs_a_negative_step(
+    hh_model: Neuron,
+) -> None:
+    """A family with no negative step raises."""
+    run = run_with_spikes(hh_model, _hyp_protocol(0.0, 4.0, 2.0))
+    with pytest.raises(ValueError, match="negative step"):
+        analyze_run_hyperpolarization(run)
+
+
+def test_analyze_run_hyperpolarization_rejects_a_single_sweep(
+    hh_model: Neuron,
+) -> None:
+    """A run of one step is not a family."""
+    run = run_with_spikes(hh_model, _hyp_protocol(-5.0, -5.0, 0.0))
+    with pytest.raises(ValueError, match="at least 2 sweeps"):
+        analyze_run_hyperpolarization(run)
+
+
+def test_analyze_run_hyperpolarization_passes_the_rebound_window(
+    hh_model: Neuron,
+) -> None:
+    """A spike 30 ms after the step is a rebound spike only in a long enough window."""
+    run = run_with_spikes(hh_model, _hyp_protocol(), [[280.0], [], []])
+    assert analyze_run_hyperpolarization(run).points[0].rebound_spike_count == 1
+    short = analyze_run_hyperpolarization(run, rebound_window_ms=10.0)
+    assert short.points[0].rebound_spike_count == 0
+
+
+def test_analyze_run_hyperpolarization_reuses_the_given_spike_analysis(
+    hh_model: Neuron,
+) -> None:
+    """Spikes come from ap_results, not from the run's traces, when it is given."""
+    protocol = _hyp_protocol()
+    flat = run_with_spikes(hh_model, protocol)
+    spiking = run_with_spikes(hh_model, protocol, [[20.0], [260.0, 280.0], []])
+    result = analyze_run_hyperpolarization(flat, ap_results=analyze_run_aps(spiking))
+    assert result.rebound_spike_counts == [0, 2, 0]
+    assert [p.pre_stimulus_spike_count for p in result.points] == [1, 0, 0]
+    assert result.fires_spontaneously is True
 
 
 def _sag_point(current_step: float, pre_stimulus_spike_count: int) -> SagPoint:

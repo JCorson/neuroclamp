@@ -1,8 +1,9 @@
-"""F-I curve analysis for current clamp multi-sweep simulations.
+"""F-I curve analysis of a family of current steps.
 
-Provides functions to detect spikes and compute firing rates from each current
-step of a multi-sweep current clamp experiment and assemble the results into
-an :class:`FIAnalysisResult`.
+:func:`analyze_run_fi` scores every sweep of a current-clamp
+:class:`~neuroclamp.ClampRun` with :func:`compute_fi_point`, taking the stimulus
+window and step amplitudes from the run's protocol, and
+:func:`estimate_rheobase` brackets the rheobase from the result.
 
 Data classes:
     FIPoint: Per-step firing rate measurement record.
@@ -10,16 +11,20 @@ Data classes:
     RheobaseEstimate: The rheobase and the steps that bracket it.
 """
 
+from __future__ import annotations
+
 import dataclasses
+from typing import TYPE_CHECKING
 
 import numpy as np
 
+from neuroclamp.analysis._run_checks import _require_step_family
 from neuroclamp.analysis._units import HZ, UA_PER_CM2, UNITLESS
-from neuroclamp.analysis.ap_metrics import (
-    APAnalysisResult,
-    _count_spikes_before,
-    analyze_aps,
-)
+from neuroclamp.analysis.ap_metrics import APAnalysisResult, _count_spikes_before
+from neuroclamp.analysis.run_spikes import RunAPAnalysisResult, _every_sweep_aps
+
+if TYPE_CHECKING:
+    from neuroclamp.runs import ClampRun
 
 
 @dataclasses.dataclass(frozen=True)
@@ -224,33 +229,42 @@ def estimate_rheobase(fi_result: FIAnalysisResult) -> RheobaseEstimate:
     )
 
 
-def analyze_fi(
-    time: np.ndarray,
-    voltages: list[np.ndarray],
-    current_steps: list[float],
-    stim_start_ms: float,
-    stim_end_ms: float,
+def analyze_run_fi(
+    run: ClampRun,
+    *,
+    ap_results: RunAPAnalysisResult | None = None,
 ) -> FIAnalysisResult:
-    """Compute F-I curve from a multi-sweep current clamp simulation.
+    """Compute the F-I curve of a family of current steps.
 
-    Calls :func:`compute_fi_point` for each sweep and assembles the results,
-    sorted in ascending order of current step.
+    The stimulus window and each sweep's step amplitude come from the run's
+    protocol, and :func:`compute_fi_point` scores each sweep. Pass the run's
+    spike analysis as ``ap_results`` to reuse it; to detect spikes with other
+    thresholds, pass ``analyze_run_aps(run, dvdt_threshold=...)``.
+
+    A family of only negative steps is accepted and gives a silent curve; use
+    :func:`~neuroclamp.analysis.analyze_run_hyperpolarization` for those.
 
     Args:
-        time: Shared time axis in ms (same for all sweeps).
-        voltages: List of membrane voltage arrays (mV), one per sweep.
-        current_steps: Injected current amplitude (µA/cm²) for each sweep,
-            parallel to ``voltages``.
-        stim_start_ms: Start of the stimulus window in ms.
-        stim_end_ms: End of the stimulus window in ms.
+        run: A current-clamp run of a Step protocol with at least two sweeps.
+        ap_results: The run's spike analysis from
+            :func:`~neuroclamp.analysis.analyze_run_aps` over every sweep, or
+            ``None`` to detect spikes with its default thresholds.
 
     Returns:
-        An :class:`FIAnalysisResult` with per-step measurements sorted by
-        current amplitude.
+        An :class:`FIAnalysisResult` with one point per sweep, sorted by
+        current amplitude. Pass it to :func:`estimate_rheobase` for the
+        rheobase.
+
+    Raises:
+        ValueError: If the run is not a current-clamp Step run, has fewer than
+            two sweeps or a step with no duration, or ``ap_results`` does not
+            cover every sweep of the run in order.
     """
+    levels = _require_step_family(run, "An F-I curve")
+    start, end = run.protocol.stimulus_window_ms
+    per_sweep = _every_sweep_aps(run, ap_results)
     points = [
-        compute_fi_point(analyze_aps(time, voltage), i_step, stim_start_ms, stim_end_ms)
-        for voltage, i_step in zip(voltages, current_steps)
+        compute_fi_point(ap, level, start, end) for ap, level in zip(per_sweep, levels)
     ]
     points.sort(key=lambda p: p.current_step)
     return FIAnalysisResult(points=points)

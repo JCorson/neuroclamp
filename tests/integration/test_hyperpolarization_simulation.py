@@ -24,7 +24,7 @@ import pytest
 import neuroclamp
 from neuroclamp.analysis.hyperpolarization import (
     HyperpolarizationAnalysisResult,
-    analyze_hyperpolarization,
+    analyze_run_hyperpolarization,
 )
 from neuroclamp.constants import (
     CA1_PYRAMIDAL,
@@ -36,15 +36,7 @@ from neuroclamp.constants import (
     STN,
     THALAMIC_RELAY,
 )
-from neuroclamp.presets import (
-    NEURON_PRESET_NAMES,
-    NEURON_PRESETS,
-    NEURON_PROTOCOL_ADJUSTMENTS,
-    PROTOCOL_PRESETS,
-)
-from tests._stimuli import current_step
-
-_SAMPLING_FREQ = 40_000.0
+from neuroclamp.presets import NEURON_PRESET_NAMES, NEURON_PRESETS
 
 
 def _run_hyperpolarization_sweeps(
@@ -59,38 +51,12 @@ def _run_hyperpolarization_sweeps(
         A :class:`HyperpolarizationAnalysisResult` from the final multi-sweep run.
     """
     neuron = NEURON_PRESETS[preset_name]()
-
-    base = dict(PROTOCOL_PRESETS[HYPERPOLARIZATION_STEPS])
-    adjustments = NEURON_PROTOCOL_ADJUSTMENTS.get(preset_name, {}).get(
-        HYPERPOLARIZATION_STEPS, {}
+    protocol = neuroclamp.build_protocol_from_preset(
+        HYPERPOLARIZATION_STEPS, preset_name
     )
-    base.update(adjustments)
-
-    pre = base["pre_stimulus_duration"]
-    stim = base["stimulus_duration"]
-    post = base["post_stimulus_duration"]
-    min_i = base["min_stimulus"]
-    max_i = base["max_stimulus"]
-    step_i = base["stimulus_step"]
-
-    n_steps = round((max_i - min_i) / step_i) + 1
-    current_steps = list(np.linspace(min_i, max_i, n_steps))
-
-    protocols = [
-        current_step(
-            float(amp),
-            pre_ms=pre,
-            stimulus_ms=stim,
-            post_ms=post,
-            sampling_frequency=_SAMPLING_FREQ,
-        )
-        for amp in current_steps
-    ]
-    results = list(neuroclamp.simulate_current_clamp(neuron, np.stack(protocols)))
-    voltages = [r["voltage"] for r in results]
-    time = results[0]["time"]
-
-    return analyze_hyperpolarization(time, voltages, current_steps, pre, pre + stim)
+    results = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus)
+    run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
+    return analyze_run_hyperpolarization(run)
 
 
 @pytest.fixture(scope="module")

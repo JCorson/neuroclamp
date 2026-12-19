@@ -158,6 +158,37 @@ def _analyze_sweeps(
     ]
 
 
+def _every_sweep_aps(
+    run: ClampRun, ap_results: RunAPAnalysisResult | None
+) -> list[APAnalysisResult]:
+    """Return the spike analysis of every sweep of a run, in sweep order.
+
+    Args:
+        run: The run whose sweeps are analyzed.
+        ap_results: The run's spike analysis from :func:`analyze_run_aps` over
+            every sweep, to reuse instead of detecting spikes again, or
+            ``None`` to detect them with :func:`analyze_run_aps`'s default
+            thresholds.
+
+    Returns:
+        One :class:`APAnalysisResult` per sweep, in sweep order.
+
+    Raises:
+        ValueError: If ``ap_results`` does not cover every sweep of the run in
+            order.
+    """
+    if ap_results is None:
+        return analyze_run_aps(run).per_sweep
+    indices = list(range(run.protocol.n_sweeps))
+    if ap_results.sweep_indices != indices:
+        raise ValueError(
+            "ap_results must cover every sweep of the run in order, as "
+            f"analyze_run_aps(run) gives; it covers sweeps "
+            f"{ap_results.sweep_indices} of {indices}."
+        )
+    return list(ap_results.per_sweep)
+
+
 def _mean_or_none(values: list[float]) -> float | None:
     """Return the mean of a list of values, or ``None`` when it is empty.
 
