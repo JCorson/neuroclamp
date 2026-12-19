@@ -1,7 +1,8 @@
-"""Limits on the protocols a run may use.
+"""Limits on the protocols a run may use and on what the tools return.
 
 They keep a mistaken request from producing a run that takes minutes or
-gigabytes, and reject values the builders would accept without complaint.
+gigabytes, reject values the builders would accept without complaint, and keep
+a result small enough for a model to read.
 """
 
 import math
@@ -32,6 +33,16 @@ MAX_CURRENT_UA_PER_CM2: float = 1000.0
 #: looks like spiking.  The limits above do not prevent this, because the
 #: current that causes it depends on the neuron, so finished runs are checked.
 VOLTAGE_BOUND_MV: float = 150.0
+
+#: Points a trace summary returns unless asked for another number.
+DEFAULT_TRACE_POINTS: int = 200
+
+#: Most points a trace summary returns.
+MAX_TRACE_POINTS: int = 500
+
+#: Most values an analysis lists, such as instantaneous frequencies or the
+#: points of an impedance spectrum.
+MAX_LISTED_VALUES: int = 100
 
 _DURATIONS = ("pre_stimulus_duration", "stimulus_duration", "post_stimulus_duration")
 _TIMES = (*_DURATIONS, "pulse_width", "pulse_interval")

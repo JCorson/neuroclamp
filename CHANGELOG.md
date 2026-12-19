@@ -41,6 +41,14 @@ listed under **Changed** or **Removed**.
 - The `neuroclamp_agent` package, installed with the `agent` extra: tool
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.
+- `neuroclamp_agent` analysis tools that measure a stored run by its ID:
+  `ap_metrics`, `sfa`, `burst_metrics`, `fi_curve`, `hyperpolarization`,
+  `passive_properties`, `membrane_test`, `iv_curve`, `gv_curve`,
+  `inactivation` and `impedance`. They return compact metrics with the unit in
+  each field name, and per-sweep detail only on request. `trace_summary`
+  returns a thinned view of a sweep that keeps spike peaks. A run the analysis
+  cannot use returns an `incompatible_run` error that names the protocol preset
+  to run instead, in the new `ToolError.suggested_protocol_presets`.
 - `start_at_rest()`, `find_starting_point()` and `StartingPoint`: set a neuron to
   start a current-clamp run at its resting potential, as the web app does.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol

@@ -1,0 +1,253 @@
+"""A tool that returns a thinned view of a stored sweep's traces.
+
+The analysis tools return measurements; this tool is for questions where the
+shape of a trace matters, such as when a rebound burst starts or how a current
+decays.  It returns at most a few hundred samples, never the full trace.
+"""
+
+import math
+from collections.abc import Sequence
+
+import numpy as np
+
+from neuroclamp.constants import CURRENT_CLAMP
+
+from .._limits import DEFAULT_TRACE_POINTS, MAX_TRACE_POINTS
+from .._runs import check_sweep, load_run, minmax_indices
+from ..registry import RunRecord
+from ..results import ToolError, TraceSignal, TraceSummary
+
+#: Most signals one summary returns.
+_MAX_SIGNALS: int = 4
+
+#: Unit of the injected current and of every ionic current.
+_CURRENT_UNIT = "µA/cm²"
+
+
+def _units(record: RunRecord) -> dict[str, str]:
+    """Return the unit of every signal a sweep of a run has.
+
+    Args:
+        record: The run.
+
+    Returns:
+        Units keyed by signal name, in the order of the stored fields, with
+        ``"stimulus"`` last.
+    """
+    neuron = record.neuron
+    currents = {ch.current_name for ch in neuron.channels} | {"Itotal"}
+    gates = {gate.name for gate in neuron.all_gating_variables}
+    units = {}
+    for name in record.results[0].dtype.names or ():
+        if name == "time":
+            continue
+        if name == "voltage":
+            units[name] = "mV"
+        elif name in currents:
+            units[name] = _CURRENT_UNIT
+        elif name == "ca_i":
+            units[name] = "mM"
+        elif name in gates:
+            units[name] = "1"
+    current_clamp = record.summary.spec.clamp_mode == CURRENT_CLAMP
+    units["stimulus"] = _CURRENT_UNIT if current_clamp else "mV"
+    return units
+
+
+#: Decimal places of a returned time in ms; finer than the 0.025 ms sample
+#: interval at any time within the longest sweep.
+_TIME_DECIMALS: int = 3
+
+
+def _round(value: float) -> float:
+    """Round a signal value to five significant digits.
+
+    Args:
+        value: The value.
+
+    Returns:
+        The rounded value.
+    """
+    return float(f"{value:.5g}")
+
+
+def _check_signals(
+    signals: object, units: dict[str, str], record: RunRecord
+) -> list[str] | ToolError:
+    """Check the requested signal names against those a sweep has.
+
+    Args:
+        signals: The requested names, or ``None`` for the default.
+        units: Units of the signals the sweep has.
+        record: The run.
+
+    Returns:
+        The names to return, or the error.
+    """
+    if signals is None:
+        if record.summary.spec.clamp_mode == CURRENT_CLAMP:
+            return ["voltage", "stimulus"]
+        return ["Itotal", "stimulus"]
+    if (
+        isinstance(signals, str)
+        or not isinstance(signals, Sequence)
+        or not all(isinstance(name, str) for name in signals)
+        or not 1 <= len(signals) <= _MAX_SIGNALS
+    ):
+        return ToolError(
+            "invalid_argument",
+            f"signals must be a list of 1 to {_MAX_SIGNALS} signal names.",
+            valid_values=tuple(units),
+        )
+    unknown = [name for name in signals if name not in units]
+    if unknown:
+        return ToolError(
+            "invalid_argument",
+            f"Run {record.summary.run_id!r} has no signal named "
+            f"{', '.join(map(repr, unknown))}.",
+            valid_values=tuple(units),
+        )
+    return list(dict.fromkeys(signals))
+
+
+def _bound(name: str, value: object) -> float | None | ToolError:
+    """Check one end of a time window.
+
+    Args:
+        name: Name of the argument, used in the message.
+        value: Time in ms, or ``None`` when not given.
+
+    Returns:
+        The time, ``None``, or the error.
+    """
+    if value is None:
+        return None
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int | float)
+        or not math.isfinite(value)
+    ):
+        return ToolError("invalid_argument", f"{name} must be a finite number.")
+    return float(value)
+
+
+def _check_window(
+    time: np.ndarray, start_ms: object, end_ms: object
+) -> tuple[int, int] | ToolError:
+    """Find the samples of a time window, clipped to the sweep.
+
+    Args:
+        time: Time of each sample in ms.
+        start_ms: Start of the window, or ``None`` for the sweep's start.
+        end_ms: End of the window, or ``None`` for the sweep's end.
+
+    Returns:
+        The first sample and one past the last, or the error.
+    """
+    start = _bound("start_ms", start_ms)
+    if isinstance(start, ToolError):
+        return start
+    end = _bound("end_ms", end_ms)
+    if isinstance(end, ToolError):
+        return end
+    first, last = float(time[0]), float(time[-1])
+    start = first if start is None else max(first, start)
+    end = last if end is None else min(last, end)
+    if start >= end:
+        return ToolError(
+            "out_of_range",
+            f"The window must end after it starts and overlap the sweep, which "
+            f"runs from {first:g} to {last:g} ms.",
+        )
+    lo = int(np.searchsorted(time, start, side="left"))
+    hi = int(np.searchsorted(time, end, side="right"))
+    if hi <= lo:
+        return ToolError(
+            "out_of_range",
+            f"The window from {start:g} to {end:g} ms holds no sample; samples "
+            f"are {float(time[1] - time[0]):g} ms apart.",
+        )
+    return lo, hi
+
+
+def trace_summary(
+    run_id: str,
+    sweep: int = 0,
+    start_ms: float | None = None,
+    end_ms: float | None = None,
+    signals: list[str] | None = None,
+    max_points: int = DEFAULT_TRACE_POINTS,
+) -> TraceSummary | ToolError:
+    """Return a thinned view of one sweep's traces over a time window.
+
+    Use it when the shape of a trace matters and no analysis tool measures
+    it.  A long window is thinned by keeping the lowest and highest sample of
+    the first signal in each of equal time buckets, so spikes are not lost;
+    narrow the window for detail.  The exact minimum and maximum of each
+    signal over the window are also given.
+
+    Args:
+        run_id: ID of any run.
+        sweep: Sweep to show, from 0.
+        start_ms: Start of the window in ms; the sweep's start when left out.
+        end_ms: End of the window in ms; the sweep's end when left out.
+        signals: Up to four signals: ``"voltage"``, ``"stimulus"`` (the
+            injected current or the command voltage), ``"Itotal"``, a
+            channel's current such as ``"INa"``, a gate such as ``"m"``, or
+            ``"ca_i"``.  Defaults to voltage and stimulus in current clamp,
+            and total current and stimulus in voltage clamp.
+        max_points: Most samples to return, from 2 to 500.
+
+    Returns:
+        The kept times and each signal's values with its unit; or an error,
+        such as ``invalid_argument`` listing the run's signal names.
+    """
+    record = load_run(run_id)
+    if isinstance(record, ToolError):
+        return record
+    index = check_sweep(record, sweep)
+    if isinstance(index, ToolError):
+        return index
+    if isinstance(max_points, bool) or not isinstance(max_points, int):
+        return ToolError("invalid_argument", "max_points must be an integer.")
+    if not 2 <= max_points <= MAX_TRACE_POINTS:
+        return ToolError(
+            "out_of_range", f"max_points must be from 2 to {MAX_TRACE_POINTS}."
+        )
+    units = _units(record)
+    names = _check_signals(signals, units, record)
+    if isinstance(names, ToolError):
+        return names
+    result = record.results[index]
+    time = result["time"]
+    window = _check_window(time, start_ms, end_ms)
+    if isinstance(window, ToolError):
+        return window
+    lo, hi = window
+
+    columns = {
+        name: record.stimulus[index] if name == "stimulus" else result[name]
+        for name in names
+    }
+    windowed = {name: values[lo:hi] for name, values in columns.items()}
+    picked = minmax_indices(windowed[names[0]], max_points)
+    return TraceSummary(
+        run_id=run_id,
+        sweep_index=index,
+        start_ms=float(time[lo]),
+        end_ms=float(time[hi - 1]),
+        source_sample_count=hi - lo,
+        source_sample_interval_ms=float(time[1] - time[0]),
+        method="all samples" if len(picked) == hi - lo else "min-max per bucket",
+        time_ms=tuple(round(float(t), _TIME_DECIMALS) for t in time[lo:hi][picked]),
+        signals=tuple(
+            TraceSignal(
+                name=name,
+                unit=units[name],
+                values=tuple(_round(v) for v in values[picked]),
+                window_min=_round(float(values.min())),
+                window_max=_round(float(values.max())),
+            )
+            for name, values in windowed.items()
+        ),
+    )
