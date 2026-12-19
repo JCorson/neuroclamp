@@ -1,0 +1,229 @@
+"""Unit tests for the run-level spike analyses, using hand-built results."""
+
+from collections.abc import Sequence
+from typing import cast
+
+import numpy as np
+import pytest
+
+from neuroclamp import (
+    ClampProtocol,
+    ClampRun,
+    Neuron,
+    SimulationResult,
+    analyze_aps,
+    analyze_run_aps,
+    build_current_protocol,
+    build_voltage_protocol,
+)
+
+
+def _protocol() -> ClampProtocol:
+    """Build a three-sweep current-step protocol of 70 ms.
+
+    Returns:
+        Sweeps at 0, 5 and 10 µA/cm², with a stimulus from 10 to 60 ms.
+    """
+    return build_current_protocol(
+        "Step",
+        pre_stimulus_duration=10.0,
+        stimulus_duration=50.0,
+        post_stimulus_duration=10.0,
+        min_stimulus=0.0,
+        max_stimulus=10.0,
+        stimulus_step=5.0,
+    )
+
+
+def _run(
+    neuron: Neuron,
+    spikes: Sequence[Sequence[float]],
+    protocol: ClampProtocol | None = None,
+) -> ClampRun:
+    """Build a run whose sweeps have triangular spikes at chosen times.
+
+    Each spike is a 2 ms triangle from -70 mV up to +30 mV at its peak time.
+
+    Args:
+        neuron: The neuron to record in the run.
+        spikes: Peak times in ms of the spikes of each sweep.
+        protocol: The protocol, with one sweep per entry of ``spikes``;
+            defaults to the three-sweep current step.
+
+    Returns:
+        The run, with ``"time"`` and ``"voltage"`` results.
+    """
+    protocol = protocol if protocol is not None else _protocol()
+    time = protocol.time_ms
+    results = np.zeros(
+        (len(spikes), len(time)),
+        dtype=[("time", "f8"), ("voltage", "f8"), ("Itotal", "f8")],
+    )
+    results["time"] = time
+    results["voltage"] = -65.0
+    for row, peaks in zip(results, spikes):
+        for t_peak in peaks:
+            mask = np.abs(time - t_peak) < 1.0
+            row["voltage"][mask] = -70.0 + (1.0 - np.abs(time[mask] - t_peak)) * 100.0
+    return ClampRun(
+        neuron=neuron,
+        protocol=protocol,
+        results=cast("SimulationResult", results),
+    )
+
+
+def test_aps_pool_every_spike_of_every_sweep(hh_model: Neuron) -> None:
+    """The means are taken over all spikes of the sweeps, not over sweep means."""
+    run = _run(hh_model, [[], [20.0, 30.0], [20.0, 25.0, 30.0, 40.0]])
+    result = analyze_run_aps(run)
+
+    per_sweep = [
+        analyze_aps(run.results["time"][i], run.results["voltage"][i]) for i in range(3)
+    ]
+    spikes = [s for ap in per_sweep for s in ap.spikes]
+    assert result.sweep_indices == [0, 1, 2]
+    assert [ap.spike_count for ap in result.per_sweep] == [0, 2, 4]
+    assert result.spike_count == 6
+    assert result.mean_threshold_voltage == pytest.approx(
+        np.mean([s.threshold_voltage for s in spikes])
+    )
+    assert result.mean_peak_voltage == pytest.approx(
+        np.mean([s.peak_voltage for s in spikes])
+    )
+    assert result.mean_rise_time == pytest.approx(
+        np.mean([s.rise_time for s in spikes])
+    )
+    assert result.mean_half_width == pytest.approx(
+        np.mean([s.half_width for s in spikes])
+    )
+    assert result.mean_peak_voltage == pytest.approx(30.0, abs=1.0)
+
+
+def test_aps_ahp_mean_skips_spikes_without_a_trough(hh_model: Neuron) -> None:
+    """The AHP mean uses only the spikes that have a measurable trough."""
+    run = _run(hh_model, [[20.0, 30.0], [], []])
+    result = analyze_run_aps(run, [0])
+    ahps = [s.ahp_depth for s in result.per_sweep[0].spikes]
+    measured = [a for a in ahps if a is not None]
+    assert result.mean_ahp_depth == pytest.approx(np.mean(measured))
+
+
+def test_aps_ahp_mean_is_none_when_no_spike_has_a_trough(hh_model: Neuron) -> None:
+    """With no measurable AHP anywhere the AHP mean is None."""
+    run = _run(hh_model, [[], [], []])
+    assert analyze_run_aps(run).mean_ahp_depth is None
+
+
+def test_aps_without_spikes_has_no_means(hh_model: Neuron) -> None:
+    """A run with no spikes has a zero count and no means."""
+    result = analyze_run_aps(_run(hh_model, [[], [], []]))
+    assert result.spike_count == 0
+    assert result.mean_threshold_voltage is None
+    assert result.mean_peak_voltage is None
+    assert result.mean_rise_time is None
+    assert result.mean_half_width is None
+    assert result.mean_isi is None
+    assert result.firing_rate is None
+
+
+def test_aps_isi_and_rate_only_for_one_sweep(hh_model: Neuron) -> None:
+    """The mean ISI and rate come from a single chosen sweep, never a pool."""
+    run = _run(hh_model, [[], [20.0, 30.0, 40.0], [20.0, 25.0]])
+
+    one = analyze_run_aps(run, [1])
+    assert one.mean_isi == pytest.approx(10.0, abs=0.1)
+    assert one.firing_rate == pytest.approx(100.0, rel=0.01)
+    assert one.mean_isi == one.per_sweep[0].mean_isi
+
+    several = analyze_run_aps(run, [1, 2])
+    assert several.mean_isi is None
+    assert several.firing_rate is None
+    assert analyze_run_aps(run).mean_isi is None
+
+
+def test_aps_single_sweep_with_one_spike_has_no_isi(hh_model: Neuron) -> None:
+    """A single sweep with one spike has spikes but no interval."""
+    result = analyze_run_aps(_run(hh_model, [[], [30.0], []]), [1])
+    assert result.spike_count == 1
+    assert result.mean_isi is None
+    assert result.firing_rate is None
+
+
+def test_aps_keep_the_order_of_the_sweeps_given(hh_model: Neuron) -> None:
+    """The sweeps are reported in the caller's order."""
+    run = _run(hh_model, [[], [20.0], [20.0, 30.0]])
+    result = analyze_run_aps(run, [2, 0, 1])
+    assert result.sweep_indices == [2, 0, 1]
+    assert [ap.spike_count for ap in result.per_sweep] == [2, 0, 1]
+
+
+def test_aps_accept_numpy_integers(hh_model: Neuron) -> None:
+    """NumPy integer indices are accepted and reported as plain ints."""
+    run = _run(hh_model, [[], [20.0], []])
+    result = analyze_run_aps(run, [np.int64(1), np.int64(2)])
+    assert result.sweep_indices == [1, 2]
+    assert all(type(i) is int for i in result.sweep_indices)
+
+
+def test_aps_pass_detection_settings_through(hh_model: Neuron) -> None:
+    """A minimum spike height above the spikes' peaks finds none."""
+    run = _run(hh_model, [[20.0], [20.0], [20.0]])
+    assert analyze_run_aps(run).spike_count == 3
+    assert analyze_run_aps(run, min_spike_height=50.0).spike_count == 0
+
+
+@pytest.mark.parametrize("sweeps", [[], [3], [-1], [0, 0], [0, 1, 0]])
+def test_aps_reject_bad_sweep_selections(hh_model: Neuron, sweeps: list[int]) -> None:
+    """An empty, out-of-range, negative or repeated selection is a ValueError.
+
+    Args:
+        hh_model: The shared neuron fixture.
+        sweeps: A selection that is not valid for a three-sweep run.
+    """
+    run = _run(hh_model, [[], [], []])
+    with pytest.raises(ValueError, match="sweep"):
+        analyze_run_aps(run, sweeps)
+
+
+@pytest.mark.parametrize("sweep", [True, 1.0, "1", None])
+def test_aps_reject_non_integer_sweeps(hh_model: Neuron, sweep: object) -> None:
+    """A bool or non-integer sweep index is a TypeError.
+
+    Args:
+        hh_model: The shared neuron fixture.
+        sweep: A value that is not an integer index.
+    """
+    run = _run(hh_model, [[], [], []])
+    with pytest.raises(TypeError, match="integer"):
+        analyze_run_aps(run, [sweep])  # ty: ignore[invalid-argument-type]
+
+
+def test_aps_error_names_the_run_sweep_count(hh_model: Neuron) -> None:
+    """The out-of-range error says how many sweeps the run has."""
+    run = _run(hh_model, [[], [], []])
+    with pytest.raises(ValueError, match="3 sweep"):
+        analyze_run_aps(run, [3])
+
+
+def _voltage_clamp_run(neuron: Neuron) -> ClampRun:
+    """Build a one-sweep voltage-clamp run with a flat voltage trace.
+
+    Args:
+        neuron: The neuron to record in the run.
+
+    Returns:
+        The run.
+    """
+    protocol = build_voltage_protocol(
+        "Step",
+        pre_stimulus_duration=10.0,
+        stimulus_duration=50.0,
+        post_stimulus_duration=10.0,
+    )
+    return _run(neuron, [[]], protocol)
+
+
+def test_aps_reject_a_voltage_clamp_run(hh_model: Neuron) -> None:
+    """A voltage-clamp run is rejected with a ValueError naming the mode."""
+    with pytest.raises(ValueError, match="current-clamp run, not a Voltage Clamp"):
+        analyze_run_aps(_voltage_clamp_run(hh_model))

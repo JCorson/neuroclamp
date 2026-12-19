@@ -14,6 +14,7 @@ Modules:
     iv_curve: I-V curve construction from voltage clamp multi-sweep results.
     membrane_test: Dedicated membrane test for passive property characterization.
     passive_properties: Passive membrane property extraction (R_in, τₘ, Cₘ).
+    run_spikes: Spike analyses of a current-clamp ClampRun.
     sfa: Spike-frequency adaptation curves and adaptation index.
     tau_v: Activation/inactivation time-constant fits from voltage-clamp sweeps.
 
@@ -88,6 +89,7 @@ from .passive_properties import (
     is_subthreshold,
     longest_subthreshold_run,
 )
+from .run_spikes import RunAPAnalysisResult, analyze_run_aps
 from .sfa import SFAAnalysisResult, SFACurve, analyze_sfa, compute_sfa
 from .tau_v import (
     DoubleExponentialFit,
@@ -113,6 +115,7 @@ __all__ = [
     "analyze_impedance",
     "analyze_iv",
     "analyze_passive_properties",
+    "analyze_run_aps",
     "analyze_sfa",
     "analyze_tau_v",
     "boltzmann",
@@ -160,6 +163,7 @@ __all__ = [
     "MEMBRANE_TEST_PRE_MS",
     "MEMBRANE_TEST_STEP_MS",
     "PassiveProperties",
+    "RunAPAnalysisResult",
     "SFAAnalysisResult",
     "SFACurve",
     "SpikeMetrics",

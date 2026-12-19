@@ -1,0 +1,161 @@
+"""Run-level spike analysis of a :class:`~neuroclamp.ClampRun`.
+
+Each function takes a current-clamp run and uses the run's own time axis and
+protocol timing, so no windows or durations are passed alongside it.
+
+Data classes:
+    RunAPAnalysisResult: Action potential metrics pooled over a run's sweeps.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, SupportsIndex
+
+import numpy as np
+
+from neuroclamp.analysis._run_checks import (
+    _check_sweeps,
+    _require_current_clamp,
+)
+from neuroclamp.analysis._units import HZ, MS, MV, UNITLESS
+from neuroclamp.analysis.ap_metrics import APAnalysisResult, analyze_aps
+
+if TYPE_CHECKING:
+    from neuroclamp.runs import ClampRun
+
+
+@dataclasses.dataclass(frozen=True)
+class RunAPAnalysisResult:
+    """Action potential metrics of a run, pooled over the chosen sweeps.
+
+    Attributes:
+        sweep_indices: The analyzed sweeps, in the order given.
+        per_sweep: The analysis of each sweep, aligned with ``sweep_indices``.
+        spike_count: Number of spikes in all the analyzed sweeps.
+        mean_threshold_voltage: Mean threshold voltage over all spikes (mV),
+            or ``None`` when there are no spikes.
+        mean_peak_voltage: Mean peak voltage over all spikes (mV), or
+            ``None`` when there are no spikes.
+        mean_rise_time: Mean rise time over all spikes (ms), or ``None`` when
+            there are no spikes.
+        mean_half_width: Mean half-width over all spikes (ms), or ``None``
+            when there are no spikes.
+        mean_ahp_depth: Mean AHP depth over the spikes that have a measurable
+            trough (mV), or ``None`` when no spike has one.
+        mean_isi: Mean inter-spike interval (ms) of the single analyzed
+            sweep, or ``None`` when more than one sweep was analyzed or the
+            sweep has fewer than two spikes.
+        firing_rate: Mean firing rate (Hz) of the single analyzed sweep, or
+            ``None`` under the same conditions as ``mean_isi``.
+    """
+
+    sweep_indices: list[int] = dataclasses.field(metadata=UNITLESS)
+    per_sweep: list[APAnalysisResult]
+    spike_count: int = dataclasses.field(metadata=UNITLESS)
+    mean_threshold_voltage: float | None = dataclasses.field(metadata=MV)
+    mean_peak_voltage: float | None = dataclasses.field(metadata=MV)
+    mean_rise_time: float | None = dataclasses.field(metadata=MS)
+    mean_half_width: float | None = dataclasses.field(metadata=MS)
+    mean_ahp_depth: float | None = dataclasses.field(metadata=MV)
+    mean_isi: float | None = dataclasses.field(metadata=MS)
+    firing_rate: float | None = dataclasses.field(metadata=HZ)
+
+
+def _analyze_sweeps(
+    run: ClampRun,
+    indices: Sequence[int],
+    dvdt_threshold: float,
+    min_spike_height: float,
+) -> list[APAnalysisResult]:
+    """Detect spikes in each of a run's sweeps.
+
+    Args:
+        run: The run whose results are analyzed.
+        indices: Zero-based indices of the sweeps to analyze.
+        dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
+        min_spike_height: Minimum peak voltage for a valid spike (mV).
+
+    Returns:
+        One :class:`APAnalysisResult` per index, in the order given.
+    """
+    time = run.results["time"]
+    voltage = run.results["voltage"]
+    return [
+        analyze_aps(
+            time[i],
+            voltage[i],
+            dvdt_threshold=dvdt_threshold,
+            min_spike_height=min_spike_height,
+        )
+        for i in indices
+    ]
+
+
+def _mean_or_none(values: list[float]) -> float | None:
+    """Return the mean of a list of values, or ``None`` when it is empty.
+
+    Args:
+        values: The values to average.
+
+    Returns:
+        The mean as a ``float``, or ``None`` for an empty list.
+    """
+    return float(np.mean(values)) if values else None
+
+
+def analyze_run_aps(
+    run: ClampRun,
+    sweeps: Sequence[SupportsIndex] | None = None,
+    *,
+    dvdt_threshold: float = 20.0,
+    min_spike_height: float = -20.0,
+) -> RunAPAnalysisResult:
+    """Extract action potential metrics from the sweeps of a current-clamp run.
+
+    Spikes are detected in each chosen sweep with :func:`analyze_aps`. The
+    per-spike means are taken over all the spikes of all the chosen sweeps,
+    so every spike counts once; the AHP mean uses only the spikes with a
+    measurable trough.
+
+    ``mean_isi`` and ``firing_rate`` are reported only when exactly one sweep
+    is chosen. Sweeps of a family are driven at different currents, so
+    intervals pooled across them would mix different firing rates into one
+    number that describes none of them.
+
+    Args:
+        run: A current-clamp run.
+        sweeps: Zero-based indices of the sweeps to analyze, in the order
+            wanted, or ``None`` for every sweep.
+        dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
+        min_spike_height: Minimum peak voltage for a valid spike (mV).
+
+    Returns:
+        A :class:`RunAPAnalysisResult`.
+
+    Raises:
+        ValueError: If the run is not a current-clamp run, or ``sweeps`` is
+            empty, repeats a sweep or has an index outside the run.
+        TypeError: If a sweep index is not an integer.
+    """
+    _require_current_clamp(run, "analyze_run_aps")
+    indices = _check_sweeps(run, sweeps)
+    per_sweep = _analyze_sweeps(run, indices, dvdt_threshold, min_spike_height)
+    spikes = [spike for ap in per_sweep for spike in ap.spikes]
+
+    single = per_sweep[0] if len(per_sweep) == 1 else None
+    return RunAPAnalysisResult(
+        sweep_indices=indices,
+        per_sweep=per_sweep,
+        spike_count=len(spikes),
+        mean_threshold_voltage=_mean_or_none([s.threshold_voltage for s in spikes]),
+        mean_peak_voltage=_mean_or_none([s.peak_voltage for s in spikes]),
+        mean_rise_time=_mean_or_none([s.rise_time for s in spikes]),
+        mean_half_width=_mean_or_none([s.half_width for s in spikes]),
+        mean_ahp_depth=_mean_or_none(
+            [s.ahp_depth for s in spikes if s.ahp_depth is not None]
+        ),
+        mean_isi=single.mean_isi if single is not None else None,
+        firing_rate=single.firing_rate if single is not None else None,
+    )

@@ -1,0 +1,87 @@
+"""Checks shared by the analyses that take a :class:`~neuroclamp.ClampRun`."""
+
+from __future__ import annotations
+
+import operator
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, SupportsIndex
+
+from neuroclamp.constants import CURRENT_CLAMP
+
+if TYPE_CHECKING:
+    from neuroclamp.runs import ClampRun
+
+
+def _require_current_clamp(run: ClampRun, analysis: str) -> None:
+    """Check that a run is a current-clamp run.
+
+    Args:
+        run: The run to check.
+        analysis: Name of the analysis, for the error message.
+
+    Raises:
+        ValueError: If the run's protocol is not a current-clamp protocol.
+    """
+    if run.protocol.clamp_mode != CURRENT_CLAMP:
+        raise ValueError(
+            f"{analysis} needs a current-clamp run, not a "
+            f"{run.protocol.clamp_mode} run."
+        )
+
+
+def _check_sweep(run: ClampRun, sweep: SupportsIndex) -> int:
+    """Check one sweep index against a run.
+
+    Args:
+        run: The run whose sweeps are indexed.
+        sweep: Zero-based sweep index.
+
+    Returns:
+        The index as a plain ``int``.
+
+    Raises:
+        TypeError: If ``sweep`` is a ``bool`` or not an integer.
+        ValueError: If ``sweep`` is outside the run's sweeps.
+    """
+    if isinstance(sweep, bool):
+        raise TypeError(f"A sweep index must be an integer, not {sweep!r}.")
+    try:
+        index = operator.index(sweep)
+    except TypeError:
+        raise TypeError(
+            f"A sweep index must be an integer, not {type(sweep).__name__}."
+        ) from None
+    n_sweeps = run.protocol.n_sweeps
+    if not 0 <= index < n_sweeps:
+        raise ValueError(
+            f"Sweep index {index} is outside the run's {n_sweeps} sweep(s); "
+            f"use 0 to {n_sweeps - 1}."
+        )
+    return index
+
+
+def _check_sweeps(run: ClampRun, sweeps: Sequence[SupportsIndex] | None) -> list[int]:
+    """Check a selection of sweep indices against a run.
+
+    Args:
+        run: The run whose sweeps are indexed.
+        sweeps: Zero-based sweep indices in the order wanted, or ``None`` for
+            every sweep in order.
+
+    Returns:
+        The indices as plain ``int`` values, in the order given.
+
+    Raises:
+        TypeError: If an index is a ``bool`` or not an integer.
+        ValueError: If the selection is empty, repeats a sweep or has an index
+            outside the run's sweeps.
+    """
+    n_sweeps = run.protocol.n_sweeps
+    if sweeps is None:
+        return list(range(n_sweeps))
+    indices = [_check_sweep(run, sweep) for sweep in sweeps]
+    if not indices:
+        raise ValueError(f"sweeps is empty; the run has {n_sweeps} sweep(s).")
+    if len(set(indices)) != len(indices):
+        raise ValueError(f"sweeps repeats a sweep index: {indices}.")
+    return indices
