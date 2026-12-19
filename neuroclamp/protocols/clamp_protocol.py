@@ -261,6 +261,22 @@ class _RampProtocol(ClampProtocol):
             raise ValueError("stimulus_duration must not be zero for a ramp.")
 
 
+@dataclass(frozen=True)
+class _StimulusWindow:
+    """Where in a sweep a filling waveform runs.
+
+    Attributes:
+        mask: Boolean mask of the sweep's samples in the stimulus window.
+        onset_s: Time of each of those samples in seconds from the stimulus
+            onset.
+        duration_ms: Duration of the window in ms.
+    """
+
+    mask: np.ndarray
+    onset_s: np.ndarray
+    duration_ms: float
+
+
 @dataclass(frozen=True, eq=False, kw_only=True)
 class _FillingProtocol(ClampProtocol):
     """A waveform that fills the rest of the sweep when its duration is 0."""
@@ -272,23 +288,22 @@ class _FillingProtocol(ClampProtocol):
             return (self.pre_stimulus_duration, self._sweep_ms)
         return super().stimulus_window_ms
 
-    def _filled_window(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
-        """Return a zero sweep and where in it the waveform runs.
+    def _filled_window(self) -> _StimulusWindow:
+        """Return where in the sweep the waveform runs.
 
         Returns:
-            Tuple of (zero array with one value per sample, boolean mask of
-            the samples in the stimulus window, time of each of those samples
-            in seconds from the stimulus onset, stimulus duration in ms).
+            The stimulus window, which runs to the end of the sweep when the
+            stimulus duration is 0.
         """
         duration = self.stimulus_duration
         if duration == 0.0:
             duration = self._sweep_ms - self.pre_stimulus_duration
-        num_points, time_array = _calculate_time_parameters(
+        _, time_array = _calculate_time_parameters(
             self._sweep_ms, self.sampling_frequency
         )
         mask = _apply_time_window(time_array, self.pre_stimulus_duration, duration)
         onset_s = (time_array[mask] - self.pre_stimulus_duration) / 1000.0
-        return np.zeros(num_points), mask, onset_s, duration
+        return _StimulusWindow(mask=mask, onset_s=onset_s, duration_ms=duration)
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -412,9 +427,10 @@ class SinusoidalProtocol(_FillingProtocol):
         Returns:
             Array of shape ``(1, n_samples)``.
         """
-        current, mask, onset_s, _ = self._filled_window()
-        current[mask] = self.dc_offset + self.amplitude * np.sin(
-            2 * np.pi * self.frequency * onset_s
+        window = self._filled_window()
+        current = np.zeros(window.mask.size)
+        current[window.mask] = self.dc_offset + self.amplitude * np.sin(
+            2 * np.pi * self.frequency * window.onset_s
         )
         return current[np.newaxis]
 
@@ -444,12 +460,13 @@ class ChirpProtocol(_FillingProtocol):
         Returns:
             Array of shape ``(1, n_samples)``.
         """
-        current, mask, onset_s, duration_ms = self._filled_window()
+        window = self._filled_window()
+        current = np.zeros(window.mask.size)
         # phi=-90 converts scipy's cosine chirp to a sine chirp (sin = cos(x - 90°))
-        current[mask] = self.dc_offset + self.amplitude * chirp(
-            onset_s,
+        current[window.mask] = self.dc_offset + self.amplitude * chirp(
+            window.onset_s,
             f0=self.start_frequency,
-            t1=duration_ms / 1000.0,
+            t1=window.duration_ms / 1000.0,
             f1=self.end_frequency,
             method="linear",
             phi=-90,
@@ -490,10 +507,11 @@ class NoiseProtocol(_FillingProtocol):
         Returns:
             Array of shape ``(1, n_samples)``.
         """
-        current, mask, _, _ = self._filled_window()
+        window = self._filled_window()
+        current = np.zeros(window.mask.size)
         rng = np.random.default_rng(self.seed)
-        current[mask] = rng.normal(
-            self.mean_current, self.std_current, int(np.sum(mask))
+        current[window.mask] = rng.normal(
+            self.mean_current, self.std_current, int(np.sum(window.mask))
         )
         return current[np.newaxis]
 
