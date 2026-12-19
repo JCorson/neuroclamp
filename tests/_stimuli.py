@@ -1,9 +1,11 @@
-"""Shared helper: single-sweep step stimuli built from the protocol records.
+"""Shared helpers: stimuli built from the protocol records.
 
 Many simulation tests need one current or voltage step rather than a family
-of sweeps. These helpers build a single-level ``CurrentStepProtocol`` or
-``VoltageStepProtocol`` and return its one sweep as a 1-D array, ready to pass
-to ``simulate_current_clamp`` or ``simulate_voltage_clamp``.
+of sweeps. ``current_step`` and ``voltage_step`` build a single-level
+``CurrentStepProtocol`` or ``VoltageStepProtocol`` and return its one sweep as
+a 1-D array, ready to pass to ``simulate_current_clamp`` or
+``simulate_voltage_clamp``. ``timing`` and ``expected_length`` serve the
+waveform tests of the records.
 """
 
 import numpy as np
@@ -75,3 +77,41 @@ def voltage_step(
         max_stimulus=level,
         stimulus_step=0.0,
     ).stimulus[0]
+
+
+def timing(
+    stimulus_ms: float,
+    pre_ms: float = 0.0,
+    post_ms: float = 0.0,
+    sampling_frequency: float = SIM_SAMPLING_FREQ,
+) -> dict[str, float]:
+    """Return the timing fields of a protocol record.
+
+    Args:
+        stimulus_ms: Stimulus duration in ms.
+        pre_ms: Pre-stimulus duration in ms.
+        post_ms: Post-stimulus duration in ms.
+        sampling_frequency: Sampling frequency in Hz.
+
+    Returns:
+        Keyword arguments for a protocol record.
+    """
+    return {
+        "sampling_frequency": sampling_frequency,
+        "pre_stimulus_duration": pre_ms,
+        "stimulus_duration": stimulus_ms,
+        "post_stimulus_duration": post_ms,
+    }
+
+
+def expected_length(duration: float, sampling_frequency: float) -> int:
+    """Return the number of samples in a sweep, both ends included.
+
+    Args:
+        duration: Sweep duration in ms.
+        sampling_frequency: Sampling frequency in Hz.
+
+    Returns:
+        Number of samples.
+    """
+    return int(duration / (1000.0 / sampling_frequency)) + 1

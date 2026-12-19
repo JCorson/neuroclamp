@@ -136,7 +136,7 @@ def test_single_step_stimulus_is_a_rectangular_step() -> None:
     t = protocol.time_ms
     assert sweep.shape == (int(TOTAL * FS / 1000.0) + 1,)
     np.testing.assert_array_equal(sweep[t < PRE], 0.0)
-    np.testing.assert_array_equal(sweep[(t > PRE) & (t < PRE + STIM)], 3.0)
+    np.testing.assert_array_equal(sweep[(t >= PRE) & (t <= PRE + STIM)], 3.0)
     np.testing.assert_array_equal(sweep[t > PRE + STIM], 0.0)
     assert protocol.step_levels == (3.0,)
 

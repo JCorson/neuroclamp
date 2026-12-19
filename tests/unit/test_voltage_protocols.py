@@ -4,6 +4,8 @@ Each test builds a record and checks the shape of its single sweep. The
 records' parameter checks are tested in ``test_clamp_protocol.py``.
 """
 
+from functools import partial
+
 import numpy as np
 import pytest
 
@@ -12,61 +14,27 @@ from neuroclamp import (
     VoltageRampProtocol,
     VoltageStepProtocol,
 )
+from tests._stimuli import expected_length, timing
 
 FS = 10_000.0  # Hz
 
-
-def _timing(
-    stimulus_ms: float,
-    pre_ms: float = 0.0,
-    post_ms: float = 0.0,
-    sampling_frequency: float = FS,
-) -> dict[str, float]:
-    """Return the timing fields of a protocol record.
-
-    Args:
-        stimulus_ms: Stimulus duration in ms.
-        pre_ms: Pre-stimulus duration in ms.
-        post_ms: Post-stimulus duration in ms.
-        sampling_frequency: Sampling frequency in Hz.
-
-    Returns:
-        Keyword arguments for a protocol record.
-    """
-    return {
-        "sampling_frequency": sampling_frequency,
-        "pre_stimulus_duration": pre_ms,
-        "stimulus_duration": stimulus_ms,
-        "post_stimulus_duration": post_ms,
-    }
+# Timing fields at FS unless a test passes its own sampling frequency.
+_timing = partial(timing, sampling_frequency=FS)
 
 
-def _expected_length(duration: float, sampling_frequency: float = FS) -> int:
-    """Return the number of samples in a sweep, both ends included.
-
-    Args:
-        duration: Sweep duration in ms.
-        sampling_frequency: Sampling frequency in Hz.
-
-    Returns:
-        Number of samples.
-    """
-    return int(duration / (1000.0 / sampling_frequency)) + 1
-
-
-def _step(level: float, holding: float = -70.0, **timing: float) -> VoltageStepProtocol:
+def _step(level: float, holding: float = -70.0, **window: float) -> VoltageStepProtocol:
     """Return a single-level voltage step record.
 
     Args:
         level: Step voltage in mV.
         holding: Holding voltage in mV.
-        **timing: Arguments for ``_timing``.
+        **window: Arguments for ``_timing``.
 
     Returns:
         The step protocol.
     """
     return VoltageStepProtocol(
-        **_timing(**timing),
+        **_timing(**window),
         holding_voltage=holding,
         min_stimulus=level,
         max_stimulus=level,
@@ -75,7 +43,7 @@ def _step(level: float, holding: float = -70.0, **timing: float) -> VoltageStepP
 
 
 def _ramp(
-    start: float, end: float, holding: float = -70.0, **timing: float
+    start: float, end: float, holding: float = -70.0, **window: float
 ) -> VoltageRampProtocol:
     """Return a voltage ramp record.
 
@@ -83,13 +51,13 @@ def _ramp(
         start: Voltage at the start of the ramp in mV.
         end: Voltage at the end of the ramp in mV.
         holding: Holding voltage in mV.
-        **timing: Arguments for ``_timing``.
+        **window: Arguments for ``_timing``.
 
     Returns:
         The ramp protocol.
     """
     return VoltageRampProtocol(
-        **_timing(**timing),
+        **_timing(**window),
         holding_voltage=holding,
         start_voltage=start,
         end_voltage=end,
@@ -101,7 +69,7 @@ def _pulse_train(
     interval: float,
     amplitude: float,
     holding: float = -70.0,
-    **timing: float,
+    **window: float,
 ) -> VoltagePulseTrainProtocol:
     """Return a voltage pulse train record.
 
@@ -110,13 +78,13 @@ def _pulse_train(
         interval: Interval between pulse starts in ms.
         amplitude: Pulse voltage in mV.
         holding: Holding voltage between pulses in mV.
-        **timing: Arguments for ``_timing``.
+        **window: Arguments for ``_timing``.
 
     Returns:
         The pulse train protocol.
     """
     return VoltagePulseTrainProtocol(
-        **_timing(**timing),
+        **_timing(**window),
         holding_voltage=holding,
         pulse_amplitude=amplitude,
         pulse_width=width,
@@ -134,7 +102,7 @@ def test_step_filling_the_sweep() -> None:
     voltage = _step(-30.0, stimulus_ms=10.0).stimulus[0]
 
     assert np.allclose(voltage, -30.0)
-    assert len(voltage) == _expected_length(10.0)
+    assert len(voltage) == expected_length(10.0, FS)
 
 
 def test_step_with_delay_and_holding() -> None:
@@ -159,7 +127,7 @@ def test_ramp_filling_the_sweep() -> None:
 
     assert np.isclose(voltage[0], -80.0, atol=1e-10)
     assert np.isclose(voltage[-1], 40.0, atol=1e-10)
-    assert len(voltage) == _expected_length(10.0)
+    assert len(voltage) == expected_length(10.0, FS)
 
 
 def test_ramp_with_delay() -> None:
@@ -192,7 +160,7 @@ def test_pulse_train_values() -> None:
     """A pulse train is either the holding voltage or the pulse voltage."""
     voltage = _pulse_train(2.0, 5.0, 0.0, stimulus_ms=20.0).stimulus[0]
 
-    assert len(voltage) == _expected_length(20.0)
+    assert len(voltage) == expected_length(20.0, FS)
     for value in np.unique(voltage):
         assert np.isclose(value, -70.0) or np.isclose(value, 0.0, atol=1e-10)
 
@@ -242,7 +210,7 @@ def test_every_waveform_is_a_finite_sweep_of_the_right_length() -> None:
     for protocol in protocols:
         voltage = protocol.stimulus[0]
         assert np.all(np.isfinite(voltage))
-        assert len(voltage) == _expected_length(duration)
+        assert len(voltage) == expected_length(duration, FS)
 
 
 @pytest.mark.parametrize("sampling_frequency", [1000.0, 10_000.0, 100_000.0])
@@ -256,7 +224,7 @@ def test_sweep_length_follows_the_sampling_frequency(
     """
     protocol = _step(-20.0, stimulus_ms=3.0, sampling_frequency=sampling_frequency)
 
-    assert len(protocol.stimulus[0]) == _expected_length(3.0, sampling_frequency)
+    assert len(protocol.stimulus[0]) == expected_length(3.0, sampling_frequency)
 
 
 def test_edge_cases() -> None:

@@ -4,6 +4,8 @@ Each test builds a record and checks the shape of its single sweep. The
 records' parameter checks are tested in ``test_clamp_protocol.py``.
 """
 
+from functools import partial
+
 import numpy as np
 import pytest
 
@@ -16,60 +18,26 @@ from neuroclamp import (
     SinusoidalProtocol,
 )
 from neuroclamp.constants import SIM_SAMPLING_FREQ
+from tests._stimuli import expected_length, timing
 
 FS = 10_000.0  # Hz (10 kHz for faster testing)
 
-
-def _timing(
-    stimulus_ms: float,
-    pre_ms: float = 0.0,
-    post_ms: float = 0.0,
-    sampling_frequency: float = FS,
-) -> dict[str, float]:
-    """Return the timing fields of a protocol record.
-
-    Args:
-        stimulus_ms: Stimulus duration in ms.
-        pre_ms: Pre-stimulus duration in ms.
-        post_ms: Post-stimulus duration in ms.
-        sampling_frequency: Sampling frequency in Hz.
-
-    Returns:
-        Keyword arguments for a protocol record.
-    """
-    return {
-        "sampling_frequency": sampling_frequency,
-        "pre_stimulus_duration": pre_ms,
-        "stimulus_duration": stimulus_ms,
-        "post_stimulus_duration": post_ms,
-    }
+# Timing fields at FS unless a test passes its own sampling frequency.
+_timing = partial(timing, sampling_frequency=FS)
 
 
-def _expected_length(duration: float, sampling_frequency: float = FS) -> int:
-    """Return the number of samples in a sweep, both ends included.
-
-    Args:
-        duration: Sweep duration in ms.
-        sampling_frequency: Sampling frequency in Hz.
-
-    Returns:
-        Number of samples.
-    """
-    return int(duration / (1000.0 / sampling_frequency)) + 1
-
-
-def _step(amplitude: float, **timing: float) -> np.ndarray:
+def _step(amplitude: float, **window: float) -> np.ndarray:
     """Return the sweep of a single-level current step.
 
     Args:
         amplitude: Step amplitude in µA/cm².
-        **timing: Arguments for ``_timing``.
+        **window: Arguments for ``_timing``.
 
     Returns:
         Current in µA/cm².
     """
     return CurrentStepProtocol(
-        **_timing(**timing),
+        **_timing(**window),
         min_stimulus=amplitude,
         max_stimulus=amplitude,
         stimulus_step=0.0,
@@ -86,7 +54,7 @@ def test_step_filling_the_sweep() -> None:
     current = _step(5.0, stimulus_ms=10.0)
 
     assert np.allclose(current, 5.0)
-    assert len(current) == _expected_length(10.0)
+    assert len(current) == expected_length(10.0, FS)
 
 
 def test_step_with_delay() -> None:
@@ -118,19 +86,19 @@ def test_step_stays_between_zero_and_amplitude() -> None:
 # =============================================================================
 
 
-def _ramp(start: float, end: float, **timing: float) -> CurrentRampProtocol:
+def _ramp(start: float, end: float, **window: float) -> CurrentRampProtocol:
     """Return a current ramp record.
 
     Args:
         start: Current at the start of the ramp in µA/cm².
         end: Current at the end of the ramp in µA/cm².
-        **timing: Arguments for ``_timing``.
+        **window: Arguments for ``_timing``.
 
     Returns:
         The ramp protocol.
     """
     return CurrentRampProtocol(
-        **_timing(**timing), start_current=start, end_current=end
+        **_timing(**window), start_current=start, end_current=end
     )
 
 
@@ -140,7 +108,7 @@ def test_ramp_filling_the_sweep() -> None:
 
     assert np.isclose(current[0], 0.0, atol=1e-10)
     assert np.isclose(current[-1], 5.0, atol=1e-10)
-    assert len(current) == _expected_length(10.0)
+    assert len(current) == expected_length(10.0, FS)
 
 
 def test_ramp_with_delay() -> None:
@@ -181,7 +149,7 @@ def test_ramp_decreasing() -> None:
 
 
 def _pulse_train(
-    width: float, interval: float, amplitude: float, **timing: float
+    width: float, interval: float, amplitude: float, **window: float
 ) -> CurrentPulseTrainProtocol:
     """Return a current pulse train record.
 
@@ -189,13 +157,13 @@ def _pulse_train(
         width: Pulse width in ms.
         interval: Interval between pulse starts in ms.
         amplitude: Pulse amplitude in µA/cm².
-        **timing: Arguments for ``_timing``.
+        **window: Arguments for ``_timing``.
 
     Returns:
         The pulse train protocol.
     """
     return CurrentPulseTrainProtocol(
-        **_timing(**timing),
+        **_timing(**window),
         pulse_amplitude=amplitude,
         pulse_width=width,
         pulse_interval=interval,
@@ -206,7 +174,7 @@ def test_pulse_train_values() -> None:
     """A pulse train is either 0 or the pulse amplitude."""
     current = _pulse_train(2.0, 5.0, 4.0, stimulus_ms=20.0).stimulus[0]
 
-    assert len(current) == _expected_length(20.0)
+    assert len(current) == expected_length(20.0, FS)
     for value in np.unique(current):
         assert np.isclose(value, 0.0, atol=1e-10) or np.isclose(value, 4.0)
 
@@ -245,7 +213,7 @@ def test_pulse_train_runs_to_the_end_of_the_sweep() -> None:
 
 
 def _sine(
-    dc_offset: float, amplitude: float, frequency: float, **timing: float
+    dc_offset: float, amplitude: float, frequency: float, **window: float
 ) -> np.ndarray:
     """Return the sweep of a sinusoidal current.
 
@@ -253,13 +221,13 @@ def _sine(
         dc_offset: DC offset in µA/cm².
         amplitude: Sine amplitude in µA/cm².
         frequency: Sine frequency in Hz.
-        **timing: Arguments for ``_timing``.
+        **window: Arguments for ``_timing``.
 
     Returns:
         Current in µA/cm².
     """
     return SinusoidalProtocol(
-        **_timing(**timing),
+        **_timing(**window),
         dc_offset=dc_offset,
         amplitude=amplitude,
         frequency=frequency,
@@ -270,7 +238,7 @@ def test_sinusoid_offset_and_amplitude() -> None:
     """A sinusoid oscillates about its DC offset with twice its amplitude as range."""
     current = _sine(2.0, 1.0, 100.0, stimulus_ms=10.0)
 
-    assert len(current) == _expected_length(10.0)
+    assert len(current) == expected_length(10.0, FS)
     assert np.isclose(np.mean(current), 2.0, atol=0.1)
     assert np.isclose(np.max(current) - np.min(current), 2.0, rtol=0.1)
 
@@ -305,7 +273,7 @@ def _chirp(
     amplitude: float,
     start_frequency: float,
     end_frequency: float,
-    **timing: float,
+    **window: float,
 ) -> np.ndarray:
     """Return the sweep of a chirp current.
 
@@ -314,13 +282,13 @@ def _chirp(
         amplitude: Chirp amplitude in µA/cm².
         start_frequency: Frequency at the start of the sweep in Hz.
         end_frequency: Frequency at the end of the sweep in Hz.
-        **timing: Arguments for ``_timing``.
+        **window: Arguments for ``_timing``.
 
     Returns:
         Current in µA/cm².
     """
     return ChirpProtocol(
-        **_timing(**timing),
+        **_timing(**window),
         dc_offset=dc_offset,
         amplitude=amplitude,
         start_frequency=start_frequency,
@@ -332,7 +300,7 @@ def test_chirp_offset_and_bounds() -> None:
     """A chirp oscillates about its DC offset within its amplitude."""
     current = _chirp(1.0, 0.5, 10.0, 100.0, stimulus_ms=20.0)
 
-    assert len(current) == _expected_length(20.0)
+    assert len(current) == expected_length(20.0, FS)
     assert np.isclose(np.mean(current), 1.0, atol=0.1)
     assert np.max(current) <= 1.5 + 1e-10
     assert np.min(current) >= 0.5 - 1e-10
@@ -368,20 +336,20 @@ def test_chirp_sine_phase() -> None:
 # =============================================================================
 
 
-def _noise(mean: float, std: float, seed: int, **timing: float) -> np.ndarray:
+def _noise(mean: float, std: float, seed: int, **window: float) -> np.ndarray:
     """Return the sweep of a Gaussian noise current.
 
     Args:
         mean: Mean current in µA/cm².
         std: Standard deviation in µA/cm².
         seed: Seed of the random generator.
-        **timing: Arguments for ``_timing``.
+        **window: Arguments for ``_timing``.
 
     Returns:
         Current in µA/cm².
     """
     return NoiseProtocol(
-        **_timing(**timing), mean_current=mean, std_current=std, seed=seed
+        **_timing(**window), mean_current=mean, std_current=std, seed=seed
     ).stimulus[0]
 
 
@@ -390,25 +358,25 @@ def test_noise_statistics() -> None:
     # 100 kHz gives ~1001 samples for reliable stats
     current = _noise(2.0, 0.5, 42, stimulus_ms=10.0, sampling_frequency=100_000.0)
 
-    assert len(current) == _expected_length(10.0, 100_000.0)
+    assert len(current) == expected_length(10.0, 100_000.0)
     assert np.isclose(np.mean(current), 2.0, atol=0.1)
     assert np.isclose(np.std(current), 0.5, atol=0.1)
 
 
 def test_noise_reproducibility() -> None:
     """The same seed gives the same noise."""
-    timing = {"stimulus_ms": 5.0, "sampling_frequency": SIM_SAMPLING_FREQ}
+    window = {"stimulus_ms": 5.0, "sampling_frequency": SIM_SAMPLING_FREQ}
 
     np.testing.assert_array_equal(
-        _noise(1.0, 0.2, 123, **timing), _noise(1.0, 0.2, 123, **timing)
+        _noise(1.0, 0.2, 123, **window), _noise(1.0, 0.2, 123, **window)
     )
 
 
 def test_noise_different_seeds() -> None:
     """Different seeds give different noise."""
-    timing = {"stimulus_ms": 5.0, "sampling_frequency": SIM_SAMPLING_FREQ}
+    window = {"stimulus_ms": 5.0, "sampling_frequency": SIM_SAMPLING_FREQ}
 
-    assert not np.allclose(_noise(1.0, 0.2, 1, **timing), _noise(1.0, 0.2, 2, **timing))
+    assert not np.allclose(_noise(1.0, 0.2, 1, **window), _noise(1.0, 0.2, 2, **window))
 
 
 def test_noise_distribution() -> None:
@@ -417,6 +385,88 @@ def test_noise_distribution() -> None:
 
     assert np.sum(np.abs(current) <= 1.0) / len(current) > 0.6
     assert np.sum(np.abs(current) <= 2.0) / len(current) > 0.9
+
+
+# =============================================================================
+# Stimulus window of the sinusoidal, chirp and noise waveforms
+# =============================================================================
+
+_FILL_PRE, _FILL_SWEEP = 5.0, 20.0
+
+
+def _filling(record: str, **window: float) -> tuple[np.ndarray, np.ndarray]:
+    """Return the sweep and time axis of a sinusoidal, chirp or noise record.
+
+    Args:
+        record: ``"Sinusoidal"``, ``"Chirp"`` or ``"Noise"``.
+        **window: Arguments for ``_timing``.
+
+    Returns:
+        Tuple of (current in µA/cm², time in ms).
+    """
+    protocol = {
+        "Sinusoidal": lambda: SinusoidalProtocol(
+            **_timing(**window), dc_offset=1.0, amplitude=2.0, frequency=200.0
+        ),
+        "Chirp": lambda: ChirpProtocol(
+            **_timing(**window),
+            dc_offset=1.0,
+            amplitude=2.0,
+            start_frequency=50.0,
+            end_frequency=500.0,
+        ),
+        "Noise": lambda: NoiseProtocol(
+            **_timing(**window), mean_current=1.0, std_current=2.0, seed=3
+        ),
+    }[record]()
+    return protocol.stimulus[0], protocol.time_ms
+
+
+@pytest.mark.parametrize("record", ["Sinusoidal", "Chirp", "Noise"])
+def test_zero_stimulus_duration_fills_the_rest_of_the_sweep(record: str) -> None:
+    """With a stimulus duration of 0 the waveform runs from its onset to the end.
+
+    The sine and the chirp follow their closed forms over the whole window; the
+    chirp sweeps from its start to its end frequency over that window.
+
+    Args:
+        record: The protocol record under test.
+    """
+    current, t = _filling(
+        record,
+        pre_ms=_FILL_PRE,
+        stimulus_ms=0.0,
+        post_ms=_FILL_SWEEP - _FILL_PRE,
+    )
+    before, during = t < _FILL_PRE, t >= _FILL_PRE
+    tau = (t[during] - _FILL_PRE) / 1000.0  # s from onset
+
+    assert len(current) == expected_length(_FILL_SWEEP, FS)
+    np.testing.assert_array_equal(current[before], 0.0)
+    if record == "Sinusoidal":
+        expected = 1.0 + 2.0 * np.sin(2 * np.pi * 200.0 * tau)
+        np.testing.assert_allclose(current[during], expected, atol=1e-9)
+    elif record == "Chirp":
+        sweep_s = (_FILL_SWEEP - _FILL_PRE) / 1000.0
+        phase = 50.0 * tau + (500.0 - 50.0) * tau**2 / (2 * sweep_s)
+        expected = 1.0 + 2.0 * np.sin(2 * np.pi * phase)
+        np.testing.assert_allclose(current[during], expected, atol=1e-9)
+    else:
+        assert np.all(current[during] != 0.0)
+
+
+@pytest.mark.parametrize("record", ["Sinusoidal", "Chirp", "Noise"])
+def test_waveform_stops_at_the_end_of_its_stimulus(record: str) -> None:
+    """With a post-stimulus period the waveform is 0 after the stimulus ends.
+
+    Args:
+        record: The protocol record under test.
+    """
+    current, t = _filling(record, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0)
+
+    np.testing.assert_array_equal(current[t < 5.0], 0.0)
+    np.testing.assert_array_equal(current[t > 15.0], 0.0)
+    assert np.any(current[(t >= 5.0) & (t <= 15.0)] != 0.0)
 
 
 # =============================================================================
@@ -438,7 +488,7 @@ def test_every_waveform_is_a_finite_sweep_of_the_right_length() -> None:
 
     for current in sweeps:
         assert np.all(np.isfinite(current))
-        assert len(current) == _expected_length(duration)
+        assert len(current) == expected_length(duration, FS)
 
 
 @pytest.mark.parametrize("sampling_frequency", [1000.0, 10_000.0, 100_000.0])
@@ -452,7 +502,7 @@ def test_sweep_length_follows_the_sampling_frequency(
     """
     current = _step(1.0, stimulus_ms=5.0, sampling_frequency=sampling_frequency)
 
-    assert len(current) == _expected_length(5.0, sampling_frequency)
+    assert len(current) == expected_length(5.0, sampling_frequency)
 
 
 def test_edge_cases() -> None:
