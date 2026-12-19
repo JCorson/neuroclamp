@@ -174,6 +174,30 @@ A Noise protocol built without a `seed` records the one it drew as
 of each sample; at the default 40 kHz it matches the `time` field of the
 simulation result.
 
+## Runs
+
+A `ClampRun` keeps a protocol together with the neuron it ran on, its results
+and the `ClampState` the simulation started from, so that one object carries
+everything needed to analyze a run. Run the protocol's stimulus with
+`simulate_current_clamp` or `simulate_voltage_clamp` and pass the result:
+
+```python
+protocol = neuroclamp.build_current_protocol(
+    "Step", min_stimulus=0.0, max_stimulus=20.0, stimulus_step=5.0
+)
+results = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus)
+run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
+```
+
+`initial_state` is optional; pass the state given to the runner, if any.
+`run.results` is a read-only copy with one row per sweep, so `run.results[i]`
+lines up with `protocol.step_levels[i]`; a single-sweep result from a 1-D
+stimulus is stored as one row. The record raises `ValueError` if the results
+do not have one sweep per protocol sweep, one sample per stimulus sample, or
+the protocol's time axis; the time-axis check rejects a protocol built at a
+sampling frequency other than the simulator's 40 kHz, the builders' default.
+It does not check the clamp mode or the neuron the results came from.
+
 ## Analysis
 
 The `neuroclamp.analysis` subpackage turns a recorded trace into physiological

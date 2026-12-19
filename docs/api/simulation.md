@@ -1,7 +1,8 @@
 # Simulation
 
-The current- and voltage-clamp runners and their structured-array result type,
-plus the electrochemistry and equilibrium helpers.
+The current- and voltage-clamp runners, their structured-array result type and
+the run record that keeps a protocol with its results, plus the
+electrochemistry and equilibrium helpers.
 
 ## Runners
 
@@ -18,6 +19,10 @@ plus the electrochemistry and equilibrium helpers.
 ::: neuroclamp.ClampState
 
 ::: neuroclamp.final_state
+
+## Run record
+
+::: neuroclamp.ClampRun
 
 ## Electrochemistry and equilibrium
 
