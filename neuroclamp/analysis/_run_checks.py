@@ -1,15 +1,26 @@
-"""Checks shared by the analyses that take a :class:`~neuroclamp.ClampRun`."""
+"""Checks shared by the analyses that take a :class:`~neuroclamp.ClampRun`.
+
+Each check raises with a message that names what the run lacks, so a caller can
+show it as it is.
+"""
 
 from __future__ import annotations
 
 import operator
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, SupportsIndex
+from typing import TYPE_CHECKING, SupportsIndex, cast
 
 from neuroclamp.constants import CURRENT_CLAMP
+from neuroclamp.protocols.clamp_protocol import ClampProtocol
 
 if TYPE_CHECKING:
     from neuroclamp.runs import ClampRun
+
+# Shortest stimulus, in ms, that a voltage-clamp analysis measures. The
+# steady-state current is the mean over the last 10% of the stimulus window, and
+# the kinetic fits need samples after the peak; at the simulator's 40 kHz a 1 ms
+# stimulus gives 40 samples, 4 of them in the steady-state window.
+MIN_STEP_MS = 1.0
 
 
 def _require_current_clamp(run: ClampRun, analysis: str) -> None:
@@ -91,3 +102,77 @@ def _check_sweeps(run: ClampRun, sweeps: Iterable[SupportsIndex] | None) -> list
     if len(set(indices)) != len(indices):
         raise ValueError(f"sweeps repeats a sweep index: {indices}.")
     return indices
+
+
+def require_protocol(
+    run: ClampRun, protocol_type: type[ClampProtocol], analysis: str
+) -> None:
+    """Check that the run's protocol is of the type the analysis reads.
+
+    Args:
+        run: The run to check.
+        protocol_type: The protocol record class the analysis needs.
+        analysis: The analysis, as the subject of the message (for example
+            ``"An I-V curve"``).
+
+    Raises:
+        ValueError: If ``run.protocol`` is not a *protocol_type*.
+    """
+    protocol = run.protocol
+    if not isinstance(protocol, protocol_type):
+        raise ValueError(
+            f"{analysis} needs a {protocol_type.clamp_mode} "
+            f"{protocol_type.protocol_type} run, not a {protocol.clamp_mode} "
+            f"{protocol.protocol_type} run."
+        )
+
+
+def require_sweeps(run: ClampRun, minimum: int, analysis: str) -> None:
+    """Check that the run has enough sweeps for the analysis.
+
+    Args:
+        run: The run to check.
+        minimum: The fewest sweeps the analysis needs.
+        analysis: The analysis, as the subject of the message.
+
+    Raises:
+        ValueError: If the run has fewer than *minimum* sweeps.
+    """
+    n_sweeps = run.protocol.n_sweeps
+    if n_sweeps < minimum:
+        raise ValueError(
+            f"{analysis} needs at least {minimum} sweeps, but the run has {n_sweeps}."
+        )
+
+
+def require_step_length(run: ClampRun, analysis: str) -> None:
+    """Check that the run's stimulus is long enough to reach a steady state.
+
+    Args:
+        run: The run to check.
+        analysis: The analysis, as the subject of the message.
+
+    Raises:
+        ValueError: If the stimulus is shorter than :data:`MIN_STEP_MS`.
+    """
+    duration = run.protocol.stimulus_duration
+    if duration < MIN_STEP_MS:
+        raise ValueError(
+            f"{analysis} needs a stimulus of at least {MIN_STEP_MS:g} ms to "
+            f"reach a steady state, but the run's lasts {duration:g} ms."
+        )
+
+
+def step_levels(run: ClampRun) -> tuple[float, ...]:
+    """Return the level of each sweep of a stepped protocol.
+
+    Call it only after :func:`require_protocol` has checked for a stepped
+    protocol, whose sweeps all have a level.
+
+    Args:
+        run: A run of a stepped protocol.
+
+    Returns:
+        The level of each sweep, in sweep order.
+    """
+    return cast("tuple[float, ...]", run.protocol.step_levels)
