@@ -419,7 +419,12 @@ def test_spontaneous_firing_spike_onset_decides_not_the_peak(
 def test_spontaneous_firing_start_is_exclusive(
     hh_model: Neuron, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A spike whose threshold time equals the stimulus start is not counted."""
+    """A spike whose threshold time equals the stimulus start is not counted.
+
+    Detection interpolates the threshold time between samples, so no synthetic
+    trace puts it exactly on the stimulus start; the spike analysis is replaced
+    with one whose threshold time is set to the start and to just before it.
+    """
     run = _run(hh_model, [[], [30.0], []])
     start = run.protocol.stimulus_window_ms[0]
     ap = analyze_run_aps(run, [1]).per_sweep[0]

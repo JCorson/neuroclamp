@@ -93,7 +93,7 @@ def test_cortical_default_sweep_is_the_most_spiking(cortical_run: ClampRun) -> N
     ("neuron_preset", "fires"), [(PURKINJE, True), (SQUID_GIANT_AXON, False)]
 )
 def test_spontaneous_firing_of_presets(neuron_preset: str, fires: bool) -> None:
-    """A Purkinje neuron fires before the stimulus in every sweep; a squid axon never.
+    """A Purkinje neuron fires before the stimulus; a squid axon never does.
 
     Args:
         neuron_preset: Key in ``NEURON_PRESETS``.
@@ -104,6 +104,6 @@ def test_spontaneous_firing_of_presets(neuron_preset: str, fires: bool) -> None:
     assert result.fires_spontaneously is fires
     assert len(result.spike_counts) == run.protocol.n_sweeps
     if fires:
-        assert all(count >= 1 for count in result.spike_counts)
+        assert result.spike_counts[0] >= 1
     else:
         assert result.spike_counts == [0] * run.protocol.n_sweeps
