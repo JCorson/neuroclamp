@@ -35,7 +35,7 @@ from neuroclamp.analysis.passive_properties import (
 from neuroclamp.clamp_simulations import simulate_current_clamp
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
-from neuroclamp.protocols.current import step_current
+from neuroclamp.protocols.clamp_protocol import CurrentStepProtocol
 
 #: Injected current amplitude in µA/cm².  Negative (hyperpolarizing) to avoid
 #: activating any residual conductances.  Small enough to stay well below the
@@ -103,15 +103,16 @@ def run_membrane_test(neuron: Neuron) -> PassiveProperties | None:
     # circuit regardless of which gated channels the original neuron carried.
     passive_neuron = dataclasses.replace(neuron, channels=passive_channels, v_rest=e_l)
 
-    total_ms = MEMBRANE_TEST_PRE_MS + MEMBRANE_TEST_STEP_MS + MEMBRANE_TEST_POST_MS
-    stimulus = step_current(
-        duration=total_ms,
-        current_amplitude=MEMBRANE_TEST_CURRENT,
-        step_start=MEMBRANE_TEST_PRE_MS,
-        step_duration=MEMBRANE_TEST_STEP_MS,
+    protocol = CurrentStepProtocol(
         sampling_frequency=SIM_SAMPLING_FREQ,
+        pre_stimulus_duration=MEMBRANE_TEST_PRE_MS,
+        stimulus_duration=MEMBRANE_TEST_STEP_MS,
+        post_stimulus_duration=MEMBRANE_TEST_POST_MS,
+        min_stimulus=MEMBRANE_TEST_CURRENT,
+        max_stimulus=MEMBRANE_TEST_CURRENT,
+        stimulus_step=0.0,
     )
-    result = simulate_current_clamp(passive_neuron, stimulus)
+    result = simulate_current_clamp(passive_neuron, protocol.stimulus[0])
     # Use an extended fit window (150 ms) because the passive-only simulation
     # has no gating-variable relaxations to distort the fit, and Purkinje
     # cells have τ_m ≈ 50 ms requiring ≥3×τ_m in the fit window.

@@ -36,14 +36,16 @@ def _run_chirp_profile(neuron, amplitude: float):
     Returns:
         Tuple of (ImpedanceProfile or None, voltage trace array in mV).
     """
-    stimulus = neuroclamp.chirp_current(
-        duration=_DURATION_MS,
+    stimulus = neuroclamp.ChirpProtocol(
+        sampling_frequency=SIM_SAMPLING_FREQ,
+        pre_stimulus_duration=0.0,
+        stimulus_duration=_DURATION_MS,
+        post_stimulus_duration=0.0,
         dc_offset=0.0,
         amplitude=amplitude,
         start_frequency=_F_START,
         end_frequency=_F_END,
-        sampling_frequency=SIM_SAMPLING_FREQ,
-    )
+    ).stimulus[0]
     result = neuroclamp.simulate_current_clamp(neuron, stimulus)
     time = np.asarray(result["time"])
     voltage = np.asarray(result["voltage"])

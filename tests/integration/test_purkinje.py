@@ -18,7 +18,7 @@ from neuroclamp.clamp_simulations import simulate_current_clamp
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_purkinje
-from neuroclamp.protocols import step_current
+from tests._stimuli import current_step
 from tests.integration._ap_shape import assert_ap_shape
 
 # ---------------------------------------------------------------------------
@@ -101,11 +101,7 @@ def test_inar_column_present_in_simulation(pk_neuron: Neuron) -> None:
     resurgent sodium current is tracked in the output structured array.
     Ref: Raman & Bean (1997), Neuron 19:881.
     """
-    protocol = step_current(
-        duration=50.0,
-        current_amplitude=5.0,
-        sampling_frequency=SIM_SAMPLING_FREQ,
-    )
+    protocol = current_step(5.0, stimulus_ms=50.0, sampling_frequency=SIM_SAMPLING_FREQ)
     result = simulate_current_clamp(pk_neuron, current_external=protocol)
     assert "INaR" in result.dtype.names, (
         "Expected 'INaR' column in simulation output — make_inar_channel may "
@@ -145,11 +141,11 @@ def test_suprathreshold_fires_action_potential(pk_neuron: Neuron) -> None:
     support normal AP generation.  Peak must exceed +20 mV and the cell
     must repolarize below −50 mV after the peak.
     """
-    protocol = step_current(
-        duration=50.0,
-        current_amplitude=5.0,
-        step_start=10.0,
-        step_duration=5.0,
+    protocol = current_step(
+        5.0,
+        pre_ms=10.0,
+        stimulus_ms=5.0,
+        post_ms=35.0,
         sampling_frequency=SIM_SAMPLING_FREQ,
     )
     result = simulate_current_clamp(pk_neuron, current_external=protocol)
@@ -172,11 +168,11 @@ def test_complex_spiking_with_strong_stimulus(pk_neuron: Neuron) -> None:
     the Ca²⁺/IKCa interaction characteristic of Purkinje sustained firing.
     Ref: De Schutter & Bower (1994), J. Neurophysiol. 71:375.
     """
-    protocol = step_current(
-        duration=200.0,
-        current_amplitude=10.0,
-        step_start=0.0,
-        step_duration=180.0,
+    protocol = current_step(
+        10.0,
+        pre_ms=0.0,
+        stimulus_ms=180.0,
+        post_ms=20.0,
         sampling_frequency=SIM_SAMPLING_FREQ,
     )
     result = simulate_current_clamp(pk_neuron, current_external=protocol)

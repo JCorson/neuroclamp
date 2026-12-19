@@ -35,8 +35,8 @@ from neuroclamp.clamp_simulations import simulate_current_clamp, simulate_voltag
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_dopaminergic, make_squid_giant_axon
-from neuroclamp.protocols import step_current, step_voltage
 from neuroclamp.rates import Const, Hill
+from tests._stimuli import current_step, voltage_step
 
 
 def _hh_with(*extras: IonChannel, **overrides: Any) -> Neuron:
@@ -56,12 +56,8 @@ def _hh_with(*extras: IonChannel, **overrides: Any) -> Neuron:
 
 def test_current_clamp_no_additional_channels_identical_columns(hh_model):
     """simulate_current_clamp with no additional channels has exact classic columns."""
-    stim = step_current(
-        duration=10.0,
-        current_amplitude=10.0,
-        step_start=2.0,
-        step_duration=5.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=2.0, stimulus_ms=5.0, post_ms=3.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(hh_model, stim)
     expected = {
@@ -82,11 +78,11 @@ def test_current_clamp_no_additional_channels_identical_columns(hh_model):
 
 def test_voltage_clamp_no_additional_channels_identical_columns(hh_model):
     """simulate_voltage_clamp with no additional channels has exact classic columns."""
-    prot = step_voltage(
-        duration=10.0,
-        voltage_amplitude=0.0,
-        step_start=2.0,
-        step_duration=5.0,
+    prot = voltage_step(
+        0.0,
+        pre_ms=2.0,
+        stimulus_ms=5.0,
+        post_ms=3.0,
         holding_voltage=-70.0,
         sampling_frequency=40000.0,
     )
@@ -109,12 +105,8 @@ def test_voltage_clamp_no_additional_channels_identical_columns(hh_model):
 
 def test_current_clamp_empty_neuron_holds_v_rest():
     """A Neuron with no channels has no membrane currents; voltage stays at v_rest."""
-    stim = step_current(
-        duration=5.0,
-        current_amplitude=0.0,
-        step_start=1.0,
-        step_duration=1.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        0.0, pre_ms=1.0, stimulus_ms=1.0, post_ms=3.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(Neuron(), stim)
     expected = np.full_like(result["voltage"], Neuron().v_rest)
@@ -124,12 +116,8 @@ def test_current_clamp_empty_neuron_holds_v_rest():
 def test_current_clamp_with_ih_extra_columns():
     """Current clamp with h channel adds Ih and r columns."""
     neuron = _hh_with(make_ih_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -140,12 +128,8 @@ def test_current_clamp_with_ih_extra_columns():
 def test_current_clamp_ih_gating_variable_in_bounds():
     """Ih gating variable r stays in [0, 1] during current clamp."""
     neuron = _hh_with(make_ih_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=20.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result["r"].min() >= 0.0
@@ -155,11 +139,11 @@ def test_current_clamp_ih_gating_variable_in_bounds():
 def test_voltage_clamp_with_ih_extra_columns():
     """Voltage clamp with h channel adds Ih and r columns."""
     neuron = _hh_with(make_ih_channel())
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=-40.0,
-        step_start=5.0,
-        step_duration=10.0,
+    prot = voltage_step(
+        -40.0,
+        pre_ms=5.0,
+        stimulus_ms=10.0,
+        post_ms=5.0,
         holding_voltage=-70.0,
         sampling_frequency=40000.0,
     )
@@ -172,11 +156,11 @@ def test_voltage_clamp_with_ih_extra_columns():
 def test_voltage_clamp_total_current_includes_ih():
     """total_current includes Ih contribution: I_total == I_Na + I_K + I_L + I_Ih."""
     neuron = _hh_with(make_ih_channel())
-    prot = step_voltage(
-        duration=10.0,
-        voltage_amplitude=-40.0,
-        step_start=2.0,
-        step_duration=5.0,
+    prot = voltage_step(
+        -40.0,
+        pre_ms=2.0,
+        stimulus_ms=5.0,
+        post_ms=3.0,
         holding_voltage=-70.0,
         sampling_frequency=40000.0,
     )
@@ -203,12 +187,8 @@ def test_multiple_optional_channels_coexist():
         reversal_spec=NernstSpec(IonSpecies.POTASSIUM),
     )
     neuron = _hh_with(ch1, ch2)
-    stim = step_current(
-        duration=10.0,
-        current_amplitude=5.0,
-        step_start=2.0,
-        step_duration=5.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        5.0, pre_ms=2.0, stimulus_ms=5.0, post_ms=3.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -221,12 +201,8 @@ def test_multiple_optional_channels_coexist():
 def test_current_clamp_with_ika_extra_columns():
     """Current clamp with Ka channel adds IKa, a, and b columns."""
     neuron = _hh_with(make_ika_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -238,12 +214,8 @@ def test_current_clamp_with_ika_extra_columns():
 def test_current_clamp_ika_gating_in_bounds():
     """IKa gating variables a and b stay in [0, 1] during current clamp."""
     neuron = _hh_with(make_ika_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=20.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result["a"].min() >= 0.0
@@ -255,11 +227,11 @@ def test_current_clamp_ika_gating_in_bounds():
 def test_voltage_clamp_with_ika_extra_columns():
     """Voltage clamp with Ka channel adds IKa, a, and b columns."""
     neuron = _hh_with(make_ika_channel())
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
+    prot = voltage_step(
+        0.0,
+        pre_ms=5.0,
+        stimulus_ms=10.0,
+        post_ms=5.0,
         holding_voltage=-70.0,
         sampling_frequency=40000.0,
     )
@@ -273,12 +245,8 @@ def test_voltage_clamp_with_ika_extra_columns():
 def test_ika_and_ih_coexist():
     """Ka and h channels can coexist and each contributes its columns."""
     neuron = _hh_with(make_ika_channel(), make_ih_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -301,12 +269,8 @@ def test_current_clamp_with_ikv31():
 def test_current_clamp_with_inap_extra_columns():
     """Current clamp with INaP channel exposes both p and sNaP gating columns."""
     neuron = _hh_with(make_inap_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -318,11 +282,11 @@ def test_current_clamp_with_inap_extra_columns():
 def test_voltage_clamp_with_inap_extra_columns():
     """Voltage clamp with NaP channel adds INaP and p columns."""
     neuron = _hh_with(make_inap_channel())
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
+    prot = voltage_step(
+        0.0,
+        pre_ms=5.0,
+        stimulus_ms=10.0,
+        post_ms=5.0,
         holding_voltage=-70.0,
         sampling_frequency=40000.0,
     )
@@ -335,12 +299,8 @@ def test_voltage_clamp_with_inap_extra_columns():
 def test_current_clamp_inap_gating_in_bounds():
     """INaP gating variable p stays in [0, 1] during current clamp."""
     neuron = _hh_with(make_inap_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=20.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result["p"].min() >= 0.0
@@ -350,12 +310,8 @@ def test_current_clamp_inap_gating_in_bounds():
 def test_current_clamp_inap_slow_inactivation_gating_in_bounds():
     """Both p and sNaP gates stay in [0, 1] during current clamp."""
     neuron = _hh_with(make_inap_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=20.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result["p"].min() >= 0.0
@@ -367,12 +323,8 @@ def test_current_clamp_inap_slow_inactivation_gating_in_bounds():
 def test_current_clamp_with_inar_extra_columns():
     """Current clamp with NaR channel adds INaR, s, and hr columns."""
     neuron = _hh_with(make_inar_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -384,11 +336,11 @@ def test_current_clamp_with_inar_extra_columns():
 def test_voltage_clamp_with_inar_extra_columns():
     """Voltage clamp with NaR channel adds INaR, s, and hr columns."""
     neuron = _hh_with(make_inar_channel())
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
+    prot = voltage_step(
+        0.0,
+        pre_ms=5.0,
+        stimulus_ms=10.0,
+        post_ms=5.0,
         holding_voltage=-70.0,
         sampling_frequency=40000.0,
     )
@@ -402,12 +354,8 @@ def test_voltage_clamp_with_inar_extra_columns():
 def test_current_clamp_inar_gating_in_bounds():
     """INaR gating variables s and hr stay in [0, 1] during current clamp."""
     neuron = _hh_with(make_inar_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=20.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result["s"].min() >= 0.0
@@ -419,12 +367,8 @@ def test_current_clamp_inar_gating_in_bounds():
 def test_inap_and_inar_coexist():
     """NaP and NaR channels can coexist and each contributes columns."""
     neuron = _hh_with(make_inap_channel(), make_inar_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -444,12 +388,8 @@ def test_inap_slow_inactivation_and_inar_no_gate_collision():
     avoid aliasing with :func:`make_inar_channel`'s activation gate.
     """
     neuron = _hh_with(make_inap_channel(), make_inar_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -470,12 +410,8 @@ def test_all_additional_channels_coexist():
         make_ikca_channel(),
         calcium_dynamics=CalciumDynamics(),
     )
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -496,12 +432,8 @@ def test_all_additional_channels_coexist():
 def test_current_clamp_with_im_extra_columns():
     """Current clamp with M channel adds IM and w columns."""
     neuron = _hh_with(make_im_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -512,11 +444,11 @@ def test_current_clamp_with_im_extra_columns():
 def test_voltage_clamp_with_im_extra_columns():
     """Voltage clamp with M channel adds IM and w columns."""
     neuron = _hh_with(make_im_channel())
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
+    prot = voltage_step(
+        0.0,
+        pre_ms=5.0,
+        stimulus_ms=10.0,
+        post_ms=5.0,
         holding_voltage=-70.0,
         sampling_frequency=40000.0,
     )
@@ -529,12 +461,8 @@ def test_voltage_clamp_with_im_extra_columns():
 def test_current_clamp_im_gating_in_bounds():
     """IM gating variable w stays in [0, 1] during current clamp."""
     neuron = _hh_with(make_im_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=20.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result["w"].min() >= 0.0
@@ -544,12 +472,8 @@ def test_current_clamp_im_gating_in_bounds():
 def test_current_clamp_with_ikir_extra_columns():
     """Current clamp with Kir channel adds IKir and kir columns."""
     neuron = _hh_with(make_ikir_channel())
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -560,11 +484,11 @@ def test_current_clamp_with_ikir_extra_columns():
 def test_voltage_clamp_with_ikir_extra_columns():
     """Voltage clamp with Kir channel adds IKir and kir columns."""
     neuron = _hh_with(make_ikir_channel())
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
+    prot = voltage_step(
+        0.0,
+        pre_ms=5.0,
+        stimulus_ms=10.0,
+        post_ms=5.0,
         holding_voltage=-70.0,
         sampling_frequency=40000.0,
     )
@@ -577,12 +501,8 @@ def test_voltage_clamp_with_ikir_extra_columns():
 def test_current_clamp_ikir_gating_in_bounds():
     """IKir gating variable kir stays in [0, 1] during current clamp."""
     neuron = _hh_with(make_ikir_channel())
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=20.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result["kir"].min() >= 0.0
@@ -608,12 +528,8 @@ def test_calcium_gating_variable_in_integrator():
         ch,
         calcium_dynamics=CalciumDynamics(),
     )
-    stim = step_current(
-        duration=10.0,
-        current_amplitude=0.0,
-        step_start=2.0,
-        step_duration=5.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        0.0, pre_ms=2.0, stimulus_ms=5.0, post_ms=3.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -624,12 +540,8 @@ def test_calcium_gating_variable_in_integrator():
 def test_existing_channels_unaffected_by_calcium_gating_infra():
     """Voltage-only channels still work alongside Ca²⁺-sensitive gate infrastructure."""
     neuron = _hh_with(make_ih_channel(), make_ika_channel())
-    stim = step_current(
-        duration=10.0,
-        current_amplitude=10.0,
-        step_start=2.0,
-        step_duration=5.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=2.0, stimulus_ms=5.0, post_ms=3.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -645,12 +557,8 @@ def test_current_clamp_with_ikca():
         make_ikca_channel(),
         calcium_dynamics=CalciumDynamics(),
     )
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -664,12 +572,8 @@ def test_current_clamp_ikca_gating_in_bounds():
         make_ikca_channel(),
         calcium_dynamics=CalciumDynamics(),
     )
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=20.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result["q"].min() >= 0.0
@@ -682,12 +586,8 @@ def test_current_clamp_with_ical_extra_columns():
         make_ical_channel(),
         calcium_dynamics=CalciumDynamics(),
     )
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -702,12 +602,8 @@ def test_current_clamp_ical_gating_in_bounds():
         make_ical_channel(),
         calcium_dynamics=CalciumDynamics(),
     )
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=20.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result["d"].min() >= 0.0
@@ -722,11 +618,11 @@ def test_voltage_clamp_with_ical_extra_columns():
         make_ical_channel(),
         calcium_dynamics=CalciumDynamics(),
     )
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
+    prot = voltage_step(
+        0.0,
+        pre_ms=5.0,
+        stimulus_ms=10.0,
+        post_ms=5.0,
         holding_voltage=-70.0,
         sampling_frequency=40000.0,
     )
@@ -743,12 +639,8 @@ def test_current_clamp_with_icat_extra_columns():
         make_icat_channel(),
         calcium_dynamics=CalciumDynamics(),
     )
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -763,12 +655,8 @@ def test_current_clamp_icat_gating_in_bounds():
         make_icat_channel(),
         calcium_dynamics=CalciumDynamics(),
     )
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=20.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result["dt"].min() >= 0.0
@@ -783,11 +671,11 @@ def test_voltage_clamp_with_icat_extra_columns():
         make_icat_channel(),
         calcium_dynamics=CalciumDynamics(),
     )
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
+    prot = voltage_step(
+        0.0,
+        pre_ms=5.0,
+        stimulus_ms=10.0,
+        post_ms=5.0,
         holding_voltage=-70.0,
         sampling_frequency=40000.0,
     )
@@ -804,12 +692,8 @@ def test_current_clamp_with_ican_extra_columns():
         make_ican_channel(),
         calcium_dynamics=CalciumDynamics(),
     )
-    stim = step_current(
-        duration=20.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=10.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result.dtype.names is not None
@@ -824,12 +708,8 @@ def test_current_clamp_ican_gating_in_bounds():
         make_ican_channel(),
         calcium_dynamics=CalciumDynamics(),
     )
-    stim = step_current(
-        duration=30.0,
-        current_amplitude=10.0,
-        step_start=5.0,
-        step_duration=20.0,
-        sampling_frequency=40000.0,
+    stim = current_step(
+        10.0, pre_ms=5.0, stimulus_ms=20.0, post_ms=5.0, sampling_frequency=40000.0
     )
     result = simulate_current_clamp(neuron, stim)
     assert result["dn"].min() >= 0.0
@@ -844,11 +724,11 @@ def test_voltage_clamp_with_ican_extra_columns():
         make_ican_channel(),
         calcium_dynamics=CalciumDynamics(),
     )
-    prot = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
+    prot = voltage_step(
+        0.0,
+        pre_ms=5.0,
+        stimulus_ms=10.0,
+        post_ms=5.0,
         holding_voltage=-70.0,
         sampling_frequency=40000.0,
     )
@@ -874,11 +754,8 @@ def test_snc_kv4_step_matches_snc_a_current():
     neuron = dataclasses.replace(
         base, channels=(*base.channels, make_snc_kv4_channel())
     )
-    protocol = step_voltage(
-        duration=1000.0,
-        voltage_amplitude=-40.0,
-        step_start=500.0,
-        holding_voltage=-100.0,
+    protocol = voltage_step(
+        -40.0, pre_ms=500.0, stimulus_ms=500.0, holding_voltage=-100.0
     )
     result = simulate_voltage_clamp(neuron, protocol)
     per_ms = int(SIM_SAMPLING_FREQ / 1000)

@@ -1,6 +1,6 @@
 """Integration tests for the protocol → simulation pipeline.
 
-Each test generates a stimulus protocol via neuroclamp.protocols and feeds it
+Each test builds a stimulus from a protocol record and feeds its sweep
 directly into simulate_current_clamp() or simulate_voltage_clamp(), exercising
 the full end-to-end workflow rather than either component in isolation.
 """
@@ -8,23 +8,30 @@ the full end-to-end workflow rather than either component in isolation.
 import numpy as np
 
 from neuroclamp.clamp_simulations import simulate_current_clamp, simulate_voltage_clamp
+from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_squid_giant_axon
 from neuroclamp.protocols import (
-    chirp_current,
-    noise_current,
-    pulse_train,
-    pulse_train_voltage,
-    ramp_current,
-    ramp_voltage,
-    sinusoidal_current,
-    step_current,
-    step_voltage,
+    ChirpProtocol,
+    CurrentPulseTrainProtocol,
+    CurrentRampProtocol,
+    NoiseProtocol,
+    SinusoidalProtocol,
+    VoltagePulseTrainProtocol,
+    VoltageRampProtocol,
 )
+from tests._stimuli import current_step, voltage_step
 
 # ---------------------------------------------------------------------------
 # Shared constants and helpers
 # ---------------------------------------------------------------------------
+
+# Every waveform below fills a single sweep: no pre- or post-stimulus period.
+_WHOLE_SWEEP = {
+    "sampling_frequency": SIM_SAMPLING_FREQ,
+    "pre_stimulus_duration": 0.0,
+    "post_stimulus_duration": 0.0,
+}
 
 CURRENT_CLAMP_COLUMNS = [
     "time",
@@ -100,8 +107,8 @@ def _count_action_potentials(voltage: np.ndarray, threshold: float = 0.0) -> int
 
 
 def test_step_current_to_simulation(hh_model: Neuron) -> None:
-    """step_current → simulate_current_clamp: structural checks and AP generation."""
-    protocol = step_current(duration=50.0, current_amplitude=15.0)
+    """CurrentStepProtocol → simulate_current_clamp: structure and an AP."""
+    protocol = current_step(15.0, stimulus_ms=50.0)
     result = simulate_current_clamp(hh_model, current_external=protocol)
 
     _assert_current_clamp_result(result)
@@ -112,8 +119,10 @@ def test_step_current_to_simulation(hh_model: Neuron) -> None:
 
 
 def test_ramp_current_to_simulation(hh_model: Neuron) -> None:
-    """ramp_current → simulate_current_clamp: structural checks."""
-    protocol = ramp_current(duration=50.0, start_current=0.0, end_current=30.0)
+    """CurrentRampProtocol → simulate_current_clamp: structural checks."""
+    protocol = CurrentRampProtocol(
+        **_WHOLE_SWEEP, stimulus_duration=50.0, start_current=0.0, end_current=30.0
+    ).stimulus[0]
     result = simulate_current_clamp(hh_model, current_external=protocol)
 
     _assert_current_clamp_result(result)
@@ -124,13 +133,14 @@ def test_ramp_current_to_simulation(hh_model: Neuron) -> None:
 
 
 def test_pulse_train_current_to_simulation(hh_model: Neuron) -> None:
-    """pulse_train → simulate_current_clamp: multiple APs expected."""
-    protocol = pulse_train(
-        duration=100.0,
+    """CurrentPulseTrainProtocol → simulate_current_clamp: multiple APs expected."""
+    protocol = CurrentPulseTrainProtocol(
+        **_WHOLE_SWEEP,
+        stimulus_duration=100.0,
         pulse_amplitude=20.0,
         pulse_width=2.0,
         pulse_interval=10.0,
-    )
+    ).stimulus[0]
     result = simulate_current_clamp(hh_model, current_external=protocol)
 
     _assert_current_clamp_result(result)
@@ -142,13 +152,14 @@ def test_pulse_train_current_to_simulation(hh_model: Neuron) -> None:
 
 
 def test_sinusoidal_current_to_simulation(hh_model: Neuron) -> None:
-    """sinusoidal_current → simulate_current_clamp: structural checks."""
-    protocol = sinusoidal_current(
-        duration=50.0,
+    """SinusoidalProtocol → simulate_current_clamp: structural checks."""
+    protocol = SinusoidalProtocol(
+        **_WHOLE_SWEEP,
+        stimulus_duration=50.0,
         dc_offset=15.0,
         amplitude=10.0,
         frequency=50.0,
-    )
+    ).stimulus[0]
     result = simulate_current_clamp(hh_model, current_external=protocol)
 
     _assert_current_clamp_result(result)
@@ -160,15 +171,16 @@ def test_sinusoidal_current_to_simulation(hh_model: Neuron) -> None:
 
 
 def test_noise_current_to_simulation() -> None:
-    """noise_current → simulate_current_clamp: reproducibility with fixed seed."""
-    protocol_a = noise_current(
-        duration=50.0, mean_current=10.0, std_current=2.0, seed=42
-    )
-    protocol_b = noise_current(
-        duration=50.0, mean_current=10.0, std_current=2.0, seed=42
-    )
-    protocol_c = noise_current(
-        duration=50.0, mean_current=10.0, std_current=2.0, seed=99
+    """NoiseProtocol → simulate_current_clamp: reproducibility with fixed seed."""
+    protocol_a, protocol_b, protocol_c = (
+        NoiseProtocol(
+            **_WHOLE_SWEEP,
+            stimulus_duration=50.0,
+            mean_current=10.0,
+            std_current=2.0,
+            seed=seed,
+        ).stimulus[0]
+        for seed in (42, 42, 99)
     )
 
     # Use separate model instances so tests are not order-dependent
@@ -194,14 +206,15 @@ def test_noise_current_to_simulation() -> None:
 
 
 def test_chirp_current_to_simulation(hh_model: Neuron) -> None:
-    """chirp_current → simulate_current_clamp: structural checks with DC offset."""
-    protocol = chirp_current(
-        duration=50.0,
+    """ChirpProtocol → simulate_current_clamp: structural checks with DC offset."""
+    protocol = ChirpProtocol(
+        **_WHOLE_SWEEP,
+        stimulus_duration=50.0,
         dc_offset=15.0,
         amplitude=10.0,
         start_frequency=1.0,
         end_frequency=100.0,
-    )
+    ).stimulus[0]
     result = simulate_current_clamp(hh_model, current_external=protocol)
 
     _assert_current_clamp_result(result)
@@ -218,13 +231,8 @@ def test_chirp_current_to_simulation(hh_model: Neuron) -> None:
 
 
 def test_step_voltage_to_simulation(hh_model: Neuron) -> None:
-    """step_voltage → simulate_voltage_clamp: Na⁺ inward current during step."""
-    protocol = step_voltage(
-        duration=20.0,
-        voltage_amplitude=0.0,
-        step_start=5.0,
-        step_duration=10.0,
-    )
+    """VoltageStepProtocol → simulate_voltage_clamp: Na⁺ inward current during step."""
+    protocol = voltage_step(0.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0)
     result = simulate_voltage_clamp(hh_model, voltage_protocol=protocol)
 
     _assert_voltage_clamp_result(result)
@@ -237,12 +245,14 @@ def test_step_voltage_to_simulation(hh_model: Neuron) -> None:
 
 
 def test_ramp_voltage_to_simulation(hh_model: Neuron) -> None:
-    """ramp_voltage → simulate_voltage_clamp: K⁺ current higher in second half."""
-    protocol = ramp_voltage(
-        duration=20.0,
+    """VoltageRampProtocol → simulate_voltage_clamp: more K⁺ current late in ramp."""
+    protocol = VoltageRampProtocol(
+        **_WHOLE_SWEEP,
+        stimulus_duration=20.0,
+        holding_voltage=-70.0,
         start_voltage=-80.0,
         end_voltage=40.0,
-    )
+    ).stimulus[0]
     result = simulate_voltage_clamp(hh_model, voltage_protocol=protocol)
 
     _assert_voltage_clamp_result(result)
@@ -260,14 +270,15 @@ def test_ramp_voltage_to_simulation(hh_model: Neuron) -> None:
 
 
 def test_pulse_train_voltage_to_simulation(hh_model: Neuron) -> None:
-    """pulse_train_voltage → simulate_voltage_clamp: repeated Na⁺ transients."""
-    protocol = pulse_train_voltage(
-        duration=50.0,
+    """VoltagePulseTrainProtocol → simulate_voltage_clamp: repeated Na⁺ transients."""
+    protocol = VoltagePulseTrainProtocol(
+        **_WHOLE_SWEEP,
+        stimulus_duration=50.0,
         pulse_amplitude=0.0,
         pulse_width=2.0,
         pulse_interval=10.0,
         holding_voltage=-80.0,
-    )
+    ).stimulus[0]
     result = simulate_voltage_clamp(hh_model, voltage_protocol=protocol)
 
     _assert_voltage_clamp_result(result)
@@ -285,7 +296,7 @@ def test_pulse_train_voltage_to_simulation(hh_model: Neuron) -> None:
 
 def test_action_potential_with_step_current(hh_model: Neuron) -> None:
     """Suprathreshold step current produces a full action potential."""
-    protocol = step_current(duration=50.0, current_amplitude=15.0)
+    protocol = current_step(15.0, stimulus_ms=50.0)
     result = simulate_current_clamp(hh_model, current_external=protocol)
 
     voltage: np.ndarray = result["voltage"]
@@ -301,7 +312,7 @@ def test_action_potential_with_step_current(hh_model: Neuron) -> None:
 
 def test_no_ap_below_threshold_current(hh_model: Neuron) -> None:
     """Sub-threshold step current should not trigger an action potential."""
-    protocol = step_current(duration=50.0, current_amplitude=2.0)
+    protocol = current_step(2.0, stimulus_ms=50.0)
     result = simulate_current_clamp(hh_model, current_external=protocol)
 
     # Voltage must never cross 0 mV (AP threshold)

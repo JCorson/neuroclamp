@@ -20,7 +20,7 @@ from neuroclamp.constants import (
     TRN,
 )
 from neuroclamp.presets import NEURON_PRESETS
-from neuroclamp.protocols import step_current
+from tests._stimuli import current_step
 
 # Micromolar conversion: ca_i is stored in mM; multiply by 1000 to get µM.
 _MM_TO_UM = 1000.0
@@ -80,11 +80,8 @@ def test_strong_stim_peak_ca_in_band(preset_name: str) -> None:
     assert neuron.calcium_dynamics is not None, (
         f"Preset '{preset_name}' must have CalciumDynamics"
     )
-    protocol = step_current(
-        duration=_PRE_MS + duration + _POST_MS,
-        current_amplitude=amplitude,
-        step_start=_PRE_MS,
-        step_duration=duration,
+    protocol = current_step(
+        amplitude, pre_ms=_PRE_MS, stimulus_ms=duration, post_ms=_POST_MS
     )
     result = simulate_current_clamp(neuron, protocol)
     assert "ca_i" in result.dtype.names

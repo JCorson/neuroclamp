@@ -131,16 +131,6 @@ from .protocols import (
     VoltageStepProtocol,
     build_current_protocol,
     build_voltage_protocol,
-    chirp_current,
-    noise_current,
-    pulse_train,
-    pulse_train_voltage,
-    ramp_current,
-    ramp_voltage,
-    sinusoidal_current,
-    step_current,
-    # Voltage clamp protocols
-    step_voltage,
 )
 from .resting_state import StartingPoint, find_starting_point, start_at_rest
 
@@ -257,14 +247,4 @@ __all__ = [
     "VoltageRampProtocol",
     "VoltagePulseTrainProtocol",
     "InactivationProtocol",
-    "step_current",
-    "ramp_current",
-    "pulse_train",
-    "sinusoidal_current",
-    "chirp_current",
-    "noise_current",
-    # Voltage clamp protocols
-    "step_voltage",
-    "ramp_voltage",
-    "pulse_train_voltage",
 ]

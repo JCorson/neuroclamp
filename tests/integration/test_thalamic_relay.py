@@ -19,7 +19,7 @@ from neuroclamp.clamp_simulations import simulate_current_clamp
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_thalamic_relay
-from neuroclamp.protocols import step_current
+from tests._stimuli import current_step
 from tests.integration._ap_shape import assert_ap_shape
 
 # ---------------------------------------------------------------------------
@@ -47,9 +47,8 @@ def tc_neuron() -> Neuron:
 @pytest.fixture
 def tc_tonic_ap_result(tc_neuron: Neuron):
     """AP analysis under a 1 µA/cm² depolarizing step (tonic mode)."""
-    protocol = step_current(
-        duration=_TC_TONIC_STEP_DURATION_MS,
-        current_amplitude=_TC_TONIC_STEP_CURRENT,
+    protocol = current_step(
+        _TC_TONIC_STEP_CURRENT, stimulus_ms=_TC_TONIC_STEP_DURATION_MS
     )
     result = simulate_current_clamp(tc_neuron, current_external=protocol)
     return analyze_aps_from_result(result)
@@ -67,12 +66,7 @@ def tc_intra_burst_ap_result(tc_neuron: Neuron):
     pre = 50.0
     stim = 300.0
     post = 200.0
-    protocol = step_current(
-        duration=pre + stim + post,
-        current_amplitude=-10.0,
-        step_start=pre,
-        step_duration=stim,
-    )
+    protocol = current_step(-10.0, pre_ms=pre, stimulus_ms=stim, post_ms=post)
     result = simulate_current_clamp(tc_neuron, current_external=protocol)
     burst_analysis = analyze_bursts_from_result(result, isi_threshold_ms=50.0)
     assert burst_analysis.burst_count >= 1, "LTS rebound burst not detected"

@@ -19,35 +19,42 @@ A simulation runs in one of two modes, identified by the constants
 The available current-clamp protocol types are listed in
 `neuroclamp.CURRENT_PROTOCOLS`:
 
-| Type | Builder | Description |
+| Type | Record | Description |
 | --- | --- | --- |
-| Step | `step_current` | A constant current step between two times. |
-| Ramp | `ramp_current` | A linearly increasing (or decreasing) current. |
-| Pulse Train | `pulse_train` | A repeating train of brief current pulses. |
-| Sinusoidal | `sinusoidal_current` | A sine wave on a DC offset. |
-| Chirp | `chirp_current` | A swept-frequency sine (ZAP) for impedance probing. |
-| Noise | `noise_current` | Gaussian white-noise current. |
+| Step | `CurrentStepProtocol` | A constant current step, one sweep per amplitude. |
+| Ramp | `CurrentRampProtocol` | A linearly increasing (or decreasing) current. |
+| Pulse Train | `CurrentPulseTrainProtocol` | A repeating train of brief current pulses. |
+| Sinusoidal | `SinusoidalProtocol` | A sine wave on a DC offset. |
+| Chirp | `ChirpProtocol` | A swept-frequency sine (ZAP) for impedance probing. |
+| Noise | `NoiseProtocol` | Gaussian white-noise current. |
 
-The low-level builders (`step_current`, `ramp_current`, ...) return a single
-**1-D** stimulus array ready to pass straight to `simulate_current_clamp`. The
-higher-level `build_current_protocol(protocol_type, ...)` dispatches to them by
-name with a uniform keyword interface and returns a `ClampProtocol` (see
-[Protocol records](#protocol-records)).
+`build_current_protocol(protocol_type, ...)` picks the record by name with a
+uniform keyword interface; the record class can also be constructed directly
+(see [Protocol records](#protocol-records)). Either way, `protocol.stimulus`
+has one row per sweep, and a single row, `protocol.stimulus[0]`, is a 1-D
+stimulus ready to pass to `simulate_current_clamp`:
+
+```python
+protocol = neuroclamp.build_current_protocol(
+    "Step", min_stimulus=15.0, max_stimulus=15.0
+)
+result = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus[0])
+```
 
 ## Voltage-clamp protocols
 
 The available voltage-clamp protocol types are listed in
 `neuroclamp.VOLTAGE_PROTOCOLS`:
 
-| Type | Builder | Description |
+| Type | Record | Description |
 | --- | --- | --- |
-| Step | `step_voltage` | A holding potential stepped to a test potential. |
-| Ramp | `ramp_voltage` | A linear voltage ramp (for I-V curves). |
-| Pulse Train | `pulse_train_voltage` | A repeating train of voltage pulses. |
-| Inactivation | (two-pulse protocol) | A conditioning prepulse then a fixed test pulse, for steady-state inactivation (h-infinity). |
+| Step | `VoltageStepProtocol` | A holding potential stepped to a test potential. |
+| Ramp | `VoltageRampProtocol` | A linear voltage ramp (for I-V curves). |
+| Pulse Train | `VoltagePulseTrainProtocol` | A repeating train of voltage pulses. |
+| Inactivation | `InactivationProtocol` | A conditioning prepulse then a fixed test pulse, for steady-state inactivation (h-infinity). |
 
 The dispatcher is `build_voltage_protocol(protocol_type, ...)`, which also
-returns a `ClampProtocol`. The
+returns a protocol record. The
 steady-state-inactivation protocol type is named by
 `neuroclamp.INACTIVATION_PROTOCOL` (`"Inactivation"`).
 

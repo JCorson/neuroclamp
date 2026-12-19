@@ -63,6 +63,19 @@ listed under **Changed** or **Removed**.
 
 ### Removed
 
+- **Breaking:** the waveform generators `step_current()`, `ramp_current()`,
+  `pulse_train()`, `sinusoidal_current()`, `chirp_current()`,
+  `noise_current()`, `step_voltage()`, `ramp_voltage()` and
+  `pulse_train_voltage()`. Build a stimulus with `build_current_protocol()` or
+  `build_voltage_protocol()`, or with a protocol record such as
+  `CurrentStepProtocol`, and pass its `stimulus` (or one sweep of it,
+  `stimulus[0]`) to the simulation. For example,
+  `step_current(duration, amplitude, step_start, step_duration)` is a Step
+  protocol with `min_stimulus=max_stimulus=amplitude`,
+  `pre_stimulus_duration=step_start`, `stimulus_duration=step_duration` and
+  the rest of the sweep as `post_stimulus_duration`. The generators'
+  `num_pulses` and `phase` options have no replacement: a pulse train runs to
+  the end of the sweep, and a sinusoid starts in sine phase.
 - **Breaking:** the Python integrator. Every simulation runs on the compiled
   core `neuroclamp._core`, which every wheel includes. `import neuroclamp`
   raises `ImportError` without it, and installing from source needs a Rust
