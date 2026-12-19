@@ -37,6 +37,35 @@ def _fmt_optional(value: "float | None", fmt: str) -> str:
     return f"{value:{fmt}}" if value is not None else "—"
 
 
+def _single_sweep_rheobase(
+    ap_result: "neuroclamp.APAnalysisResult",
+    current_step: float,
+    stim_start: float,
+    stim_end: float,
+) -> str:
+    """Format the rheobase readout of a single current-clamp sweep.
+
+    One sweep only bounds the rheobase from above: a sweep that fires puts it at
+    or below the sweep's step. A neuron that fires spontaneously has no
+    rheobase, judged as for a family by :func:`neuroclamp.estimate_rheobase`.
+
+    Args:
+        ap_result: The sweep's spike analysis.
+        current_step: The sweep's step amplitude (µA/cm²).
+        stim_start: Start of the stimulus window (ms).
+        stim_end: End of the stimulus window (ms).
+
+    Returns:
+        ``"≤ <step>"`` when the sweep fires, or an em-dash when it does not
+        fire or the neuron fires spontaneously.
+    """
+    point = neuroclamp.compute_fi_point(ap_result, current_step, stim_start, stim_end)
+    estimate = neuroclamp.estimate_rheobase(neuroclamp.FIAnalysisResult(points=[point]))
+    if ap_result.spike_count == 0 or estimate.fires_spontaneously:
+        return "—"
+    return f"≤ {current_step:.2f}"
+
+
 def _format_spike_dict(index: int, spike: "neuroclamp.SpikeMetrics") -> dict[str, Any]:
     """Serialize a single :class:`~neuroclamp.SpikeMetrics` to a display dict.
 

@@ -181,7 +181,8 @@ listed under **Changed** or **Removed**.
 - `compute_sag_point()` raises `ValueError` when the step, or the part of it
   used for the steady-state voltage, holds no samples.
 - In the app, the rheobase of a neuron that fires spontaneously, such as the
-  Purkinje neuron, shows "—" instead of the weakest step.
+  Purkinje neuron, shows "—" instead of the weakest firing step, for a
+  single sweep as for a family of steps.
 
 ### Removed
 

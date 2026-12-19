@@ -42,6 +42,7 @@ from neuroclamp_ui.state._analysis_format import (  # noqa: E402
     _fmt_optional,
     _format_ca_transient_dict,
     _serialize_burst_summary,
+    _single_sweep_rheobase,
 )
 from neuroclamp_ui.sweep import Sweep  # noqa: E402
 
@@ -442,6 +443,38 @@ def test_compute_cc_multi_sweep_spontaneous_firing_has_no_rheobase() -> None:
         stimulus_duration=80.0,
     )
     assert ap_summary["rheobase"] == "—"
+
+
+def _spikes_at(threshold_times: list[float]) -> APAnalysisResult:
+    """Build a spike analysis with spikes crossing threshold at chosen times.
+
+    Args:
+        threshold_times: Threshold time of each spike (ms).
+
+    Returns:
+        The spike analysis.
+    """
+    return _make_ap_result(
+        [
+            dataclasses.replace(_make_spike(i), threshold_time=t, peak_time=t + 0.5)
+            for i, t in enumerate(threshold_times)
+        ]
+    )
+
+
+def test_single_sweep_rheobase_bounds_the_step_from_above() -> None:
+    """A sweep that fires during its step puts the rheobase at or below the step."""
+    assert _single_sweep_rheobase(_spikes_at([30.0]), 2.0, 10.0, 60.0) == "≤ 2.00"
+
+
+def test_single_sweep_rheobase_is_a_dash_without_spikes() -> None:
+    """A silent sweep gives no rheobase."""
+    assert _single_sweep_rheobase(_spikes_at([]), 2.0, 10.0, 60.0) == "—"
+
+
+def test_single_sweep_rheobase_is_a_dash_for_spontaneous_firing() -> None:
+    """A sweep that fires before its step shows a neuron with no rheobase."""
+    assert _single_sweep_rheobase(_spikes_at([5.0, 30.0]), 2.0, 10.0, 60.0) == "—"
 
 
 # ---------------------------------------------------------------------------
