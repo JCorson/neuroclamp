@@ -397,13 +397,20 @@ def _simulate_and_analyze(
         times.figure_ms = (time.perf_counter() - start) * 1000.0
 
         if mode == VOLTAGE_CLAMP:
-            # Each analysis rejects a run it does not apply to, so a Step run
-            # gives I-V, G-V and τ-V data and an Inactivation run h∞ data.
+            # A Step run gives I-V, G-V and τ-V data and an Inactivation run h∞
+            # data. The analyses still reject a run they cannot measure, such
+            # as one with a step shorter than 1 ms.
             run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
-            iv_data = _compute_iv_data(run)
-            gv_data = _compute_gv_data(run)
-            tau_v_data = _compute_tau_v_data(run)
-            inactivation_data = _compute_inactivation_data(run)
+            iv_data: dict[str, Any] = {}
+            gv_data: dict[str, Any] = {}
+            tau_v_data: dict[str, Any] = {}
+            inactivation_data: dict[str, Any] = {}
+            if isinstance(protocol, neuroclamp.InactivationProtocol):
+                inactivation_data = _compute_inactivation_data(run)
+            elif isinstance(protocol, neuroclamp.VoltageStepProtocol):
+                iv_data = _compute_iv_data(run)
+                gv_data = _compute_gv_data(run)
+                tau_v_data = _compute_tau_v_data(run)
             ms_ca_metrics, ms_ca_summary = _compute_multi_sweep_ca_transient_data(
                 new_sweeps
             )

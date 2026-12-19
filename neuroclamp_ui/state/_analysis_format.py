@@ -737,7 +737,8 @@ def _compute_iv_data(run: "neuroclamp.ClampRun") -> "dict[str, Any]":
     """
     try:
         iv_result = neuroclamp.analyze_iv(run)
-    except ValueError:
+    except ValueError as exc:
+        logger.info("I-V analysis skipped: %s", exc)
         return {}
     return {
         "voltages": iv_result.voltage_steps,
@@ -765,7 +766,8 @@ def _compute_tau_v_data(run: "neuroclamp.ClampRun") -> "dict[str, Any]":
     """
     try:
         tau_v_result = neuroclamp.analyze_tau_v(run)
-    except ValueError:
+    except ValueError as exc:
+        logger.info("τ-V analysis skipped: %s", exc)
         return {}
 
     if not tau_v_result.points:
@@ -803,7 +805,8 @@ def _compute_gv_data(run: "neuroclamp.ClampRun") -> "dict[str, Any]":
     """
     try:
         gv_result = neuroclamp.analyze_gv(run)
-    except ValueError:
+    except ValueError as exc:
+        logger.info("G-V analysis skipped: %s", exc)
         return {}
     if not gv_result.points:
         return {}
@@ -853,7 +856,8 @@ def _compute_inactivation_data(run: "neuroclamp.ClampRun") -> "dict[str, Any]":
     """
     try:
         result = neuroclamp.analyze_inactivation(run)
-    except ValueError:
+    except ValueError as exc:
+        logger.info("Inactivation analysis skipped: %s", exc)
         return {}
     if not result.points:
         return {}

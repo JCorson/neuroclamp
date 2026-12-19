@@ -172,9 +172,9 @@ def _make_vc_sweep(label: str = "0 mV") -> Sweep:
         label: Sweep label.
 
     Returns:
-        A populated :class:`Sweep` in ``VOLTAGE_CLAMP`` mode.  The total
-        current shape (zero pre, peak inward 10–25 ms, steady-state 25–60
-        ms) matches :func:`neuroclamp.analyze_iv`'s default sample windows.
+        A populated :class:`Sweep` in ``VOLTAGE_CLAMP`` mode, with zero
+        current before 10 ms, a peak inward current from 10 to 25 ms and a
+        steady state from 25 to 60 ms.
     """
     n = 200
     time = np.linspace(0.0, 100.0, n)
@@ -451,4 +451,5 @@ def test_step_shorter_than_one_millisecond_gives_no_iv_data() -> None:
     run = make_vc_run(protocol, _flat_inward)
 
     assert _compute_iv_data(run) == {}
-    assert _compute_inactivation_data(run) == {}
+    assert _compute_gv_data(run) == {}
+    assert _compute_tau_v_data(run) == {}
