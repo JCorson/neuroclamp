@@ -250,9 +250,21 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   fit activation and inactivation time constants from the current at each
   voltage-clamp step, using a single exponential for activation and a single
   or double exponential for inactivation.
-- **Passive properties** — `analyze_passive_properties` and `run_membrane_test`
-  measure input resistance, capacitance, and membrane time constant, returning
-  `PassiveProperties`.
+- **Passive properties** — `analyze_passive_properties(run, sweep=None)`
+  measures input resistance, capacitance and membrane time constant from a
+  current-clamp Step `ClampRun`, reading the step window, step currents and
+  membrane area from the run. It measures each sweep only up to its step's
+  end: the baseline and the step must be free of spikes, and spikes after the
+  step, such as a rebound after a hyperpolarizing step, do not count. Left
+  out, `sweep` is the smallest nonzero step without spikes before its end,
+  and the hyperpolarizing one of two equal steps. It returns a
+  `PassivePropertiesAnalysisResult` with the sweep measured (`sweep_index`),
+  its current (`current_step`) and the `PassiveProperties`, and raises
+  `ValueError` saying why when no sweep can be measured: the run is not a
+  current-clamp Step, has no baseline before the step or a step shorter than
+  2 ms, or fires during every step. `run_membrane_test` measures the passive
+  membrane alone, with the voltage-gated channels removed, so it works for a
+  cell that fires spontaneously.
 
 A minimal current-clamp-then-analyze example is in the
 [overview](index.md#a-first-simulation-in-code). For full signatures and the

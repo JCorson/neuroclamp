@@ -55,9 +55,24 @@ listed under **Changed** or **Removed**.
 - `initial_state=` on `simulate_current_clamp()` and `simulate_voltage_clamp()`
   starts a run from a `ClampState`, and `final_state()` reads that state from
   the end of a sweep.
+- `PassivePropertiesAnalysisResult`: the passive properties of a run with the
+  sweep they were measured on and its step current.
 
 ### Changed
 
+- **Breaking:** `analyze_passive_properties()` takes a current-clamp Step
+  `ClampRun` and an optional `sweep` instead of one sweep's time and voltage
+  arrays, step current and window. It reads the window, step currents and
+  membrane area from the run, and measures each sweep only up to its step's
+  end, so a rebound spike after a hyperpolarizing step no longer rules a sweep
+  out. Without `sweep`, it measures the smallest nonzero step that has no
+  spikes before its end, preferring a hyperpolarizing step. It returns a
+  `PassivePropertiesAnalysisResult` with the sweep used, its current and the
+  `PassiveProperties`. Where it returned `None`, it raises `ValueError` saying
+  why no sweep can be measured: the run is not a current-clamp Step, has no
+  baseline before the step, has a step shorter than 2 ms, injects no current,
+  or fires during every step.
+- `run_membrane_test()` returns `PassiveProperties`, never `None`.
 - **Breaking:** the analysis result records in `neuroclamp.analysis` (for
   example `APAnalysisResult`, `SpikeMetrics`, `FIPoint` and
   `PassiveProperties`) are frozen, so assigning to a field raises
