@@ -1,23 +1,17 @@
-"""Shared helpers for protocol generation.
+"""Waveform helpers shared by the current and voltage clamp protocol records.
 
-These private functions are used by both current and voltage clamp protocol
-modules to avoid duplication.
-
-The default sampling frequency for every protocol generator is
-:data:`~neuroclamp.constants.SIM_SAMPLING_FREQ` (40 kHz), matching the
-simulator's timebase so a protocol's nominal duration equals its simulated
-duration.
+The protocol records check every parameter when they are created, so these
+helpers assume a positive sweep duration and sampling frequency, a ramp of
+non-zero duration and pulses shorter than the pulse interval.
 """
 
 import numpy as np
-
-from ..constants import SIM_SAMPLING_FREQ
 
 
 def _calculate_time_parameters(
     duration: float, sampling_frequency: float
 ) -> tuple[int, np.ndarray]:
-    """Calculate common time parameters for protocol generation.
+    """Return the sample count and sample times of a sweep.
 
     Args:
         duration: Total duration in milliseconds
@@ -26,10 +20,6 @@ def _calculate_time_parameters(
     Returns:
         Tuple of (num_points, time_array)
     """
-    if duration <= 0:
-        raise ValueError("duration must be positive.")
-    if sampling_frequency <= 0:
-        raise ValueError("sampling_frequency must be positive.")
     time_step = 1.0 / sampling_frequency * 1000.0  # Convert Hz to milliseconds
     num_points = int(duration / time_step) + 1
     time_array = np.linspace(0, duration, num_points)
@@ -58,14 +48,12 @@ def _apply_time_window(
 def _generate_step_protocol(
     duration: float,
     amplitude: float,
-    baseline: float = 0.0,
-    step_start: float = 0.0,
-    step_duration: float | None = None,
-    sampling_frequency: float = SIM_SAMPLING_FREQ,
+    baseline: float,
+    step_start: float,
+    step_duration: float,
+    sampling_frequency: float,
 ) -> np.ndarray:
-    """Generate a generic step protocol (current or voltage).
-
-    This is a shared implementation for both current and voltage step protocols.
+    """Generate a step waveform (current or voltage).
 
     Args:
         duration: Total duration of the protocol in milliseconds
@@ -78,9 +66,6 @@ def _generate_step_protocol(
     Returns:
         Array of protocol values
     """
-    if step_duration is None:
-        step_duration = duration - step_start
-
     num_points, time_array = _calculate_time_parameters(duration, sampling_frequency)
 
     # Initialize array with baseline
@@ -97,14 +82,12 @@ def _generate_ramp_protocol(
     duration: float,
     start_value: float,
     end_value: float,
-    baseline: float = 0.0,
-    ramp_start: float = 0.0,
-    ramp_duration: float | None = None,
-    sampling_frequency: float = SIM_SAMPLING_FREQ,
+    baseline: float,
+    ramp_start: float,
+    ramp_duration: float,
+    sampling_frequency: float,
 ) -> np.ndarray:
-    """Generate a generic ramp protocol (current or voltage).
-
-    This is a shared implementation for both current and voltage ramp protocols.
+    """Generate a linear ramp waveform (current or voltage).
 
     Args:
         duration: Total duration of the protocol in milliseconds
@@ -118,12 +101,6 @@ def _generate_ramp_protocol(
     Returns:
         Array of protocol values
     """
-    if ramp_duration is None:
-        ramp_duration = duration - ramp_start
-
-    if ramp_duration == 0:
-        raise ValueError("ramp_duration must not be zero.")
-
     num_points, time_array = _calculate_time_parameters(duration, sampling_frequency)
 
     # Initialize array with baseline
@@ -147,14 +124,13 @@ def _generate_pulse_train_protocol(
     pulse_amplitude: float,
     pulse_width: float,
     pulse_interval: float,
-    baseline: float = 0.0,
-    train_start: float = 0.0,
-    num_pulses: int | None = None,
-    sampling_frequency: float = SIM_SAMPLING_FREQ,
+    baseline: float,
+    train_start: float,
+    sampling_frequency: float,
 ) -> np.ndarray:
-    """Generate a generic pulse train protocol (current or voltage).
+    """Generate a pulse train waveform (current or voltage).
 
-    This is a shared implementation for both current and voltage pulse train protocols.
+    Pulses repeat from ``train_start`` until the end of the sweep.
 
     Args:
         duration: Total duration of the protocol in milliseconds
@@ -163,27 +139,18 @@ def _generate_pulse_train_protocol(
         pulse_interval: Time between pulse onsets in milliseconds
         baseline: Baseline value (0 for current, holding voltage for voltage)
         train_start: Time when the pulse train begins in milliseconds
-        num_pulses: Number of pulses in the train
         sampling_frequency: Sampling frequency in Hz
 
     Returns:
         Array of protocol values
     """
-    if pulse_width >= pulse_interval:
-        raise ValueError(
-            "pulse_width must be less than pulse_interval to avoid overlapping pulses."
-        )
-
     num_points, time_array = _calculate_time_parameters(duration, sampling_frequency)
 
     # Initialize array with baseline
     protocol_array = np.full(num_points, baseline)
 
     # Calculate maximum number of pulses that fit
-    if num_pulses is None:
-        max_pulses = int((duration - train_start) / pulse_interval) + 1
-    else:
-        max_pulses = num_pulses
+    max_pulses = int((duration - train_start) / pulse_interval) + 1
 
     # Generate each pulse
     for pulse_idx in range(max_pulses):

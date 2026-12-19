@@ -1,7 +1,8 @@
-"""Protocol generation utilities for both current and voltage clamp experiments.
+"""Stimulation protocols for current and voltage clamp experiments.
 
-This package provides functions to generate typical stimulation protocols
-that can be used with current and voltage clamp simulations.
+Each protocol type is a frozen record that checks its parameters and builds
+its stimulus from them. ``build_current_protocol`` and
+``build_voltage_protocol`` choose the record by protocol-type name.
 """
 
 from .builders import build_current_protocol, build_voltage_protocol
@@ -17,19 +18,6 @@ from .clamp_protocol import (
     VoltagePulseTrainProtocol,
     VoltageRampProtocol,
     VoltageStepProtocol,
-)
-from .current import (
-    chirp_current,
-    noise_current,
-    pulse_train,
-    ramp_current,
-    sinusoidal_current,
-    step_current,
-)
-from .voltage import (
-    pulse_train_voltage,
-    ramp_voltage,
-    step_voltage,
 )
 
 __all__ = [
@@ -48,15 +36,4 @@ __all__ = [
     "VoltageRampProtocol",
     "VoltagePulseTrainProtocol",
     "InactivationProtocol",
-    # Current clamp protocols
-    "step_current",
-    "ramp_current",
-    "pulse_train",
-    "sinusoidal_current",
-    "chirp_current",
-    "noise_current",
-    # Voltage clamp protocols
-    "step_voltage",
-    "ramp_voltage",
-    "pulse_train_voltage",
 ]

@@ -15,6 +15,7 @@ from functools import cached_property
 from typing import ClassVar
 
 import numpy as np
+from scipy.signal import chirp
 
 from ..constants import (
     CHIRP_PROTOCOL,
@@ -22,16 +23,14 @@ from ..constants import (
     INACTIVATION_PROTOCOL,
     VOLTAGE_CLAMP,
 )
-from .common import _step_levels
-from .current import (
-    chirp_current,
-    noise_current,
-    pulse_train,
-    ramp_current,
-    sinusoidal_current,
-    step_current,
+from .common import (
+    _apply_time_window,
+    _calculate_time_parameters,
+    _generate_pulse_train_protocol,
+    _generate_ramp_protocol,
+    _generate_step_protocol,
+    _step_levels,
 )
-from .voltage import pulse_train_voltage, ramp_voltage, step_voltage
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -273,6 +272,24 @@ class _FillingProtocol(ClampProtocol):
             return (self.pre_stimulus_duration, self._sweep_ms)
         return super().stimulus_window_ms
 
+    def _filled_window(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+        """Return a zero sweep and where in it the waveform runs.
+
+        Returns:
+            Tuple of (zero array with one value per sample, boolean mask of
+            the samples in the stimulus window, time of each of those samples
+            in seconds from the stimulus onset, stimulus duration in ms).
+        """
+        duration = self.stimulus_duration
+        if duration == 0.0:
+            duration = self._sweep_ms - self.pre_stimulus_duration
+        num_points, time_array = _calculate_time_parameters(
+            self._sweep_ms, self.sampling_frequency
+        )
+        mask = _apply_time_window(time_array, self.pre_stimulus_duration, duration)
+        onset_s = (time_array[mask] - self.pre_stimulus_duration) / 1000.0
+        return np.zeros(num_points), mask, onset_s, duration
+
 
 @dataclass(frozen=True, eq=False, kw_only=True)
 class CurrentStepProtocol(_SteppedProtocol):
@@ -295,9 +312,10 @@ class CurrentStepProtocol(_SteppedProtocol):
         """
         return np.array(
             [
-                step_current(
+                _generate_step_protocol(
                     duration=self._sweep_ms,
-                    current_amplitude=float(level),
+                    amplitude=float(level),
+                    baseline=0.0,
                     step_start=self.pre_stimulus_duration,
                     step_duration=self.stimulus_duration,
                     sampling_frequency=self.sampling_frequency,
@@ -323,17 +341,18 @@ class CurrentRampProtocol(_RampProtocol):
     end_current: float
 
     def _build_stimulus(self) -> np.ndarray:
-        """Build the ramp.
+        """Build the ramp; the current holds at the start current outside it.
 
         Returns:
             Array of shape ``(1, n_samples)``.
         """
         return np.array(
             [
-                ramp_current(
+                _generate_ramp_protocol(
                     duration=self._sweep_ms,
-                    start_current=self.start_current,
-                    end_current=self.end_current,
+                    start_value=self.start_current,
+                    end_value=self.end_current,
+                    baseline=self.start_current,
                     ramp_start=self.pre_stimulus_duration,
                     ramp_duration=self.stimulus_duration,
                     sampling_frequency=self.sampling_frequency,
@@ -357,11 +376,12 @@ class CurrentPulseTrainProtocol(_PulseTrainProtocol):
         """
         return np.array(
             [
-                pulse_train(
+                _generate_pulse_train_protocol(
                     duration=self._sweep_ms,
                     pulse_amplitude=self.pulse_amplitude,
                     pulse_width=self.pulse_width,
                     pulse_interval=self.pulse_interval,
+                    baseline=0.0,
                     train_start=self.pre_stimulus_duration,
                     sampling_frequency=self.sampling_frequency,
                 )
@@ -387,24 +407,16 @@ class SinusoidalProtocol(_FillingProtocol):
     frequency: float
 
     def _build_stimulus(self) -> np.ndarray:
-        """Build the sine wave.
+        """Build the sine wave, in sine phase from the stimulus onset.
 
         Returns:
             Array of shape ``(1, n_samples)``.
         """
-        return np.array(
-            [
-                sinusoidal_current(
-                    duration=self._sweep_ms,
-                    dc_offset=self.dc_offset,
-                    amplitude=self.amplitude,
-                    frequency=self.frequency,
-                    stimulus_start=self.pre_stimulus_duration,
-                    stimulus_duration=self.stimulus_duration,
-                    sampling_frequency=self.sampling_frequency,
-                )
-            ]
+        current, mask, onset_s, _ = self._filled_window()
+        current[mask] = self.dc_offset + self.amplitude * np.sin(
+            2 * np.pi * self.frequency * onset_s
         )
+        return current[np.newaxis]
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -427,25 +439,22 @@ class ChirpProtocol(_FillingProtocol):
     end_frequency: float
 
     def _build_stimulus(self) -> np.ndarray:
-        """Build the chirp.
+        """Build the chirp, sweeping from the start to the end frequency.
 
         Returns:
             Array of shape ``(1, n_samples)``.
         """
-        return np.array(
-            [
-                chirp_current(
-                    duration=self._sweep_ms,
-                    dc_offset=self.dc_offset,
-                    amplitude=self.amplitude,
-                    start_frequency=self.start_frequency,
-                    end_frequency=self.end_frequency,
-                    stimulus_start=self.pre_stimulus_duration,
-                    stimulus_duration=self.stimulus_duration,
-                    sampling_frequency=self.sampling_frequency,
-                )
-            ]
+        current, mask, onset_s, duration_ms = self._filled_window()
+        # phi=-90 converts scipy's cosine chirp to a sine chirp (sin = cos(x - 90°))
+        current[mask] = self.dc_offset + self.amplitude * chirp(
+            onset_s,
+            f0=self.start_frequency,
+            t1=duration_ms / 1000.0,
+            f1=self.end_frequency,
+            method="linear",
+            phi=-90,
         )
+        return current[np.newaxis]
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -476,24 +485,17 @@ class NoiseProtocol(_FillingProtocol):
             raise ValueError(f"std_current ({self.std_current}) must be >= 0")
 
     def _build_stimulus(self) -> np.ndarray:
-        """Build the noise.
+        """Build the noise from a generator seeded with the record's seed.
 
         Returns:
             Array of shape ``(1, n_samples)``.
         """
-        return np.array(
-            [
-                noise_current(
-                    duration=self._sweep_ms,
-                    mean_current=self.mean_current,
-                    std_current=self.std_current,
-                    stimulus_start=self.pre_stimulus_duration,
-                    stimulus_duration=self.stimulus_duration,
-                    sampling_frequency=self.sampling_frequency,
-                    seed=self.seed,
-                )
-            ]
+        current, mask, _, _ = self._filled_window()
+        rng = np.random.default_rng(self.seed)
+        current[mask] = rng.normal(
+            self.mean_current, self.std_current, int(np.sum(mask))
         )
+        return current[np.newaxis]
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -520,12 +522,12 @@ class VoltageStepProtocol(_SteppedProtocol):
         """
         return np.array(
             [
-                step_voltage(
+                _generate_step_protocol(
                     duration=self._sweep_ms,
-                    voltage_amplitude=float(level),
+                    amplitude=float(level),
+                    baseline=self.holding_voltage,
                     step_start=self.pre_stimulus_duration,
                     step_duration=self.stimulus_duration,
-                    holding_voltage=self.holding_voltage,
                     sampling_frequency=self.sampling_frequency,
                 )
                 for level in self._levels()
@@ -558,13 +560,13 @@ class VoltageRampProtocol(_RampProtocol):
         """
         return np.array(
             [
-                ramp_voltage(
+                _generate_ramp_protocol(
                     duration=self._sweep_ms,
-                    start_voltage=self.start_voltage,
-                    end_voltage=self.end_voltage,
+                    start_value=self.start_voltage,
+                    end_value=self.end_voltage,
+                    baseline=self.holding_voltage,
                     ramp_start=self.pre_stimulus_duration,
                     ramp_duration=self.stimulus_duration,
-                    holding_voltage=self.holding_voltage,
                     sampling_frequency=self.sampling_frequency,
                 )
             ]
@@ -592,13 +594,13 @@ class VoltagePulseTrainProtocol(_PulseTrainProtocol):
         """
         return np.array(
             [
-                pulse_train_voltage(
+                _generate_pulse_train_protocol(
                     duration=self._sweep_ms,
                     pulse_amplitude=self.pulse_amplitude,
                     pulse_width=self.pulse_width,
                     pulse_interval=self.pulse_interval,
+                    baseline=self.holding_voltage,
                     train_start=self.pre_stimulus_duration,
-                    holding_voltage=self.holding_voltage,
                     sampling_frequency=self.sampling_frequency,
                 )
             ]
@@ -659,12 +661,12 @@ class InactivationProtocol(_SteppedProtocol):
         """
         return np.array(
             [
-                step_voltage(
+                _generate_step_protocol(
                     duration=self._sweep_ms,
-                    voltage_amplitude=self.test_pulse_voltage,
+                    amplitude=self.test_pulse_voltage,
+                    baseline=float(prepulse),
                     step_start=self.pre_stimulus_duration,
                     step_duration=self.stimulus_duration,
-                    holding_voltage=float(prepulse),
                     sampling_frequency=self.sampling_frequency,
                 )
                 for prepulse in self._levels()
