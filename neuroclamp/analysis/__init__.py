@@ -18,10 +18,11 @@ Modules:
     tau_v: Activation/inactivation time-constant fits from voltage-clamp sweeps.
 
 Every numeric field of a result record declares its unit as dataclass field
-metadata, and :func:`to_jsonable` converts any result to JSON-ready builtins.
+metadata. :func:`to_jsonable` converts any result to JSON-ready builtins, and
+:func:`result_units` gives the units of a result type's fields.
 """
 
-from ._units import to_jsonable
+from ._units import result_units, to_jsonable
 from .ap_metrics import (
     APAnalysisResult,
     SpikeMetrics,
@@ -130,6 +131,7 @@ __all__ = [
     "impedance_unavailable_reason",
     "is_subthreshold",
     "longest_subthreshold_run",
+    "result_units",
     "run_membrane_test",
     "single_exp_decay",
     "single_exp_rise",

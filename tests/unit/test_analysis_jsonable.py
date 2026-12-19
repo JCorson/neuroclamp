@@ -1,4 +1,4 @@
-"""Tests for converting analysis results to JSON-ready values."""
+"""Tests for converting analysis results to JSON-ready values and their units."""
 
 import dataclasses
 import enum
@@ -14,9 +14,11 @@ from neuroclamp.analysis import (
     ExponentialFit,
     FIAnalysisResult,
     FIPoint,
+    GVAnalysisResult,
     ImpedanceProfile,
     SpikeMetrics,
     analyze_aps,
+    result_units,
     to_jsonable,
 )
 
@@ -125,77 +127,74 @@ def test_values_without_a_json_form_raise(value: object) -> None:
         to_jsonable(value)
 
 
-def test_result_keeps_field_names_by_default() -> None:
-    """Without suffixes, a result's keys are its field names in order."""
+def test_result_keys_are_field_names() -> None:
+    """A result's keys are its field names in declaration order."""
     converted = to_jsonable(_spike())
     assert list(converted) == [f.name for f in dataclasses.fields(SpikeMetrics)]
     assert converted["ahp_depth"] is None
 
 
-def test_unit_suffixes_name_each_field_unit() -> None:
-    """With suffixes, each field with a unit carries it; unitless fields do not."""
-    converted = to_jsonable(_spike(), unit_suffixes=True)
-    assert converted["threshold_voltage_mv"] == pytest.approx(-50.0)
-    assert converted["half_width_ms"] == pytest.approx(0.8)
-    assert converted["index"] == 0
+def test_units_name_each_numeric_field() -> None:
+    """Each numeric field maps to its unit symbol; counts map to ``""``."""
+    units = result_units(SpikeMetrics)
+    assert units["threshold_voltage"] == "mV"
+    assert units["half_width"] == "ms"
+    assert units["index"] == ""
 
 
-def test_unit_suffixes_apply_inside_nested_results() -> None:
-    """Suffixes apply to records nested in a result's list fields."""
-    result = APAnalysisResult(
-        spike_count=2,
-        spikes=[_spike(0), _spike(1)],
-        isis=[10.0],
-        mean_threshold_voltage=-50.0,
-        mean_peak_voltage=30.0,
-        mean_rise_time=1.0,
-        mean_half_width=0.8,
-        mean_ahp_depth=None,
-        mean_isi=10.0,
-        firing_rate=100.0,
-    )
-    converted = to_jsonable(result, unit_suffixes=True)
-    assert converted["isis_ms"] == [10.0]
-    assert converted["firing_rate_hz"] == pytest.approx(100.0)
-    assert converted["spikes"][1]["peak_time_ms"] == pytest.approx(11.0)
+def test_units_nest_like_the_result() -> None:
+    """A list of records gives its element's units once, even when empty."""
+    units = result_units(APAnalysisResult)
+    assert units["isis"] == "ms"
+    assert units["firing_rate"] == "Hz"
+    assert units["spikes"] == result_units(SpikeMetrics)
 
 
-def test_name_ending_in_its_suffix_is_not_suffixed_again() -> None:
-    """A field already named for its unit keeps its name."""
-    result = BurstAnalysisResult(
-        burst_count=0,
-        bursts=[],
-        unburst_spike_count=3,
-        mean_spikes_per_burst=None,
-        mean_intra_burst_frequency=None,
-        mean_inter_burst_interval=None,
-        duty_cycle=None,
-        isi_threshold_ms=12.5,
-        threshold_method="fixed",
-    )
-    converted = to_jsonable(result, unit_suffixes=True)
-    assert converted["isi_threshold_ms"] == pytest.approx(12.5)
-    assert converted["threshold_method"] == "fixed"
-    assert converted["mean_inter_burst_interval_ms"] is None
+def test_units_leave_out_flags_and_labels() -> None:
+    """Fields that hold a flag or a label have no entry in the units block."""
+    assert "threshold_method" not in result_units(BurstAnalysisResult)
+    assert "converged" not in result_units(ExponentialFit)
 
 
-def test_per_area_and_absolute_impedance_keys_differ() -> None:
-    """Per-area and absolute impedance magnitudes get distinct suffixed keys."""
-    profile = ImpedanceProfile(
-        frequencies=[1.0, 2.0],
-        magnitude=[5.0, 4.0],
-        phase=[-10.0, -20.0],
-        max_impedance=5.0,
-        resonance_frequency=None,
-        peak_impedance=None,
-        quality_factor=None,
-        magnitude_mohm=[50.0, 40.0],
-        area_cm2=1e-4,
-    )
-    converted = to_jsonable(profile, unit_suffixes=True)
-    assert converted["magnitude_kohm_cm2"] == [5.0, 4.0]
-    assert converted["magnitude_mohm"] == [50.0, 40.0]
-    assert converted["phase_deg"] == [-10.0, -20.0]
+def test_units_keep_case_and_micro_sign() -> None:
+    """Millisiemens and milliseconds, and micromolar, keep distinct symbols."""
+    gv = result_units(GVAnalysisResult)
+    assert "mS/cm²" in _symbols(gv)
+    assert result_units(ExponentialFit)["tau_ms"] == "ms"
+    profile = result_units(ImpedanceProfile)
+    assert profile["magnitude"] == "kΩ·cm²"
+    assert profile["magnitude_mohm"] == "MΩ"
+    assert profile["phase"] == "deg"
+
+
+def _symbols(units: dict[str, object]) -> set[str]:
+    """Return every unit symbol in a units block, at any depth.
+
+    Args:
+        units: A units block from :func:`result_units`.
+
+    Returns:
+        The set of symbols it contains.
+    """
+    found: set[str] = set()
+    for unit in units.values():
+        if isinstance(unit, dict):
+            found |= _symbols(unit)
+        else:
+            assert isinstance(unit, str)
+            found.add(unit)
+    return found
+
+
+@pytest.mark.parametrize("value", [_spike(), int, "SpikeMetrics"])
+def test_units_of_a_non_record_type_raise(value: object) -> None:
+    """Only a record class has a units block; an instance or other type raises.
+
+    Args:
+        value: Something that is not a dataclass type.
+    """
+    with pytest.raises(TypeError):
+        result_units(value)  # ty: ignore[invalid-argument-type]
 
 
 def test_properties_are_left_out() -> None:
@@ -210,7 +209,8 @@ def test_failed_fit_residual_becomes_none() -> None:
     fit = ExponentialFit(
         amplitude=0.0, tau_ms=0.0, offset=0.0, converged=False, rss=math.inf
     )
-    assert to_jsonable(fit, unit_suffixes=True)["rss_ua_per_cm2_sq"] is None
+    assert to_jsonable(fit)["rss"] is None
+    assert result_units(ExponentialFit)["rss"] == "(µA/cm²)²"
 
 
 def test_measured_ap_result_converts_to_strict_json() -> None:
@@ -221,8 +221,5 @@ def test_measured_ap_result_converts_to_strict_json() -> None:
         voltage += 100.0 * np.exp(-(((time - onset) / 0.5) ** 2))
     result = analyze_aps(time, voltage)
     assert result.spike_count == 3
-    for unit_suffixes in (False, True):
-        text = json.dumps(
-            to_jsonable(result, unit_suffixes=unit_suffixes), allow_nan=False
-        )
-        assert json.loads(text)
+    text = json.dumps(to_jsonable(result), allow_nan=False)
+    assert json.loads(text)["spike_count"] == 3

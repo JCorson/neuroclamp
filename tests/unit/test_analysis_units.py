@@ -1,4 +1,4 @@
-"""Tests that every analysis result field declares its unit and converts to JSON."""
+"""Tests that every analysis result declares its units and converts to JSON."""
 
 import dataclasses
 import json
@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 
 import neuroclamp.analysis as analysis
-from neuroclamp.analysis import to_jsonable
-from neuroclamp.analysis._units import _KEY_SUFFIXES, _key, _unit
+from neuroclamp.analysis import result_units, to_jsonable
+from neuroclamp.analysis._units import _UNIT_SYMBOLS, _unit
 
 
 def _result_types() -> list[Any]:
@@ -125,7 +125,7 @@ def test_result_types_are_enumerated() -> None:
 
 @pytest.mark.parametrize("cls", _result_types(), ids=lambda cls: cls.__name__)
 def test_numeric_fields_declare_a_known_unit(cls: Any) -> None:
-    """Every numeric field declares a unit with a key suffix, or ``""``.
+    """Every numeric field declares a known unit symbol, or ``""``.
 
     Args:
         cls: An exported result record class.
@@ -135,7 +135,7 @@ def test_numeric_fields_declare_a_known_unit(cls: Any) -> None:
         if _is_numeric(hints[field.name]):
             assert "unit" in field.metadata, f"{cls.__name__}.{field.name}"
             unit = field.metadata["unit"]
-            assert unit == "" or unit in _KEY_SUFFIXES, f"{cls.__name__}.{field.name}"
+            assert unit == "" or unit in _UNIT_SYMBOLS, f"{cls.__name__}.{field.name}"
 
 
 @pytest.mark.parametrize("cls", _result_types(), ids=lambda cls: cls.__name__)
@@ -151,35 +151,56 @@ def test_non_numeric_fields_declare_no_unit(cls: Any) -> None:
             assert "unit" not in field.metadata, f"{cls.__name__}.{field.name}"
 
 
-@pytest.mark.parametrize("cls", _result_types(), ids=lambda cls: cls.__name__)
-def test_suffixed_keys_are_unique(cls: Any) -> None:
-    """Appending units never gives two fields of one record the same key.
-
-    Args:
-        cls: An exported result record class.
-    """
-    keys = [_key(field, unit_suffixes=True) for field in dataclasses.fields(cls)]
-    assert len(keys) == len(set(keys))
-
-
 @pytest.mark.parametrize("nonfinite", [np.nan, np.inf, -np.inf])
-@pytest.mark.parametrize("unit_suffixes", [False, True])
 @pytest.mark.parametrize("cls", _result_types(), ids=lambda cls: cls.__name__)
-def test_every_result_converts_to_strict_json(
-    cls: Any, unit_suffixes: bool, nonfinite: float
-) -> None:
+def test_every_result_converts_to_strict_json(cls: Any, nonfinite: float) -> None:
     """Every result type, filled with numpy and non-finite values, converts to JSON.
 
     Args:
         cls: An exported result record class.
-        unit_suffixes: Whether keys carry their units.
         nonfinite: The value used for every float field.
     """
     result = _example(cls, nonfinite)
-    json.dumps(to_jsonable(result, unit_suffixes=unit_suffixes), allow_nan=False)
+    json.dumps(to_jsonable(result), allow_nan=False)
+
+
+def _assert_units_match(
+    units: dict[str, Any], values: dict[str, Any], path: str
+) -> None:
+    """Assert that a units block describes exactly the numbers in converted values.
+
+    Args:
+        units: A units block from :func:`result_units`.
+        values: The converted values of one record from :func:`to_jsonable`.
+        path: Where in the result these values sit, for failure messages.
+    """
+    for key, value in values.items():
+        where = f"{path}.{key}"
+        items = value if isinstance(value, list) else [value]
+        if all(isinstance(item, dict) for item in items):
+            assert isinstance(units.get(key), dict), where
+            for item in items:
+                _assert_units_match(units[key], item, where)
+        elif all(isinstance(item, (bool, str)) for item in items):
+            assert key not in units, where
+        else:
+            assert isinstance(units.get(key), str), where
+    assert set(units) <= set(values), path
+
+
+@pytest.mark.parametrize("cls", _result_types(), ids=lambda cls: cls.__name__)
+def test_units_block_matches_converted_values(cls: Any) -> None:
+    """The units block has a unit for each number and the same nesting as the values.
+
+    Args:
+        cls: An exported result record class.
+    """
+    units = result_units(cls)
+    _assert_units_match(units, to_jsonable(_example(cls, 1.5)), cls.__name__)
+    json.dumps(units, allow_nan=False)
 
 
 def test_unknown_unit_symbol_raises() -> None:
-    """Declaring a unit with no key suffix fails when the module is imported."""
-    with pytest.raises(ValueError, match="no key suffix"):
+    """Declaring an unknown unit symbol fails when the module is imported."""
+    with pytest.raises(ValueError, match="not in _UNIT_SYMBOLS"):
         _unit("furlong")

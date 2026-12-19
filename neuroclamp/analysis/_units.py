@@ -9,7 +9,10 @@ a dimensionless ratio. Fields that are not numbers (flags, labels and nested
 records) declare no unit.
 
 :func:`to_jsonable` converts a result to builtin values that ``json.dumps``
-accepts, optionally appending each field's unit to its key.
+accepts, and :func:`result_units` gives the units of a result type's fields
+with the same nesting, so the two can be sent side by side. Units travel in
+their own block rather than in the keys, so a symbol keeps its case and its
+µ: ``ms`` (milliseconds) and ``mS/cm²`` (millisiemens) stay distinct.
 """
 
 from __future__ import annotations
@@ -18,35 +21,37 @@ import dataclasses
 import enum
 import math
 import types
+import typing
 from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
 
-#: Key suffix for each unit symbol used by the analysis results. The suffix
-#: spells the unit in lower-case ASCII so it can be part of an identifier.
-_KEY_SUFFIXES: dict[str, str] = {
-    "mV": "mv",
-    "ms": "ms",
-    "Hz": "hz",
-    "µA/cm²": "ua_per_cm2",
-    "(µA/cm²)²": "ua_per_cm2_sq",
-    "mS/cm²": "ms_per_cm2",
-    "kΩ·cm²": "kohm_cm2",
-    "MΩ": "mohm",
-    "µF/cm²": "uf_per_cm2",
-    "pF": "pf",
-    "cm²": "cm2",
-    "µM": "um",
-    "deg": "deg",
-}
+#: Every unit symbol the analysis results declare, besides ``""``.
+_UNIT_SYMBOLS: frozenset[str] = frozenset(
+    {
+        "mV",
+        "ms",
+        "Hz",
+        "µA/cm²",
+        "(µA/cm²)²",
+        "mS/cm²",
+        "kΩ·cm²",
+        "MΩ",
+        "µF/cm²",
+        "pF",
+        "cm²",
+        "µM",
+        "deg",
+    }
+)
 
 
 def _unit(symbol: str) -> Mapping[str, str]:
     """Return read-only field metadata that declares a unit.
 
     Args:
-        symbol: The unit symbol, a key of ``_KEY_SUFFIXES``, or ``""`` for a
+        symbol: The unit symbol, one of ``_UNIT_SYMBOLS``, or ``""`` for a
             count or a dimensionless ratio.
 
     Returns:
@@ -54,10 +59,10 @@ def _unit(symbol: str) -> Mapping[str, str]:
         ``dataclasses.field(metadata=...)``.
 
     Raises:
-        ValueError: If ``symbol`` has no key suffix.
+        ValueError: If ``symbol`` is not a known unit symbol.
     """
-    if symbol and symbol not in _KEY_SUFFIXES:
-        raise ValueError(f"unit {symbol!r} has no key suffix in _KEY_SUFFIXES")
+    if symbol and symbol not in _UNIT_SYMBOLS:
+        raise ValueError(f"unit {symbol!r} is not in _UNIT_SYMBOLS")
     return types.MappingProxyType({"unit": symbol})
 
 
@@ -91,34 +96,81 @@ DEG = _unit("deg")
 UNITLESS = _unit("")
 
 
-def _key(field: dataclasses.Field[Any], unit_suffixes: bool) -> str:
-    """Return the JSON key for a result field.
+def _record_type(hint: Any) -> type | None:
+    """Return the result record type a field holds, if it holds records.
 
     Args:
-        field: The dataclass field.
-        unit_suffixes: Whether to append the field's unit to its name.
+        hint: A resolved field type hint.
 
     Returns:
-        The field name, followed by ``_<suffix>`` when ``unit_suffixes`` is
-        set and the field has a unit. A name that already ends in its unit's
-        suffix, such as ``tau_ms``, is returned unchanged.
+        The dataclass type for a field that holds a record, an optional
+        record, or a list or tuple of records; ``None`` for any other field.
     """
-    unit = field.metadata.get("unit", "")
-    if not unit_suffixes or not unit:
-        return field.name
-    suffix = _KEY_SUFFIXES[unit]
-    if field.name.endswith(f"_{suffix}"):
-        return field.name
-    return f"{field.name}_{suffix}"
+    if isinstance(hint, types.UnionType) or typing.get_origin(hint) is typing.Union:
+        members = [arg for arg in typing.get_args(hint) if arg is not type(None)]
+        return _record_type(members[0]) if len(members) == 1 else None
+    if typing.get_origin(hint) in (list, tuple):
+        items = [arg for arg in typing.get_args(hint) if arg is not Ellipsis]
+        return _record_type(items[0]) if len(items) == 1 else None
+    if isinstance(hint, type) and dataclasses.is_dataclass(hint):
+        return hint
+    return None
 
 
-def to_jsonable(value: object, *, unit_suffixes: bool = False) -> Any:
+def result_units(result_type: type) -> dict[str, Any]:
+    """Return the units of a result type's fields, nested like the result.
+
+    The units block has the same keys and nesting as ``to_jsonable`` of a
+    result of this type, for the fields that hold numbers or records:
+
+    - a numeric field maps to its unit symbol, such as ``"mV"``, ``"mS/cm²"``
+      or ``"µM"``, or to ``""`` for a count or a dimensionless ratio; a list
+      of numbers maps to the unit of each element;
+    - a field that holds a record, or a list of records, maps to the units
+      block of the record type, given once rather than once per element;
+    - flags and labels are left out.
+
+    Send the block once beside the values, so that a reader looks up each
+    field's unit instead of inferring it from the field's name.
+
+    Args:
+        result_type: A result record class from :mod:`neuroclamp.analysis`,
+            such as ``APAnalysisResult``. For a result object, pass
+            ``type(result)``.
+
+    Returns:
+        A dict of unit symbols and nested dicts, ready for ``json.dumps``.
+
+    Raises:
+        TypeError: If ``result_type`` is not a dataclass type.
+
+    Example:
+        >>> from neuroclamp.analysis import APAnalysisResult, result_units
+        >>> units = result_units(APAnalysisResult)
+        >>> units["firing_rate"], units["spikes"]["peak_voltage"]
+        ('Hz', 'mV')
+    """
+    if not (isinstance(result_type, type) and dataclasses.is_dataclass(result_type)):
+        raise TypeError(f"{result_type!r} is not a dataclass type")
+    hints = typing.get_type_hints(result_type)
+    units: dict[str, Any] = {}
+    for field in dataclasses.fields(result_type):
+        if "unit" in field.metadata:
+            units[field.name] = field.metadata["unit"]
+            continue
+        record = _record_type(hints[field.name])
+        if record is not None:
+            units[field.name] = result_units(record)
+    return units
+
+
+def to_jsonable(value: object) -> Any:
     """Convert an analysis result to builtin values that convert to JSON.
 
     The conversion is recursive:
 
-    - a dataclass instance becomes a dict of its fields, in declaration
-      order (properties are left out);
+    - a dataclass instance becomes a dict of its fields, keyed by field
+      name in declaration order (properties are left out);
     - a mapping with string keys becomes a dict (an enum key becomes its
       value);
     - a list, tuple or numpy array becomes a list;
@@ -128,22 +180,11 @@ def to_jsonable(value: object, *, unit_suffixes: bool = False) -> Any:
     - ``None``, ``bool``, ``int``, ``float`` and ``str`` pass through.
 
     The result of ``to_jsonable`` therefore converts with
-    ``json.dumps(..., allow_nan=False)``.
-
-    Each numeric field of a result record declares its unit as field metadata
-    under the key ``"unit"`` (``""`` for a count or a dimensionless ratio).
-    With ``unit_suffixes`` set, the unit is appended to the field's key in
-    lower-case ASCII, at every nesting level: ``mean_peak_voltage`` becomes
-    ``mean_peak_voltage_mv``. The suffixes are ``mv`` (mV), ``ms`` (ms),
-    ``hz`` (Hz), ``ua_per_cm2`` (µA/cm²), ``ua_per_cm2_sq`` ((µA/cm²)²),
-    ``ms_per_cm2`` (mS/cm²), ``kohm_cm2`` (kΩ·cm²), ``mohm`` (MΩ),
-    ``uf_per_cm2`` (µF/cm²), ``pf`` (pF), ``cm2`` (cm²), ``um`` (µM) and
-    ``deg`` (degrees). A field whose name already ends in its suffix, such as
-    ``tau_ms``, keeps its name, and mapping keys are never changed.
+    ``json.dumps(..., allow_nan=False)``. The values carry no units; get them
+    with ``result_units(type(value))``.
 
     Args:
         value: An analysis result, or any value built from the types above.
-        unit_suffixes: Whether to append each field's unit to its key.
 
     Returns:
         The value as nested ``dict``, ``list``, ``str``, ``int``, ``float``,
@@ -162,7 +203,7 @@ def to_jsonable(value: object, *, unit_suffixes: bool = False) -> Any:
         ...     initial_firing_rate=40.0,
         ...     steady_state_firing_rate=float("nan"),
         ... )
-        >>> to_jsonable(point, unit_suffixes=True)["current_step_ua_per_cm2"]
+        >>> to_jsonable(point)["current_step"]
         10.0
         >>> to_jsonable(point)["steady_state_firing_rate"] is None
         True
@@ -177,14 +218,12 @@ def to_jsonable(value: object, *, unit_suffixes: bool = False) -> Any:
         number = float(value)
         return number if math.isfinite(number) else None
     if isinstance(value, enum.Enum):
-        return to_jsonable(value.value, unit_suffixes=unit_suffixes)
+        return to_jsonable(value.value)
     if isinstance(value, str):
         return str(value)
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return {
-            _key(field, unit_suffixes): to_jsonable(
-                getattr(value, field.name), unit_suffixes=unit_suffixes
-            )
+            field.name: to_jsonable(getattr(value, field.name))
             for field in dataclasses.fields(value)
         }
     if isinstance(value, Mapping):
@@ -196,10 +235,10 @@ def to_jsonable(value: object, *, unit_suffixes: bool = False) -> Any:
                 raise TypeError(
                     f"mapping key {key!r} is a {type(key).__name__}, not a str"
                 )
-            converted[str(key)] = to_jsonable(item, unit_suffixes=unit_suffixes)
+            converted[str(key)] = to_jsonable(item)
         return converted
     if isinstance(value, (list, tuple)):
-        return [to_jsonable(item, unit_suffixes=unit_suffixes) for item in value]
+        return [to_jsonable(item) for item in value]
     if isinstance(value, np.ndarray):
-        return to_jsonable(value.tolist(), unit_suffixes=unit_suffixes)
+        return to_jsonable(value.tolist())
     raise TypeError(f"{type(value).__name__} has no JSON form")
