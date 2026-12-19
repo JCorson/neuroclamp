@@ -12,7 +12,7 @@ from neuroclamp.constants import (
     SIM_SAMPLING_FREQ,
 )
 from neuroclamp.presets import PROTOCOL_PRESETS, resolve_protocol_preset
-from neuroclamp.protocols import ClampProtocol
+from neuroclamp.protocols import ClampProtocol, InactivationProtocol
 from neuroclamp.protocols.builders import build_current_protocol, build_voltage_protocol
 from neuroclamp_ui import constants
 from neuroclamp_ui.state._common import _make_float_setter, _set_float
@@ -443,9 +443,9 @@ class ProtocolState(rx.State):
         arrays = protocol.stimulus
         if arrays.shape[0] == 1:
             return [(arrays[0], "")]
-        if self.clamp_mode == "Current Clamp":
+        if protocol.clamp_mode == CURRENT_CLAMP:
             fmt = "{:+.1f} µA/cm²"
-        elif self.protocol_type == INACTIVATION_PROTOCOL:
+        elif isinstance(protocol, InactivationProtocol):
             fmt = "{:+.0f} mV prepulse"
         else:
             fmt = "{:+.0f} mV"
@@ -453,12 +453,3 @@ class ProtocolState(rx.State):
             (row, "" if level is None else fmt.format(level))
             for row, level in zip(arrays, protocol.step_levels, strict=True)
         ]
-
-    def _build_protocols(self) -> "list[tuple[np.ndarray, str]]":
-        """Build stimulus arrays from current protocol state with sweep labels.
-
-        Returns:
-            List of (stimulus_array, sweep_label) pairs, as
-            :meth:`_labeled_sweeps` gives them for :meth:`_build_protocol`.
-        """
-        return self._labeled_sweeps(self._build_protocol())
