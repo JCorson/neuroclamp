@@ -100,11 +100,12 @@ def simulate_and_apply(tree: StateTree) -> _SimResult:
         the simulation, also already applied to ``tree.sim`` and ``tree.analysis``.
     """
     neuron = tree.neuron._build_neuron()
-    protocols = tree.protocol._build_protocols()
+    protocol = tree.protocol._build_protocol()
     mode = tree.protocol.clamp_mode
     result = _compute_simulation(
         neuron=neuron,
-        protocols=protocols,
+        protocol=protocol,
+        protocols=tree.protocol._labeled_sweeps(protocol),
         mode=mode,
         stored_traces=list(tree.sim._stored_traces),
         show_hover=tree.sim.show_hover,

@@ -10,13 +10,13 @@ Modules:
     fi_curve: F-I curve construction from current clamp multi-sweep results.
     hyperpolarization: Sag and rebound analysis from hyperpolarization sweeps.
     impedance: Impedance-profile analysis from a chirp current-clamp run.
-    inactivation: Steady-state inactivation (h∞) curve from a two-pulse VC run.
-    iv_curve: I-V curve construction from voltage clamp multi-sweep results.
+    inactivation: Steady-state inactivation (h∞) curve of a VC Inactivation run.
+    iv_curve: I-V curve of a voltage-clamp Step run.
     membrane_test: Dedicated membrane test for passive property characterization.
     passive_properties: Passive membrane property extraction (R_in, τₘ, Cₘ).
     run_spikes: Spike analyses of a current-clamp ClampRun.
     sfa: Spike-frequency adaptation curves and adaptation index.
-    tau_v: Activation/inactivation time-constant fits from voltage-clamp sweeps.
+    tau_v: Activation/inactivation time-constant fits of a voltage-clamp Step run.
 
 Every numeric field of a result record declares its unit as dataclass field
 metadata. :func:`to_jsonable` converts any result to JSON-ready builtins, and
@@ -54,8 +54,8 @@ from .gv_curve import (
     BoltzmannFit,
     GVAnalysisResult,
     GVPoint,
+    analyze_gv,
     boltzmann,
-    compute_gv,
     gv_sodium_channel,
 )
 from .hyperpolarization import (
@@ -72,7 +72,7 @@ from .impedance import (
 from .inactivation import (
     InactivationAnalysisResult,
     InactivationPoint,
-    compute_inactivation,
+    analyze_inactivation,
 )
 from .iv_curve import IVAnalysisResult, IVPoint, analyze_iv, compute_iv_point
 from .membrane_test import (
@@ -121,8 +121,10 @@ __all__ = [
     "analyze_calcium_transients",
     "analyze_calcium_transients_from_result",
     "analyze_fi",
+    "analyze_gv",
     "analyze_hyperpolarization",
     "analyze_impedance",
+    "analyze_inactivation",
     "analyze_iv",
     "analyze_passive_properties",
     "analyze_run_aps",
@@ -132,8 +134,6 @@ __all__ = [
     "boltzmann",
     "compute_dvdt",
     "compute_fi_point",
-    "compute_gv",
-    "compute_inactivation",
     "compute_iv_point",
     "compute_sag_point",
     "compute_sfa",

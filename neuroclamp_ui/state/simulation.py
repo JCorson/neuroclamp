@@ -939,7 +939,8 @@ class SimulationState(rx.State):
             mode = proto_st.clamp_mode
             ptype = proto_st.protocol_type
             try:
-                protocols = proto_st._build_protocols()
+                protocol = proto_st._build_protocol()
+                protocols = proto_st._labeled_sweeps(protocol)
             except ValueError as exc:
                 logger.exception("Simulation error: %s", exc)
                 self.error_message = str(exc)
@@ -969,6 +970,7 @@ class SimulationState(rx.State):
                 None,
                 _compute_simulation,
                 neuron,
+                protocol,
                 protocols,
                 mode,
                 stored_traces_snap,

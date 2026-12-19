@@ -1,11 +1,9 @@
-"""g-V curve analysis for voltage clamp multi-sweep simulations.
+"""G-V curve analysis of voltage-clamp Step runs.
 
-Computes normalized peak conductance (G/G_max) at each voltage step from an
-existing :class:`~neuroclamp.analysis.iv_curve.IVAnalysisResult` and fits a
-two-parameter Boltzmann sigmoid to characterize voltage-dependent activation.
-
-The sodium channel whose reversal potential the analysis uses is chosen by
-:func:`gv_sodium_channel`.
+Computes normalized peak conductance (G/G_max) at each voltage step of a
+voltage-clamp Step run and fits a two-parameter Boltzmann sigmoid to
+characterize voltage-dependent activation. The reversal potential is, unless
+given, that of the Na⁺ channel chosen by :func:`gv_sodium_channel`.
 
 Data classes:
     GVPoint: Per-step conductance record.
@@ -23,9 +21,10 @@ from scipy.optimize import curve_fit
 
 from neuroclamp.channels import IonChannel, carries_sodium
 from neuroclamp.neuron import Neuron
+from neuroclamp.runs import ClampRun
 
 from ._units import MS_PER_CM2, MV, UNITLESS
-from .iv_curve import IVAnalysisResult
+from .iv_curve import IVAnalysisResult, _check_step_run, _iv_points
 
 logger = logging.getLogger(__name__)
 
@@ -81,11 +80,14 @@ class GVAnalysisResult:
         boltzmann: Fitted Boltzmann parameters (may have ``converged=False``).
         reversal_potential: Reversal potential used for conductance computation
             (mV).
+        channel: Name of the Na⁺ channel whose reversal potential was used, or
+            ``None`` when the caller gave the reversal potential.
     """
 
     points: list[GVPoint]
     boltzmann: BoltzmannFit
     reversal_potential: float = dataclasses.field(metadata=MV)
+    channel: str | None = None
 
     @property
     def voltage_steps(self) -> list[float]:
@@ -167,7 +169,58 @@ def gv_sodium_channel(neuron: Neuron) -> IonChannel | None:
     return max(candidates, key=lambda ch: ch.g_max, default=None)
 
 
-def compute_gv(
+def analyze_gv(
+    run: ClampRun,
+    reversal_potential: float | None = None,
+    driving_force_threshold: float = 5.0,
+) -> GVAnalysisResult:
+    """Compute the activation G-V curve of a voltage-clamp Step run.
+
+    Measures the run's I-V points as :func:`~neuroclamp.analysis.iv_curve.analyze_iv`
+    does, then converts each step's peak inward current to a chord
+    conductance and fits a Boltzmann sigmoid (see :func:`_gv_from_iv`). The
+    curve describes a Na⁺ conductance only when the peak inward current is
+    dominated by Na⁺, as in the Na+ Channel Activation preset, which blocks
+    every other channel; ``run.neuron`` must therefore be the neuron as
+    simulated, with those blocks applied.
+
+    Args:
+        run: A voltage-clamp Step run of at least two sweeps.
+        reversal_potential: Reversal potential for the driving force (mV).
+            When ``None``, the reversal potential of the channel chosen by
+            :func:`gv_sodium_channel` for ``run.neuron`` is used.
+        driving_force_threshold: Minimum absolute driving force (mV) required
+            for a point to be included.  Defaults to ``5.0``.
+
+    Returns:
+        A :class:`GVAnalysisResult` whose ``channel`` names the chosen Na⁺
+        channel, or is ``None`` when *reversal_potential* was given. Its
+        ``points`` are empty, and its fit not converged, when fewer than two
+        steps give a valid conductance.
+
+    Raises:
+        ValueError: If the run is not a voltage-clamp Step run, has fewer than
+            two sweeps or a stimulus shorter than 1 ms, or if no reversal
+            potential is given and the neuron has no gated Na⁺ channel with a
+            nonzero conductance.
+    """
+    _check_step_run(run, "A G-V curve")
+    channel: str | None = None
+    if reversal_potential is None:
+        na_channel = gv_sodium_channel(run.neuron)
+        if na_channel is None:
+            raise ValueError(
+                "A G-V curve needs the reversal potential of a gated Na⁺ "
+                "channel with a nonzero conductance, and the run's neuron has "
+                "none. Pass reversal_potential."
+            )
+        channel = na_channel.name
+        reversal_potential = na_channel.reversal_potential(run.neuron)
+    result = _gv_from_iv(_iv_points(run), reversal_potential, driving_force_threshold)
+    return dataclasses.replace(result, channel=channel)
+
+
+def _gv_from_iv(
     iv_result: IVAnalysisResult,
     reversal_potential: float,
     driving_force_threshold: float = 5.0,

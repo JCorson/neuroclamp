@@ -1,8 +1,8 @@
-"""I-V curve analysis for voltage clamp multi-sweep simulations.
+"""I-V curve analysis of voltage-clamp Step runs.
 
-Provides functions to extract peak (inward and outward) and steady-state
-currents from each voltage step of a multi-sweep voltage clamp experiment
-and assemble the results into an :class:`IVAnalysisResult`.
+Extracts peak (inward and outward) and steady-state currents from each voltage
+step of a voltage-clamp Step run and assembles them into an
+:class:`IVAnalysisResult`.
 
 Data classes:
     IVPoint: Per-step current measurement record.
@@ -13,7 +13,15 @@ import dataclasses
 
 import numpy as np
 
+from neuroclamp.analysis._run_checks import (
+    require_protocol,
+    require_step_length,
+    require_sweeps,
+    step_levels,
+)
 from neuroclamp.analysis._units import MV, UA_PER_CM2
+from neuroclamp.protocols import InactivationProtocol, VoltageStepProtocol
+from neuroclamp.runs import ClampRun
 
 
 @dataclasses.dataclass(frozen=True)
@@ -124,33 +132,74 @@ def compute_iv_point(
     )
 
 
-def analyze_iv(
-    time: np.ndarray,
-    currents: list[np.ndarray],
-    voltage_steps: list[float],
-    stim_start_ms: float,
-    stim_end_ms: float,
-) -> IVAnalysisResult:
-    """Compute I-V curve from a multi-sweep voltage clamp simulation.
+def _iv_points(run: ClampRun) -> IVAnalysisResult:
+    """Measure every sweep of a stepped voltage-clamp run in its stimulus window.
 
-    Calls :func:`compute_iv_point` for each sweep and assembles the results,
-    sorted in ascending order of voltage step.
+    Shared by :func:`analyze_iv` and the analyses built on its points, which
+    check the run first.
 
     Args:
-        time: Shared time axis in ms (same for all sweeps).
-        currents: List of total ionic current arrays (µA/cm²), one per sweep.
-        voltage_steps: Command voltage (mV) for each sweep, parallel to
-            ``currents``.
-        stim_start_ms: Start of the stimulus window in ms.
-        stim_end_ms: End of the stimulus window in ms.
+        run: A run of a stepped voltage-clamp protocol.
+
+    Returns:
+        An :class:`IVAnalysisResult` with one point per sweep, at the sweep's
+        level, sorted by level.
+    """
+    start, end = run.protocol.stimulus_window_ms
+    time = run.results["time"][0]
+    currents = run.results["Itotal"]
+    points = [
+        compute_iv_point(time, currents[i], level, start, end)
+        for i, level in enumerate(step_levels(run))
+    ]
+    points.sort(key=lambda p: p.voltage_step)
+    return IVAnalysisResult(points=points)
+
+
+def _check_step_run(run: ClampRun, analysis: str) -> None:
+    """Check that a run suits an analysis of a voltage-step family.
+
+    Args:
+        run: The run to check.
+        analysis: The analysis, as the subject of the message (for example
+            ``"An I-V curve"``).
+
+    Raises:
+        ValueError: If the run is not a voltage-clamp Step run, has fewer than
+            two sweeps, or has a stimulus shorter than 1 ms.
+    """
+    if isinstance(run.protocol, InactivationProtocol):
+        raise ValueError(
+            f"{analysis} needs a Voltage Clamp Step run, not an Inactivation "
+            "run, whose swept voltage is the conditioning prepulse. Use "
+            "analyze_inactivation."
+        )
+    require_protocol(run, VoltageStepProtocol, analysis)
+    require_sweeps(run, 2, analysis)
+    require_step_length(run, analysis)
+
+
+def analyze_iv(run: ClampRun) -> IVAnalysisResult:
+    """Compute the I-V curve of a voltage-clamp Step run.
+
+    Calls :func:`compute_iv_point` on each sweep's total current
+    (``"Itotal"``) in the protocol's stimulus window, at the sweep's step
+    level, and sorts the points by voltage. The run must hold voltage-clamp
+    results; :class:`~neuroclamp.ClampRun` does not check the clamp mode the
+    results came from.
+
+    Args:
+        run: A voltage-clamp Step run of at least two sweeps.
 
     Returns:
         An :class:`IVAnalysisResult` with per-step measurements sorted by
         voltage.
+
+    Raises:
+        ValueError: If the run is not a voltage-clamp Step run (an
+            Inactivation run is measured by
+            :func:`~neuroclamp.analysis.inactivation.analyze_inactivation`),
+            has fewer than two sweeps, or has a stimulus shorter than 1 ms.
     """
-    points = [
-        compute_iv_point(time, current, v, stim_start_ms, stim_end_ms)
-        for current, v in zip(currents, voltage_steps)
-    ]
-    points.sort(key=lambda p: p.voltage_step)
-    return IVAnalysisResult(points=points)
+    _check_step_run(run, "An I-V curve")
+    return _iv_points(run)

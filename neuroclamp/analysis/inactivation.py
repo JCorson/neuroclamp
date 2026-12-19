@@ -1,10 +1,8 @@
-"""Steady-state inactivation (h∞) curve analysis for two-pulse voltage clamp.
+"""Steady-state inactivation (h∞) curve analysis of voltage-clamp Inactivation runs.
 
-Computes normalized channel availability h∞(V) = I_peak(V) / I_peak_max from an
-existing :class:`~neuroclamp.analysis.iv_curve.IVAnalysisResult` (whose stimulus
-window is the fixed test pulse of a two-pulse protocol, so each
-:class:`~neuroclamp.analysis.iv_curve.IVPoint` carries the test-pulse peak inward
-current at one conditioning prepulse voltage) and fits a *decreasing*
+Computes normalized channel availability h∞(V) = I_peak(V) / I_peak_max from a
+voltage-clamp Inactivation run, from the peak inward current of each sweep's
+fixed test pulse at its conditioning prepulse voltage, and fits a *decreasing*
 two-parameter Boltzmann sigmoid to characterize voltage-dependent inactivation.
 The Boltzmann math (:func:`~neuroclamp.analysis.gv_curve.boltzmann`) and the
 fitted-parameter container (:class:`~neuroclamp.analysis.gv_curve.BoltzmannFit`)
@@ -23,9 +21,13 @@ import logging
 import numpy as np
 from scipy.optimize import curve_fit
 
+from neuroclamp.protocols import InactivationProtocol
+from neuroclamp.runs import ClampRun
+
+from ._run_checks import require_protocol, require_step_length, require_sweeps
 from ._units import MV, UA_PER_CM2, UNITLESS
 from .gv_curve import BoltzmannFit, boltzmann
-from .iv_curve import IVAnalysisResult
+from .iv_curve import IVAnalysisResult, _iv_points
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +126,35 @@ def _decreasing_boltzmann(
     return boltzmann(V, v_half, -k)
 
 
-def compute_inactivation(iv_result: IVAnalysisResult) -> InactivationAnalysisResult:
+def analyze_inactivation(run: ClampRun) -> InactivationAnalysisResult:
+    """Compute the steady-state inactivation (h∞) curve of an Inactivation run.
+
+    Measures the peak inward total current of each sweep in the protocol's test
+    pulse (:attr:`~neuroclamp.InactivationProtocol.test_window_ms`) and plots it
+    against the sweep's conditioning prepulse voltage, then normalizes and fits
+    it (see :func:`_inactivation_from_iv`). The run must hold voltage-clamp
+    results; :class:`~neuroclamp.ClampRun` does not check the clamp mode the
+    results came from.
+
+    Args:
+        run: A voltage-clamp Inactivation run of at least two sweeps.
+
+    Returns:
+        An :class:`InactivationAnalysisResult` with per-prepulse availability
+        records sorted by prepulse voltage, and the Boltzmann fit.
+
+    Raises:
+        ValueError: If the run is not an Inactivation run, has fewer than two
+            sweeps, or has a test pulse shorter than 1 ms.
+    """
+    analysis = "A steady-state inactivation curve"
+    require_protocol(run, InactivationProtocol, analysis)
+    require_sweeps(run, 2, analysis)
+    require_step_length(run, analysis)
+    return _inactivation_from_iv(_iv_points(run))
+
+
+def _inactivation_from_iv(iv_result: IVAnalysisResult) -> InactivationAnalysisResult:
     """Compute normalized availability vs. prepulse voltage from I-V results.
 
     Each :class:`~neuroclamp.analysis.iv_curve.IVPoint` in *iv_result* is assumed
@@ -162,7 +192,7 @@ def compute_inactivation(iv_result: IVAnalysisResult) -> InactivationAnalysisRes
     if not iv_result.points:
         return InactivationAnalysisResult(points=[], boltzmann=_null_fit)
 
-    # iv_result.points is already sorted by voltage_step (analyze_iv sorts), but
+    # iv_result.points is already sorted by voltage_step (_iv_points sorts), but
     # sort defensively so the output ordering does not depend on the caller.
     ordered = sorted(iv_result.points, key=lambda p: p.voltage_step)
     voltages = [p.voltage_step for p in ordered]
