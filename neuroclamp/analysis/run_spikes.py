@@ -6,6 +6,7 @@ protocol timing, so no windows or durations are passed alongside it.
 Data classes:
     RunAPAnalysisResult: Action potential metrics pooled over a run's sweeps.
     RunSFAAnalysisResult: Spike-frequency adaptation of one sweep of a run.
+    RunBurstAnalysisResult: Burst analysis of one sweep of a run.
 """
 
 from __future__ import annotations
@@ -23,6 +24,11 @@ from neuroclamp.analysis._run_checks import (
 )
 from neuroclamp.analysis._units import HZ, MS, MV, UNITLESS
 from neuroclamp.analysis.ap_metrics import APAnalysisResult, analyze_aps
+from neuroclamp.analysis.burst_metrics import (
+    _DEFAULT_MIN_SPIKES_PER_BURST,
+    BurstAnalysisResult,
+    analyze_bursts,
+)
 from neuroclamp.analysis.sfa import SFACurve, compute_sfa
 
 if TYPE_CHECKING:
@@ -80,6 +86,21 @@ class RunSFAAnalysisResult:
     sweep_index: int = dataclasses.field(metadata=UNITLESS)
     spike_count: int = dataclasses.field(metadata=UNITLESS)
     curve: SFACurve | None
+
+
+@dataclasses.dataclass(frozen=True)
+class RunBurstAnalysisResult:
+    """Burst analysis of one sweep of a run.
+
+    Attributes:
+        sweep_index: Zero-based index of the analyzed sweep.
+        spike_count: Number of spikes detected in that sweep.
+        analysis: The sweep's bursts and burst metrics.
+    """
+
+    sweep_index: int = dataclasses.field(metadata=UNITLESS)
+    spike_count: int = dataclasses.field(metadata=UNITLESS)
+    analysis: BurstAnalysisResult
 
 
 def _analyze_sweeps(
@@ -258,4 +279,56 @@ def analyze_run_sfa(
         sweep_index=index,
         spike_count=ap.spike_count,
         curve=compute_sfa(ap),
+    )
+
+
+def analyze_run_bursts(
+    run: ClampRun,
+    sweep: SupportsIndex | None = None,
+    *,
+    isi_threshold_ms: float | None = None,
+    min_spikes_per_burst: int = _DEFAULT_MIN_SPIKES_PER_BURST,
+    dvdt_threshold: float = 20.0,
+    min_spike_height: float = -20.0,
+) -> RunBurstAnalysisResult:
+    """Group the spikes of one sweep of a current-clamp run into bursts.
+
+    By default the sweep is the one with the most spikes; a tie goes to the
+    later sweep, and when no sweep fires the last sweep is used. The whole
+    sweep, from its first to its last sample, is the recording window for the
+    duty cycle and for the quiescence check on a terminating cluster. A sweep
+    with no spikes or one spike has no bursts; that is a result, not an error.
+
+    Args:
+        run: A current-clamp run.
+        sweep: Zero-based index of the sweep to analyze, or ``None`` for the
+            sweep with the most spikes.
+        isi_threshold_ms: ISI threshold (ms) that separates bursts, or
+            ``None`` to estimate it; see
+            :func:`~neuroclamp.analysis.analyze_bursts`.
+        min_spikes_per_burst: Minimum spike count for a group to count as a
+            burst.
+        dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
+        min_spike_height: Minimum peak voltage for a valid spike (mV).
+
+    Returns:
+        A :class:`RunBurstAnalysisResult`.
+
+    Raises:
+        ValueError: If the run is not a current-clamp run, or ``sweep`` is
+            outside the run.
+        TypeError: If ``sweep`` is not an integer.
+    """
+    _require_current_clamp(run, "analyze_run_bursts")
+    index, ap = _select_sweep(run, sweep, dvdt_threshold, min_spike_height)
+    duration_ms = run.protocol.duration_ms
+    analysis = analyze_bursts(
+        ap,
+        total_duration_ms=duration_ms,
+        isi_threshold_ms=isi_threshold_ms,
+        min_spikes_per_burst=min_spikes_per_burst,
+        _trace_end_time_ms=duration_ms,
+    )
+    return RunBurstAnalysisResult(
+        sweep_index=index, spike_count=ap.spike_count, analysis=analysis
     )

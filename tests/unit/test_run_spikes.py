@@ -12,7 +12,9 @@ from neuroclamp import (
     Neuron,
     SimulationResult,
     analyze_aps,
+    analyze_bursts_from_result,
     analyze_run_aps,
+    analyze_run_bursts,
     analyze_run_sfa,
     build_current_protocol,
     build_voltage_protocol,
@@ -297,3 +299,57 @@ def test_sfa_rejects_a_voltage_clamp_run(hh_model: Neuron) -> None:
     """A voltage-clamp run is rejected with a ValueError."""
     with pytest.raises(ValueError, match="current-clamp run"):
         analyze_run_sfa(_voltage_clamp_run(hh_model))
+
+
+def test_bursts_match_the_single_sweep_analysis(hh_model: Neuron) -> None:
+    """A sweep's burst analysis equals analyzing that sweep's result directly."""
+    run = _run(hh_model, [[], [20.0, 23.0, 26.0, 29.0, 55.0], [20.0, 40.0]])
+    result = analyze_run_bursts(run, 1, isi_threshold_ms=8.0)
+    expected = analyze_bursts_from_result(run.results[1], isi_threshold_ms=8.0)
+    assert result.sweep_index == 1
+    assert result.spike_count == 5
+    assert result.analysis == expected
+    assert result.analysis.burst_count == 1
+    assert result.analysis.bursts[0].spike_count == 4
+    assert result.analysis.unburst_spike_count == 1
+
+
+def test_bursts_default_to_the_sweep_with_the_most_spikes(hh_model: Neuron) -> None:
+    """With no sweep given, the most-spiking sweep is analyzed; a tie is the last."""
+    run = _run(hh_model, [[20.0, 23.0], [20.0, 23.0, 26.0], [20.0, 23.0, 26.0]])
+    assert analyze_run_bursts(run).sweep_index == 2
+
+
+def test_bursts_pass_the_minimum_spikes_per_burst(hh_model: Neuron) -> None:
+    """A group smaller than min_spikes_per_burst is not a burst."""
+    run = _run(hh_model, [[], [20.0, 23.0], []])
+    assert analyze_run_bursts(run, 1, isi_threshold_ms=8.0).analysis.burst_count == 1
+    result = analyze_run_bursts(run, 1, isi_threshold_ms=8.0, min_spikes_per_burst=3)
+    assert result.analysis.burst_count == 0
+
+
+@pytest.mark.parametrize("spikes", [[], [30.0]])
+def test_bursts_with_fewer_than_two_spikes_find_none(
+    hh_model: Neuron, spikes: list[float]
+) -> None:
+    """Zero or one spike gives a burst count of zero rather than an error.
+
+    Args:
+        hh_model: The shared neuron fixture.
+        spikes: Spike peak times of the only spiking sweep.
+    """
+    result = analyze_run_bursts(_run(hh_model, [[], spikes, []]))
+    assert result.analysis.burst_count == 0
+    assert result.spike_count == len(spikes)
+
+
+def test_bursts_reject_a_voltage_clamp_run(hh_model: Neuron) -> None:
+    """A voltage-clamp run is rejected with a ValueError."""
+    with pytest.raises(ValueError, match="current-clamp run"):
+        analyze_run_bursts(_voltage_clamp_run(hh_model))
+
+
+def test_bursts_reject_a_sweep_outside_the_run(hh_model: Neuron) -> None:
+    """A sweep index outside the run is a ValueError."""
+    with pytest.raises(ValueError, match="3 sweep"):
+        analyze_run_bursts(_run(hh_model, [[], [], []]), 5)

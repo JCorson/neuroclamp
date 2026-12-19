@@ -91,8 +91,10 @@ from .passive_properties import (
 )
 from .run_spikes import (
     RunAPAnalysisResult,
+    RunBurstAnalysisResult,
     RunSFAAnalysisResult,
     analyze_run_aps,
+    analyze_run_bursts,
     analyze_run_sfa,
 )
 from .sfa import SFACurve, compute_sfa
@@ -121,6 +123,7 @@ __all__ = [
     "analyze_iv",
     "analyze_passive_properties",
     "analyze_run_aps",
+    "analyze_run_bursts",
     "analyze_run_sfa",
     "analyze_tau_v",
     "boltzmann",
@@ -169,6 +172,7 @@ __all__ = [
     "MEMBRANE_TEST_STEP_MS",
     "PassiveProperties",
     "RunAPAnalysisResult",
+    "RunBurstAnalysisResult",
     "RunSFAAnalysisResult",
     "SFACurve",
     "SpikeMetrics",
