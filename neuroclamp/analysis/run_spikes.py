@@ -370,10 +370,13 @@ def detect_spontaneous_firing(
     that crosses threshold exactly at the start is not counted.
 
     Only firing inside the pre-stimulus period can be seen. A slow pacemaker
-    needs a pre-stimulus period longer than its interspike interval: the
-    substantia nigra dopaminergic preset paces near 5 Hz (an interval of about
-    200 ms), so it is not detected with the 10 to 50 ms pre-stimulus periods of
-    the protocol presets.
+    needs a pre-stimulus period longer than its interspike interval; the
+    substantia nigra dopaminergic preset, for example, paces too slowly to fire
+    within the short pre-stimulus periods of the protocol presets.
+
+    Spikes are counted from the first sample, so the run should start at rest
+    (see :func:`~neuroclamp.start_at_rest`): a run that starts away from rest
+    can fire at onset, and that spike would be counted as spontaneous.
 
     Args:
         run: A current-clamp run with a pre-stimulus period and no injected

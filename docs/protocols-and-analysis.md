@@ -286,15 +286,18 @@ spont = neuroclamp.detect_spontaneous_firing(run)
   threshold time is before the start of the stimulus window (a spike exactly at
   the start does not count) and returns a `SpontaneousFiringResult`. Only firing
   inside the pre-stimulus period can be seen, so a slow pacemaker needs a
-  pre-stimulus period longer than its interspike interval: the substantia nigra
-  dopaminergic preset paces near 5 Hz and is not detected with the 10 to 50 ms
-  pre-stimulus periods of the protocol presets. It raises `ValueError` when the
+  pre-stimulus period longer than its interspike interval; the substantia nigra
+  dopaminergic preset, for example, paces too slowly to fire within the short
+  pre-stimulus periods of the protocol presets. Spikes are counted from the first
+  sample, so start the run at rest (`start_at_rest`); a run that starts away from
+  rest can fire at onset and be counted as spontaneous. It raises `ValueError` when the
   pre-stimulus period is empty or when a checked sweep injects current before the
   stimulus, such as a ramp that starts at a nonzero current.
 
 All four raise `ValueError` for a voltage-clamp run, and for a sweep index that
 is outside the run, repeated or empty; a sweep index that is not an integer
-raises `TypeError`.
+raises `TypeError`, as does a bare index passed as `sweeps` (pass `[2]` for one
+sweep).
 
 A minimal current-clamp-then-analyze example is in the
 [overview](index.md#a-first-simulation-in-code). For full signatures and the
