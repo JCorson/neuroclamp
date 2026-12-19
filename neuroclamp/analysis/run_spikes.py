@@ -13,7 +13,7 @@ Data classes:
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, SupportsIndex
 
 import numpy as np
@@ -168,7 +168,7 @@ def _mean_or_none(values: list[float]) -> float | None:
 
 def analyze_run_aps(
     run: ClampRun,
-    sweeps: Sequence[SupportsIndex] | None = None,
+    sweeps: Iterable[SupportsIndex] | None = None,
     *,
     dvdt_threshold: float = 20.0,
     min_spike_height: float = -20.0,
@@ -198,7 +198,8 @@ def analyze_run_aps(
     Raises:
         ValueError: If the run is not a current-clamp run, or ``sweeps`` is
             empty, repeats a sweep or has an index outside the run.
-        TypeError: If a sweep index is not an integer.
+        TypeError: If ``sweeps`` is a single index rather than a collection
+            of indices, or a sweep index is not an integer.
     """
     _require_current_clamp(run, "analyze_run_aps")
     indices = _check_sweeps(run, sweeps)
@@ -357,7 +358,7 @@ def analyze_run_bursts(
 
 def detect_spontaneous_firing(
     run: ClampRun,
-    sweeps: Sequence[SupportsIndex] | None = None,
+    sweeps: Iterable[SupportsIndex] | None = None,
     *,
     dvdt_threshold: float = 20.0,
     min_spike_height: float = -20.0,
@@ -391,7 +392,8 @@ def detect_spontaneous_firing(
             stimulus (so firing there would not be spontaneous), or
             ``sweeps`` is empty, repeats a sweep or has an index outside the
             run.
-        TypeError: If a sweep index is not an integer.
+        TypeError: If ``sweeps`` is a single index rather than a collection
+            of indices, or a sweep index is not an integer.
     """
     _require_current_clamp(run, "detect_spontaneous_firing")
     indices = _check_sweeps(run, sweeps)

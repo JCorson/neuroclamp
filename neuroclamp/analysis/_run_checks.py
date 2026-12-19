@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import operator
-from collections.abc import Sequence
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, SupportsIndex
 
 from neuroclamp.constants import CURRENT_CLAMP
@@ -60,7 +60,7 @@ def _check_sweep(run: ClampRun, sweep: SupportsIndex) -> int:
     return index
 
 
-def _check_sweeps(run: ClampRun, sweeps: Sequence[SupportsIndex] | None) -> list[int]:
+def _check_sweeps(run: ClampRun, sweeps: Iterable[SupportsIndex] | None) -> list[int]:
     """Check a selection of sweep indices against a run.
 
     Args:
@@ -72,13 +72,19 @@ def _check_sweeps(run: ClampRun, sweeps: Sequence[SupportsIndex] | None) -> list
         The indices as plain ``int`` values, in the order given.
 
     Raises:
-        TypeError: If an index is a ``bool`` or not an integer.
+        TypeError: If ``sweeps`` is a single index rather than a collection of
+            indices, or an index is a ``bool`` or not an integer.
         ValueError: If the selection is empty, repeats a sweep or has an index
             outside the run's sweeps.
     """
     n_sweeps = run.protocol.n_sweeps
     if sweeps is None:
         return list(range(n_sweeps))
+    if not isinstance(sweeps, Iterable):
+        raise TypeError(
+            f"sweeps must be a collection of sweep indices, not one index; "
+            f"for a single sweep pass [{operator.index(sweeps)}]."
+        )
     indices = [_check_sweep(run, sweep) for sweep in sweeps]
     if not indices:
         raise ValueError(f"sweeps is empty; the run has {n_sweeps} sweep(s).")

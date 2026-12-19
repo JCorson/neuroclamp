@@ -178,6 +178,27 @@ def test_aps_accept_numpy_integers(hh_model: Neuron) -> None:
     assert all(type(i) is int for i in result.sweep_indices)
 
 
+def test_aps_accept_a_numpy_index_array(hh_model: Neuron) -> None:
+    """An array of indices, such as from np.flatnonzero, selects those sweeps."""
+    run = _run(hh_model, [[], [20.0], [20.0, 30.0]])
+    result = analyze_run_aps(run, np.flatnonzero([False, True, True]))
+    assert result.sweep_indices == [1, 2]
+    assert result.spike_count == 3
+
+
+@pytest.mark.parametrize("sweeps", [2, np.int64(2)])
+def test_aps_reject_a_single_index_for_sweeps(hh_model: Neuron, sweeps: int) -> None:
+    """A bare index is a TypeError that shows how to select one sweep.
+
+    Args:
+        hh_model: The shared neuron fixture.
+        sweeps: One sweep index given in place of a collection.
+    """
+    run = _run(hh_model, [[], [], []])
+    with pytest.raises(TypeError, match=r"pass \[2\]"):
+        analyze_run_aps(run, sweeps)  # ty: ignore[invalid-argument-type]
+
+
 def test_aps_pass_detection_settings_through(hh_model: Neuron) -> None:
     """A minimum spike height above the spikes' peaks finds none."""
     run = _run(hh_model, [[20.0], [20.0], [20.0]])
