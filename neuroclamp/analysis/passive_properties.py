@@ -48,7 +48,7 @@ _SPIKE_GUARD_PRE_MS: float = 2.0
 _SPIKE_GUARD_POST_MS: float = 20.0
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class PassiveProperties:
     """Passive membrane properties extracted from a subthreshold current clamp step.
 

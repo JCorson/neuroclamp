@@ -29,7 +29,7 @@ _VHALF_BOUNDS = (-100.0, 60.0)
 _K_BOUNDS = (0.5, 40.0)
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class GVPoint:
     """Conductance measurement for a single voltage step in a g-V protocol.
 
@@ -44,7 +44,7 @@ class GVPoint:
     g_normalized: float
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class BoltzmannFit:
     """Fitted parameters for a two-parameter Boltzmann sigmoid.
 
@@ -61,7 +61,7 @@ class BoltzmannFit:
     converged: bool
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class GVAnalysisResult:
     """Complete g-V analysis from a multi-sweep voltage clamp simulation.
 

@@ -83,7 +83,7 @@ _MAXFEV: int = 2000
 _PEAK_PROMINENCE_FRACTION: float = 0.30
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class ExponentialFit:
     """Fitted parameters for a single exponential model.
 
@@ -105,7 +105,7 @@ class ExponentialFit:
     rss: float
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class DoubleExponentialFit:
     """Fitted parameters for the two-exponential decay model.
 
@@ -132,7 +132,7 @@ class DoubleExponentialFit:
     rss: float
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class TauVPoint:
     """Time-constant measurements for a single voltage step.
 
@@ -166,7 +166,7 @@ class TauVPoint:
     inactivation_is_double: bool
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class TauVAnalysisResult:
     """Aggregate τ-V analysis from a multi-sweep voltage clamp simulation.
 

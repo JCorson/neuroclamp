@@ -16,7 +16,7 @@ import numpy as np
 from neuroclamp.analysis.ap_metrics import APAnalysisResult, analyze_aps
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class FIPoint:
     """Firing rate measurements for a single current step in an F-I protocol.
 
@@ -39,7 +39,7 @@ class FIPoint:
     steady_state_firing_rate: float | None
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class FIAnalysisResult:
     """Complete F-I analysis from a multi-sweep current clamp simulation.
 

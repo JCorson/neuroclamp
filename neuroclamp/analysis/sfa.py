@@ -15,7 +15,7 @@ import dataclasses
 from neuroclamp.analysis.ap_metrics import APAnalysisResult
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class SFACurve:
     """Instantaneous-frequency curve for a single current clamp sweep.
 
@@ -37,7 +37,7 @@ class SFACurve:
     label: str
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class SFAAnalysisResult:
     """Spike-frequency adaptation analysis, possibly across multiple sweeps.
 

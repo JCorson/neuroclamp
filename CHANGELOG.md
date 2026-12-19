@@ -48,6 +48,11 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- **Breaking:** the analysis result records in `neuroclamp.analysis` (for
+  example `APAnalysisResult`, `SpikeMetrics`, `FIPoint` and
+  `PassiveProperties`) are frozen, so assigning to a field raises
+  `dataclasses.FrozenInstanceError`. Build a changed copy with
+  `dataclasses.replace`.
 - **Breaking:** `build_current_protocol()`, `build_voltage_protocol()` and
   `build_protocol_from_preset()` return the protocol record for the protocol
   type instead of an array; the array is its `stimulus`. A Noise protocol built

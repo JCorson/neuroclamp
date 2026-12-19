@@ -37,7 +37,7 @@ _VHALF_BOUNDS = (-120.0, 20.0)
 _K_BOUNDS = (0.5, 40.0)
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class InactivationPoint:
     """Availability measurement for a single conditioning prepulse voltage.
 
@@ -56,7 +56,7 @@ class InactivationPoint:
     h_normalized: float
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class InactivationAnalysisResult:
     """Complete steady-state inactivation analysis from a two-pulse simulation.
 

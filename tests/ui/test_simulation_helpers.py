@@ -12,6 +12,7 @@ pure pass-through serializers) live in the e2e suite by virtue of the UI
 consuming the same dicts.
 """
 
+import dataclasses
 import os
 
 import numpy as np
@@ -273,10 +274,9 @@ def test_compute_burst_data_emits_summary_even_without_bursts() -> None:
     intra-burst cap — so the grouper assigns no bursts.  The summary still
     has to surface the threshold and method that were applied.
     """
-    spikes = [_make_spike(index=i) for i in range(3)]
-    spikes[0].peak_time = 0.0
-    spikes[1].peak_time = 200.0
-    spikes[2].peak_time = 400.0
+    spikes = [
+        dataclasses.replace(_make_spike(index=i), peak_time=200.0 * i) for i in range(3)
+    ]
     ap_result = _make_ap_result(spikes)
     metrics, summary = _compute_burst_data(ap_result, np.linspace(0.0, 500.0, 200))
     assert metrics == []

@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from neuroclamp.clamp_simulations import SimulationResult
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class SpikeMetrics:
     """Metrics for a single detected action potential.
 
@@ -52,7 +52,7 @@ class SpikeMetrics:
     ahp_depth: float | None
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class APAnalysisResult:
     """Complete action potential analysis of a voltage trace.
 

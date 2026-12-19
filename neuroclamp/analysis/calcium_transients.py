@@ -122,7 +122,7 @@ _MAX_RESTING_BASELINE_CHANGE: float = 0.05
 _GLOBAL_BASELINE_FRACTION: float = 0.05
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class CalciumTransient:
     """Metrics for a single detected calcium transient.
 
@@ -161,7 +161,7 @@ class CalciumTransient:
     decay_fit_converged: bool
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True)
 class CalciumTransientAnalysisResult:
     """Complete calcium-transient analysis of a [Ca²⁺]ᵢ trace.
 
