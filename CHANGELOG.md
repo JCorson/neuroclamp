@@ -45,6 +45,10 @@ listed under **Changed** or **Removed**.
   start a current-clamp run at its resting potential, as the web app does.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol
   preset blocks, such as every non-Na⁺ channel for Na+ Channel Activation.
+- `gv_sodium_channel()`: the Na⁺ channel whose reversal potential a sodium
+  G-V uses. It is the gated, Nernst Na⁺ channel with the largest nonzero
+  `g_max` (the first listed on a tie), or `None` when there is none; the Na⁺
+  leak, Goldman channels such as Ih and blocked channels are never chosen.
 - `PROTOCOL_PRESET_DESCRIPTIONS`: what each protocol preset measures.
 - `NEURON_PARAMETER_RANGES`: the bounds and unit of each neuron parameter a
   user may set, as the web app's sliders use them.
