@@ -143,6 +143,7 @@ from .protocols import (
     step_voltage,
 )
 from .resting_state import StartingPoint, find_starting_point, start_at_rest
+from .runs import ClampRun
 
 __all__ = [
     "analysis",
@@ -233,6 +234,7 @@ __all__ = [
     "simulate_current_clamp",
     "ClampState",
     "final_state",
+    "ClampRun",
     "nernst_potential",
     "goldman_potential",
     "Equilibrium",
