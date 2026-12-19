@@ -18,6 +18,8 @@ import logging
 import numpy as np
 from scipy.optimize import curve_fit
 
+from neuroclamp.analysis._units import MS_PER_CM2, MV, UNITLESS
+
 from .iv_curve import IVAnalysisResult
 
 logger = logging.getLogger(__name__)
@@ -39,9 +41,9 @@ class GVPoint:
         g_normalized: Conductance normalized to G/G_max (dimensionless, 0–1).
     """
 
-    voltage_step: float
-    conductance: float
-    g_normalized: float
+    voltage_step: float = dataclasses.field(metadata=MV)
+    conductance: float = dataclasses.field(metadata=MS_PER_CM2)
+    g_normalized: float = dataclasses.field(metadata=UNITLESS)
 
 
 @dataclasses.dataclass
@@ -56,8 +58,8 @@ class BoltzmannFit:
         converged: ``True`` when ``scipy.optimize.curve_fit`` succeeded.
     """
 
-    v_half: float
-    k: float
+    v_half: float = dataclasses.field(metadata=MV)
+    k: float = dataclasses.field(metadata=MV)
     converged: bool
 
 
@@ -78,7 +80,7 @@ class GVAnalysisResult:
 
     points: list[GVPoint]
     boltzmann: BoltzmannFit
-    reversal_potential: float
+    reversal_potential: float = dataclasses.field(metadata=MV)
 
     @property
     def voltage_steps(self) -> list[float]:

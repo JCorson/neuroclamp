@@ -13,6 +13,8 @@ import dataclasses
 
 import numpy as np
 
+from neuroclamp.analysis._units import MV, UA_PER_CM2
+
 
 @dataclasses.dataclass
 class IVPoint:
@@ -28,10 +30,10 @@ class IVPoint:
             window (µA/cm²).
     """
 
-    voltage_step: float
-    peak_inward_current: float
-    peak_outward_current: float
-    steady_state_current: float
+    voltage_step: float = dataclasses.field(metadata=MV)
+    peak_inward_current: float = dataclasses.field(metadata=UA_PER_CM2)
+    peak_outward_current: float = dataclasses.field(metadata=UA_PER_CM2)
+    steady_state_current: float = dataclasses.field(metadata=UA_PER_CM2)
 
 
 @dataclasses.dataclass

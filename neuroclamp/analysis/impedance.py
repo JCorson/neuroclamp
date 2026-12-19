@@ -18,6 +18,7 @@ import logging
 
 import numpy as np
 
+from neuroclamp.analysis._units import CM2, DEG, HZ, KOHM_CM2, MOHM, MS, UNITLESS
 from neuroclamp.analysis.passive_properties import (
     density_to_absolute_r_in,
     longest_subthreshold_run,
@@ -116,20 +117,20 @@ class ImpedanceProfile:
             band).
     """
 
-    frequencies: list[float]
-    magnitude: list[float]
-    phase: list[float]
-    max_impedance: float
-    resonance_frequency: float | None
-    peak_impedance: float | None
-    quality_factor: float | None
-    magnitude_mohm: list[float] | None = None
-    max_impedance_mohm: float | None = None
-    peak_impedance_mohm: float | None = None
-    area_cm2: float | None = None
-    f_start: float = 0.0
-    f_end: float = 0.0
-    analyzed_window_ms: float | None = None
+    frequencies: list[float] = dataclasses.field(metadata=HZ)
+    magnitude: list[float] = dataclasses.field(metadata=KOHM_CM2)
+    phase: list[float] = dataclasses.field(metadata=DEG)
+    max_impedance: float = dataclasses.field(metadata=KOHM_CM2)
+    resonance_frequency: float | None = dataclasses.field(metadata=HZ)
+    peak_impedance: float | None = dataclasses.field(metadata=KOHM_CM2)
+    quality_factor: float | None = dataclasses.field(metadata=UNITLESS)
+    magnitude_mohm: list[float] | None = dataclasses.field(default=None, metadata=MOHM)
+    max_impedance_mohm: float | None = dataclasses.field(default=None, metadata=MOHM)
+    peak_impedance_mohm: float | None = dataclasses.field(default=None, metadata=MOHM)
+    area_cm2: float | None = dataclasses.field(default=None, metadata=CM2)
+    f_start: float = dataclasses.field(default=0.0, metadata=HZ)
+    f_end: float = dataclasses.field(default=0.0, metadata=HZ)
+    analyzed_window_ms: float | None = dataclasses.field(default=None, metadata=MS)
 
 
 def _half_power_crossing(

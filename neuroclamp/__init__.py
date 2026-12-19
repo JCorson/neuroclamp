@@ -75,6 +75,7 @@ from .analysis import (
     run_membrane_test,
     single_exp_decay,
     single_exp_rise,
+    to_jsonable,
 )
 from .calcium import CalciumDynamics
 from .clamp_simulations import (
@@ -194,6 +195,7 @@ __all__ = [
     "run_membrane_test",
     "single_exp_decay",
     "single_exp_rise",
+    "to_jsonable",
     "CHIRP_PROTOCOL",
     "CURRENT_CLAMP",
     "CURRENT_PROTOCOLS",

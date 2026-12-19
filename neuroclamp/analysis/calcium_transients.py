@@ -29,6 +29,8 @@ import numpy as np
 from scipy.optimize import curve_fit
 from scipy.signal import find_peaks
 
+from neuroclamp.analysis._units import MS, UM, UNITLESS
+
 if TYPE_CHECKING:
     from neuroclamp.clamp_simulations import SimulationResult
 
@@ -150,14 +152,14 @@ class CalciumTransient:
             ``False`` when a fallback estimate (or ``None``) is reported.
     """
 
-    index: int
-    onset_time: float
-    peak_time: float
-    peak_concentration: float
-    baseline_concentration: float
-    amplitude: float
-    time_to_peak: float
-    decay_tau: float | None
+    index: int = dataclasses.field(metadata=UNITLESS)
+    onset_time: float = dataclasses.field(metadata=MS)
+    peak_time: float = dataclasses.field(metadata=MS)
+    peak_concentration: float = dataclasses.field(metadata=UM)
+    baseline_concentration: float = dataclasses.field(metadata=UM)
+    amplitude: float = dataclasses.field(metadata=UM)
+    time_to_peak: float = dataclasses.field(metadata=MS)
+    decay_tau: float | None = dataclasses.field(metadata=MS)
     decay_fit_converged: bool
 
 
@@ -181,13 +183,13 @@ class CalciumTransientAnalysisResult:
             ``None`` when no transients were detected.
     """
 
-    transient_count: int
+    transient_count: int = dataclasses.field(metadata=UNITLESS)
     transients: list[CalciumTransient]
-    baseline_concentration: float | None
-    mean_peak_concentration: float | None
-    mean_time_to_peak: float | None
-    mean_decay_tau: float | None
-    mean_amplitude: float | None
+    baseline_concentration: float | None = dataclasses.field(metadata=UM)
+    mean_peak_concentration: float | None = dataclasses.field(metadata=UM)
+    mean_time_to_peak: float | None = dataclasses.field(metadata=MS)
+    mean_decay_tau: float | None = dataclasses.field(metadata=MS)
+    mean_amplitude: float | None = dataclasses.field(metadata=UM)
 
 
 def _decay_model(t: np.ndarray, a: float, tau: float, baseline: float) -> np.ndarray:

@@ -16,8 +16,12 @@ Modules:
     passive_properties: Passive membrane property extraction (R_in, τₘ, Cₘ).
     sfa: Spike-frequency adaptation curves and adaptation index.
     tau_v: Activation/inactivation time-constant fits from voltage-clamp sweeps.
+
+Every numeric field of a result record declares its unit as dataclass field
+metadata, and :func:`to_jsonable` converts any result to JSON-ready builtins.
 """
 
+from ._units import to_jsonable
 from .ap_metrics import (
     APAnalysisResult,
     SpikeMetrics,
@@ -129,6 +133,7 @@ __all__ = [
     "run_membrane_test",
     "single_exp_decay",
     "single_exp_rise",
+    "to_jsonable",
     "APAnalysisResult",
     "BoltzmannFit",
     "BurstAnalysisResult",

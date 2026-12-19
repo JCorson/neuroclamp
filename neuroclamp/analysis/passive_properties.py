@@ -15,6 +15,7 @@ import logging
 import numpy as np
 from scipy.optimize import curve_fit
 
+from neuroclamp.analysis._units import CM2, KOHM_CM2, MOHM, MS, PF, UF_PER_CM2
 from neuroclamp.analysis.ap_metrics import analyze_aps
 
 logger = logging.getLogger(__name__)
@@ -77,13 +78,13 @@ class PassiveProperties:
             values.  ``None`` when only density values were requested.
     """
 
-    input_resistance: float
-    time_constant: float
-    membrane_capacitance: float | None
+    input_resistance: float = dataclasses.field(metadata=KOHM_CM2)
+    time_constant: float = dataclasses.field(metadata=MS)
+    membrane_capacitance: float | None = dataclasses.field(metadata=UF_PER_CM2)
     fit_converged: bool
-    input_resistance_mohm: float | None = None
-    membrane_capacitance_pf: float | None = None
-    area_cm2: float | None = None
+    input_resistance_mohm: float | None = dataclasses.field(default=None, metadata=MOHM)
+    membrane_capacitance_pf: float | None = dataclasses.field(default=None, metadata=PF)
+    area_cm2: float | None = dataclasses.field(default=None, metadata=CM2)
 
 
 def density_to_absolute_r_in(
