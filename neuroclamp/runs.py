@@ -32,8 +32,10 @@ class ClampRun:
         results = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus)
         run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
 
-    The record checks that the results belong to the protocol, so the
-    protocol's windows in ms and its step levels apply to ``results``.
+    The record checks that the results have the protocol's sweeps, samples and
+    time axis, so the protocol's windows in ms and its step levels apply to
+    ``results``. It does not check the clamp mode or the neuron the results
+    came from.
 
     Attributes:
         neuron: The neuron that was simulated.
@@ -97,7 +99,8 @@ class ClampRun:
             raise ValueError(
                 "The results' time axis does not match the protocol's, sampled "
                 f"at {self.protocol.sampling_frequency:g} Hz. Build the protocol "
-                f"at the simulator's sampling frequency, {SIM_SAMPLING_FREQ:g} Hz."
+                f"at the simulator's sampling frequency, {SIM_SAMPLING_FREQ:g} Hz, "
+                "and simulate its stimulus."
             )
 
         results.setflags(write=False)

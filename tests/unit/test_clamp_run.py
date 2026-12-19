@@ -15,12 +15,13 @@ from neuroclamp import (
     build_current_protocol,
     build_voltage_protocol,
 )
+from neuroclamp.constants import SIM_SAMPLING_FREQ
 
-_SIM_INTERVAL_MS = 0.025
+_SIM_INTERVAL_MS = 1000.0 / SIM_SAMPLING_FREQ
 
 
 def _family_protocol(
-    sampling_frequency: float = 40_000.0,
+    sampling_frequency: float = SIM_SAMPLING_FREQ,
     pre_stimulus_duration: float = 1.0,
     stimulus_duration: float = 2.0,
     post_stimulus_duration: float = 1.0,

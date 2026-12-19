@@ -187,8 +187,9 @@ run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
 lines up with `protocol.step_levels[i]`; a single-sweep result from a 1-D
 stimulus is stored as one row. The record raises `ValueError` if the results
 do not have one sweep per protocol sweep, one sample per stimulus sample, or
-the protocol's time axis. The last check rejects a protocol built at a sampling
-frequency other than the simulator's 40 kHz, the builders' default.
+the protocol's time axis; the time-axis check rejects a protocol built at a
+sampling frequency other than the simulator's 40 kHz, the builders' default.
+It does not check the clamp mode or the neuron the results came from.
 
 ## Analysis
 
