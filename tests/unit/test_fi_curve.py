@@ -9,6 +9,7 @@ tests/integration/test_fi_curve_simulation.py.
 import numpy as np
 import pytest
 
+from neuroclamp.analysis.ap_metrics import analyze_aps
 from neuroclamp.analysis.fi_curve import (
     FIAnalysisResult,
     FIPoint,
@@ -89,6 +90,7 @@ def _make_fi_result(
         FIPoint(
             current_step=step,
             spike_count=count,
+            pre_stimulus_spike_count=0,
             mean_firing_rate=None,
             initial_firing_rate=None,
             steady_state_firing_rate=None,
@@ -107,7 +109,7 @@ def test_compute_fi_point_returns_fipoint_instance():
     """compute_fi_point returns an FIPoint dataclass instance."""
     time = _make_time(50.0)
     voltage = np.full_like(time, -65.0)
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 40.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 40.0)
     assert isinstance(point, FIPoint)
 
 
@@ -115,7 +117,7 @@ def test_compute_fi_point_current_step_stored():
     """The supplied current_step is stored on the returned FIPoint."""
     time = _make_time(30.0)
     voltage = np.full_like(time, -65.0)
-    point = compute_fi_point(time, voltage, 12.5, 5.0, 25.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 12.5, 5.0, 25.0)
     assert point.current_step == pytest.approx(12.5)
 
 
@@ -128,7 +130,7 @@ def test_compute_fi_point_no_spikes_zero_count():
     """A silent trace produces spike_count of 0."""
     time = _make_time(50.0)
     voltage = np.full_like(time, -65.0)
-    point = compute_fi_point(time, voltage, 0.0, 10.0, 40.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 0.0, 10.0, 40.0)
     assert point.spike_count == 0
 
 
@@ -136,7 +138,7 @@ def test_compute_fi_point_no_spikes_rates_none():
     """A silent trace has all firing rate fields set to None."""
     time = _make_time(50.0)
     voltage = np.full_like(time, -65.0)
-    point = compute_fi_point(time, voltage, 0.0, 10.0, 40.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 0.0, 10.0, 40.0)
     assert point.mean_firing_rate is None
     assert point.initial_firing_rate is None
     assert point.steady_state_firing_rate is None
@@ -151,7 +153,7 @@ def test_compute_fi_point_single_spike_count():
     """A trace with one in-window spike produces spike_count of 1."""
     time = _make_time(50.0)
     voltage = _make_spike_voltage(time, [20.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 40.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 40.0)
     assert point.spike_count == 1
 
 
@@ -159,7 +161,7 @@ def test_compute_fi_point_single_spike_rates_none():
     """A single in-window spike produces all firing rate fields as None."""
     time = _make_time(50.0)
     voltage = _make_spike_voltage(time, [20.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 40.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 40.0)
     assert point.mean_firing_rate is None
     assert point.initial_firing_rate is None
     assert point.steady_state_firing_rate is None
@@ -174,7 +176,7 @@ def test_compute_fi_point_two_spikes_count():
     """A trace with two in-window spikes produces spike_count of 2."""
     time = _make_time(100.0)
     voltage = _make_spike_voltage(time, [20.0, 40.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 80.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 80.0)
     assert point.spike_count == 2
 
 
@@ -183,7 +185,7 @@ def test_compute_fi_point_two_spikes_mean_rate():
     time = _make_time(100.0)
     # Peaks at 20 ms and 40 ms → ISI = 20 ms → rate = 50 Hz
     voltage = _make_spike_voltage(time, [20.0, 40.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 80.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 80.0)
     assert point.mean_firing_rate == pytest.approx(50.0, rel=0.05)
 
 
@@ -191,7 +193,7 @@ def test_compute_fi_point_two_spikes_initial_equals_steady():
     """With two spikes there is one ISI so initial and steady-state rates are equal."""
     time = _make_time(100.0)
     voltage = _make_spike_voltage(time, [20.0, 40.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 80.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 80.0)
     assert point.initial_firing_rate == pytest.approx(point.steady_state_firing_rate)
 
 
@@ -206,7 +208,7 @@ def test_compute_fi_point_three_spikes_initial_from_first_isi():
     # Peaks at 20, 30, 60 ms → ISIs = [10, 30] ms
     # Initial rate = 1000/10 = 100 Hz
     voltage = _make_spike_voltage(time, [20.0, 30.0, 60.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 120.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 120.0)
     assert point.initial_firing_rate == pytest.approx(100.0, rel=0.05)
 
 
@@ -215,7 +217,7 @@ def test_compute_fi_point_three_spikes_steady_from_last_isi():
     time = _make_time(150.0)
     # ISIs = [10, 30] ms → steady-state rate = 1000/30 ≈ 33.3 Hz
     voltage = _make_spike_voltage(time, [20.0, 30.0, 60.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 120.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 120.0)
     assert point.steady_state_firing_rate == pytest.approx(1000.0 / 30.0, rel=0.05)
 
 
@@ -229,9 +231,36 @@ def test_compute_fi_point_spike_outside_window_excluded():
     time = _make_time(100.0)
     # Spike at 5 ms is before stim_start=10; spike at 50 ms is inside window
     voltage = _make_spike_voltage(time, [5.0, 50.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 80.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 80.0)
     # Only the in-window spike at 50 ms counts
     assert point.spike_count == 1
+
+
+def test_compute_fi_point_counts_spikes_before_the_window():
+    """Spikes that cross threshold before the window are counted as pre-stimulus."""
+    time = _make_time(100.0)
+    voltage = _make_spike_voltage(time, [3.0, 7.0, 50.0, 90.0])
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 80.0)
+    assert point.pre_stimulus_spike_count == 2
+    assert point.spike_count == 1
+
+
+def test_compute_fi_point_spike_at_window_start_is_in_window():
+    """A spike crossing threshold exactly at the window start is evoked, not early."""
+    time = _make_time(100.0)
+    ap_result = analyze_aps(time, _make_spike_voltage(time, [30.0]))
+    threshold_time = ap_result.spikes[0].threshold_time
+    point = compute_fi_point(ap_result, 5.0, threshold_time, 80.0)
+    assert point.pre_stimulus_spike_count == 0
+    assert point.spike_count == 1
+
+
+def test_compute_fi_point_without_early_spikes_has_zero_pre_stimulus_count():
+    """A sweep that fires only during the window has no pre-stimulus spikes."""
+    time = _make_time(100.0)
+    voltage = _make_spike_voltage(time, [30.0, 60.0])
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 80.0)
+    assert point.pre_stimulus_spike_count == 0
 
 
 # ---------------------------------------------------------------------------

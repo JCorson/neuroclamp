@@ -24,7 +24,11 @@ from neuroclamp.analysis._run_checks import (
     _require_current_clamp,
 )
 from neuroclamp.analysis._units import HZ, MS, MV, UNITLESS
-from neuroclamp.analysis.ap_metrics import APAnalysisResult, analyze_aps
+from neuroclamp.analysis.ap_metrics import (
+    APAnalysisResult,
+    _count_spikes_before,
+    analyze_aps,
+)
 from neuroclamp.analysis.burst_metrics import (
     _DEFAULT_MIN_SPIKES_PER_BURST,
     BurstAnalysisResult,
@@ -414,7 +418,7 @@ def detect_spontaneous_firing(
                 "there would not be spontaneous."
             )
     per_sweep = _analyze_sweeps(run, indices, dvdt_threshold, min_spike_height)
-    counts = [sum(s.threshold_time < start for s in ap.spikes) for ap in per_sweep]
+    counts = [_count_spikes_before(ap, start) for ap in per_sweep]
     return SpontaneousFiringResult(
         fires_spontaneously=any(counts),
         stimulus_start=start,

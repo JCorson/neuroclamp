@@ -14,8 +14,6 @@ from typing import Any
 import numpy as np
 
 import neuroclamp
-from neuroclamp.analysis.fi_curve import _fi_point_from_ap_result
-from neuroclamp.analysis.hyperpolarization import _sag_point_from_ap_result
 from neuroclamp.constants import CURRENT_CLAMP
 from neuroclamp_ui.sweep import Sweep
 
@@ -681,7 +679,7 @@ def _compute_cc_multi_sweep_analysis(
     if is_hyperpolarizing:
         time_arr = sweeps[0].time
         sag_points: list[neuroclamp.SagPoint] = [
-            _sag_point_from_ap_result(
+            neuroclamp.compute_sag_point(
                 time_arr,
                 s.voltage,
                 ap_result,
@@ -701,7 +699,7 @@ def _compute_cc_multi_sweep_analysis(
         return ap_metrics, ap_summary, {}, sfa_data, hyp_data
 
     fi_points: list[neuroclamp.FIPoint] = [
-        _fi_point_from_ap_result(ap_result, i_step, stim_start, stim_end)
+        neuroclamp.compute_fi_point(ap_result, i_step, stim_start, stim_end)
         for ap_result, i_step in zip(per_sweep_ap, current_steps)
     ]
 

@@ -199,7 +199,7 @@ def test_units_of_a_non_record_type_raise(value: object) -> None:
 
 def test_properties_are_left_out() -> None:
     """Derived properties of a result are not fields, so they are left out."""
-    result = FIAnalysisResult(points=[FIPoint(10.0, 2, 20.0, 25.0, 15.0)])
+    result = FIAnalysisResult(points=[FIPoint(10.0, 2, 0, 20.0, 25.0, 15.0)])
     converted = to_jsonable(result)
     assert list(converted) == ["points"]
 

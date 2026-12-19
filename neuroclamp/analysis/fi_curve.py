@@ -14,7 +14,11 @@ import dataclasses
 import numpy as np
 
 from neuroclamp.analysis._units import HZ, UA_PER_CM2, UNITLESS
-from neuroclamp.analysis.ap_metrics import APAnalysisResult, analyze_aps
+from neuroclamp.analysis.ap_metrics import (
+    APAnalysisResult,
+    _count_spikes_before,
+    analyze_aps,
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -24,6 +28,9 @@ class FIPoint:
     Attributes:
         current_step: Injected current amplitude during the step (µA/cm²).
         spike_count: Number of spikes detected within the stimulus window.
+        pre_stimulus_spike_count: Number of spikes that cross threshold before
+            the stimulus window. With no current injected before the step,
+            these are spontaneous.
         mean_firing_rate: Mean firing rate in Hz (``1000 / mean_ISI``), or
             ``None`` when fewer than two spikes were detected.
         initial_firing_rate: Initial firing rate in Hz (``1000 / first_ISI``),
@@ -35,6 +42,7 @@ class FIPoint:
 
     current_step: float = dataclasses.field(metadata=UA_PER_CM2)
     spike_count: int = dataclasses.field(metadata=UNITLESS)
+    pre_stimulus_spike_count: int = dataclasses.field(metadata=UNITLESS)
     mean_firing_rate: float | None = dataclasses.field(metadata=HZ)
     initial_firing_rate: float | None = dataclasses.field(metadata=HZ)
     steady_state_firing_rate: float | None = dataclasses.field(metadata=HZ)
@@ -77,13 +85,13 @@ class FIAnalysisResult:
         return [p.steady_state_firing_rate for p in self.points]
 
 
-def _fi_point_from_ap_result(
+def compute_fi_point(
     ap_result: APAnalysisResult,
     current_step: float,
     stim_start_ms: float,
     stim_end_ms: float,
 ) -> FIPoint:
-    """Build an FIPoint from a pre-computed APAnalysisResult.
+    """Compute F-I metrics for one current step from its detected spikes.
 
     Restricts the analysis to spikes whose threshold time falls within the
     stimulus window ``[stim_start_ms, stim_end_ms]`` and derives firing rates
@@ -94,27 +102,34 @@ def _fi_point_from_ap_result(
     - Steady-state firing rate: ``1000 / ISIs[-1]`` (last ISI)
 
     All three rates are ``None`` when fewer than two in-window spikes are
-    detected.
+    detected. Spikes whose threshold time is before ``stim_start_ms`` are
+    counted in ``pre_stimulus_spike_count``.
+
+    For a voltage trace, detect its spikes first:
+    ``compute_fi_point(analyze_aps(time, voltage), ...)``.
 
     Args:
-        ap_result: Pre-computed AP analysis result for this sweep.
+        ap_result: The spike analysis of the sweep, from
+            :func:`~neuroclamp.analysis.analyze_aps`.
         current_step: Injected current amplitude during the step (µA/cm²).
         stim_start_ms: Start of the stimulus window in ms.
         stim_end_ms: End of the stimulus window in ms.
 
     Returns:
-        An :class:`FIPoint` with spike count and firing rate measurements for
+        An :class:`FIPoint` with spike counts and firing rate measurements for
         this current step.
     """
     in_window = [
         s for s in ap_result.spikes if stim_start_ms <= s.threshold_time <= stim_end_ms
     ]
     spike_count = len(in_window)
+    pre_stimulus_spike_count = _count_spikes_before(ap_result, stim_start_ms)
 
     if spike_count < 2:
         return FIPoint(
             current_step=current_step,
             spike_count=spike_count,
+            pre_stimulus_spike_count=pre_stimulus_spike_count,
             mean_firing_rate=None,
             initial_firing_rate=None,
             steady_state_firing_rate=None,
@@ -126,37 +141,10 @@ def _fi_point_from_ap_result(
     return FIPoint(
         current_step=current_step,
         spike_count=spike_count,
+        pre_stimulus_spike_count=pre_stimulus_spike_count,
         mean_firing_rate=1000.0 / float(np.mean(isis)),
         initial_firing_rate=1000.0 / isis[0],
         steady_state_firing_rate=1000.0 / isis[-1],
-    )
-
-
-def compute_fi_point(
-    time: np.ndarray,
-    voltage: np.ndarray,
-    current_step: float,
-    stim_start_ms: float,
-    stim_end_ms: float,
-) -> FIPoint:
-    """Compute F-I metrics for a single current step sweep.
-
-    Detects spikes using :func:`~neuroclamp.analysis.ap_metrics.analyze_aps`
-    and delegates to :func:`_fi_point_from_ap_result` for the rate computation.
-
-    Args:
-        time: Time axis array in ms.
-        voltage: Membrane voltage array in mV, same length as ``time``.
-        current_step: Injected current amplitude during the step (µA/cm²).
-        stim_start_ms: Start of the stimulus window in ms.
-        stim_end_ms: End of the stimulus window in ms.
-
-    Returns:
-        An :class:`FIPoint` with spike count and firing rate measurements for
-        this current step.
-    """
-    return _fi_point_from_ap_result(
-        analyze_aps(time, voltage), current_step, stim_start_ms, stim_end_ms
     )
 
 
@@ -205,7 +193,7 @@ def analyze_fi(
         current amplitude.
     """
     points = [
-        compute_fi_point(time, voltage, i_step, stim_start_ms, stim_end_ms)
+        compute_fi_point(analyze_aps(time, voltage), i_step, stim_start_ms, stim_end_ms)
         for voltage, i_step in zip(voltages, current_steps)
     ]
     points.sort(key=lambda p: p.current_step)
