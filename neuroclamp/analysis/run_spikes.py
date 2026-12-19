@@ -5,6 +5,7 @@ protocol timing, so no windows or durations are passed alongside it.
 
 Data classes:
     RunAPAnalysisResult: Action potential metrics pooled over a run's sweeps.
+    RunSFAAnalysisResult: Spike-frequency adaptation of one sweep of a run.
 """
 
 from __future__ import annotations
@@ -16,11 +17,13 @@ from typing import TYPE_CHECKING, SupportsIndex
 import numpy as np
 
 from neuroclamp.analysis._run_checks import (
+    _check_sweep,
     _check_sweeps,
     _require_current_clamp,
 )
 from neuroclamp.analysis._units import HZ, MS, MV, UNITLESS
 from neuroclamp.analysis.ap_metrics import APAnalysisResult, analyze_aps
+from neuroclamp.analysis.sfa import SFACurve, compute_sfa
 
 if TYPE_CHECKING:
     from neuroclamp.runs import ClampRun
@@ -61,6 +64,22 @@ class RunAPAnalysisResult:
     mean_ahp_depth: float | None = dataclasses.field(metadata=MV)
     mean_isi: float | None = dataclasses.field(metadata=MS)
     firing_rate: float | None = dataclasses.field(metadata=HZ)
+
+
+@dataclasses.dataclass(frozen=True)
+class RunSFAAnalysisResult:
+    """Spike-frequency adaptation of one sweep of a run.
+
+    Attributes:
+        sweep_index: Zero-based index of the analyzed sweep.
+        spike_count: Number of spikes detected in that sweep.
+        curve: The sweep's instantaneous-frequency curve, or ``None`` when it
+            has fewer than two spikes.
+    """
+
+    sweep_index: int = dataclasses.field(metadata=UNITLESS)
+    spike_count: int = dataclasses.field(metadata=UNITLESS)
+    curve: SFACurve | None
 
 
 def _analyze_sweeps(
@@ -158,4 +177,85 @@ def analyze_run_aps(
         ),
         mean_isi=single.mean_isi if single is not None else None,
         firing_rate=single.firing_rate if single is not None else None,
+    )
+
+
+def _most_spiking_sweep(per_sweep: Sequence[APAnalysisResult]) -> int:
+    """Return the position of the sweep with the most spikes.
+
+    Args:
+        per_sweep: The spike analysis of each sweep, in sweep order.
+
+    Returns:
+        The position of the sweep with the most spikes. A tie goes to the
+        later sweep, which has the stronger stimulus in an ascending family;
+        when no sweep fires, it is the last sweep.
+    """
+    counts = [ap.spike_count for ap in per_sweep]
+    return max(range(len(counts)), key=lambda i: (counts[i], i))
+
+
+def _select_sweep(
+    run: ClampRun,
+    sweep: SupportsIndex | None,
+    dvdt_threshold: float,
+    min_spike_height: float,
+) -> tuple[int, APAnalysisResult]:
+    """Choose one sweep of a run and detect its spikes.
+
+    Args:
+        run: A current-clamp run.
+        sweep: Zero-based index of the sweep, or ``None`` to detect spikes in
+            every sweep and take the one with the most.
+        dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
+        min_spike_height: Minimum peak voltage for a valid spike (mV).
+
+    Returns:
+        The sweep index and that sweep's spike analysis.
+    """
+    if sweep is not None:
+        index = _check_sweep(run, sweep)
+        (ap,) = _analyze_sweeps(run, [index], dvdt_threshold, min_spike_height)
+        return index, ap
+    indices = _check_sweeps(run, None)
+    per_sweep = _analyze_sweeps(run, indices, dvdt_threshold, min_spike_height)
+    best = _most_spiking_sweep(per_sweep)
+    return indices[best], per_sweep[best]
+
+
+def analyze_run_sfa(
+    run: ClampRun,
+    sweep: SupportsIndex | None = None,
+    *,
+    dvdt_threshold: float = 20.0,
+    min_spike_height: float = -20.0,
+) -> RunSFAAnalysisResult:
+    """Compute spike-frequency adaptation for one sweep of a current-clamp run.
+
+    By default the sweep is the one with the most spikes, because adaptation
+    needs a train of spikes to show; a tie goes to the later sweep, and when
+    no sweep fires the last sweep is used.
+
+    Args:
+        run: A current-clamp run.
+        sweep: Zero-based index of the sweep to analyze, or ``None`` for the
+            sweep with the most spikes.
+        dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
+        min_spike_height: Minimum peak voltage for a valid spike (mV).
+
+    Returns:
+        A :class:`RunSFAAnalysisResult`; its ``curve`` is ``None`` when the
+        sweep has fewer than two spikes.
+
+    Raises:
+        ValueError: If the run is not a current-clamp run, or ``sweep`` is
+            outside the run.
+        TypeError: If ``sweep`` is not an integer.
+    """
+    _require_current_clamp(run, "analyze_run_sfa")
+    index, ap = _select_sweep(run, sweep, dvdt_threshold, min_spike_height)
+    return RunSFAAnalysisResult(
+        sweep_index=index,
+        spike_count=ap.spike_count,
+        curve=compute_sfa(ap),
     )

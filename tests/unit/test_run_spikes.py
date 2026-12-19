@@ -13,6 +13,7 @@ from neuroclamp import (
     SimulationResult,
     analyze_aps,
     analyze_run_aps,
+    analyze_run_sfa,
     build_current_protocol,
     build_voltage_protocol,
 )
@@ -227,3 +228,72 @@ def test_aps_reject_a_voltage_clamp_run(hh_model: Neuron) -> None:
     """A voltage-clamp run is rejected with a ValueError naming the mode."""
     with pytest.raises(ValueError, match="current-clamp run, not a Voltage Clamp"):
         analyze_run_aps(_voltage_clamp_run(hh_model))
+
+
+def test_sfa_defaults_to_the_sweep_with_the_most_spikes(hh_model: Neuron) -> None:
+    """With no sweep given, the most-spiking sweep is analyzed."""
+    run = _run(hh_model, [[], [20.0, 30.0, 40.0], [20.0, 30.0]])
+    result = analyze_run_sfa(run)
+    assert result.sweep_index == 1
+    assert result.spike_count == 3
+    assert result.curve is not None
+    assert result.curve.label == ""
+    assert len(result.curve.instantaneous_frequencies) == 2
+
+
+def test_sfa_tie_goes_to_the_last_sweep(hh_model: Neuron) -> None:
+    """Sweeps tied on spike count resolve to the last of them."""
+    run = _run(hh_model, [[20.0, 30.0], [20.0, 30.0], []])
+    assert analyze_run_sfa(run).sweep_index == 1
+
+
+def test_sfa_without_spikes_uses_the_last_sweep(hh_model: Neuron) -> None:
+    """When no sweep fires the last sweep is analyzed and has no curve."""
+    result = analyze_run_sfa(_run(hh_model, [[], [], []]))
+    assert result.sweep_index == 2
+    assert result.spike_count == 0
+    assert result.curve is None
+
+
+def test_sfa_curve_is_none_below_two_spikes(hh_model: Neuron) -> None:
+    """A sweep with a single spike has a spike count but no curve."""
+    result = analyze_run_sfa(_run(hh_model, [[], [30.0], []]))
+    assert result.sweep_index == 1
+    assert result.spike_count == 1
+    assert result.curve is None
+
+
+def test_sfa_explicit_sweep_is_analyzed_even_if_not_most_spiking(
+    hh_model: Neuron,
+) -> None:
+    """A given sweep is analyzed whatever the other sweeps contain."""
+    run = _run(hh_model, [[20.0, 30.0], [20.0, 30.0, 40.0, 50.0], []])
+    result = analyze_run_sfa(run, 0)
+    assert result.sweep_index == 0
+    assert result.spike_count == 2
+    assert result.curve is not None
+    assert result.curve.instantaneous_frequencies == pytest.approx([100.0], rel=0.01)
+
+
+@pytest.mark.parametrize("sweep", [-1, 3])
+def test_sfa_rejects_a_sweep_outside_the_run(hh_model: Neuron, sweep: int) -> None:
+    """A sweep index outside the run is a ValueError.
+
+    Args:
+        hh_model: The shared neuron fixture.
+        sweep: An index that is not valid for a three-sweep run.
+    """
+    with pytest.raises(ValueError, match="3 sweep"):
+        analyze_run_sfa(_run(hh_model, [[], [], []]), sweep)
+
+
+def test_sfa_rejects_a_bool_sweep(hh_model: Neuron) -> None:
+    """A bool is not accepted as a sweep index."""
+    with pytest.raises(TypeError, match="integer"):
+        analyze_run_sfa(_run(hh_model, [[], [], []]), True)
+
+
+def test_sfa_rejects_a_voltage_clamp_run(hh_model: Neuron) -> None:
+    """A voltage-clamp run is rejected with a ValueError."""
+    with pytest.raises(ValueError, match="current-clamp run"):
+        analyze_run_sfa(_voltage_clamp_run(hh_model))

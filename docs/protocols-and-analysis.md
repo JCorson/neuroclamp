@@ -244,7 +244,7 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   quantify Ih-driven sag and post-inhibitory rebound.
 - **Impedance** — `analyze_impedance` computes an impedance profile from a chirp
   (ZAP) protocol; `impedance_unavailable_reason` explains when it cannot.
-- **Spike-frequency adaptation** — `analyze_sfa` / `compute_sfa` quantify ISI
+- **Spike-frequency adaptation** — `analyze_run_sfa` / `compute_sfa` quantify ISI
   growth across a sustained train.
 - **Kinetics versus voltage (tau-V)** — `analyze_tau_v` / `compute_tau_v_point`
   fit activation and inactivation time constants from the current at each

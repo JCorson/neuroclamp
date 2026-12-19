@@ -89,8 +89,13 @@ from .passive_properties import (
     is_subthreshold,
     longest_subthreshold_run,
 )
-from .run_spikes import RunAPAnalysisResult, analyze_run_aps
-from .sfa import SFAAnalysisResult, SFACurve, analyze_sfa, compute_sfa
+from .run_spikes import (
+    RunAPAnalysisResult,
+    RunSFAAnalysisResult,
+    analyze_run_aps,
+    analyze_run_sfa,
+)
+from .sfa import SFACurve, compute_sfa
 from .tau_v import (
     DoubleExponentialFit,
     ExponentialFit,
@@ -116,7 +121,7 @@ __all__ = [
     "analyze_iv",
     "analyze_passive_properties",
     "analyze_run_aps",
-    "analyze_sfa",
+    "analyze_run_sfa",
     "analyze_tau_v",
     "boltzmann",
     "compute_dvdt",
@@ -164,7 +169,7 @@ __all__ = [
     "MEMBRANE_TEST_STEP_MS",
     "PassiveProperties",
     "RunAPAnalysisResult",
-    "SFAAnalysisResult",
+    "RunSFAAnalysisResult",
     "SFACurve",
     "SpikeMetrics",
     "TauVAnalysisResult",
