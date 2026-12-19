@@ -63,15 +63,16 @@ listed under **Changed** or **Removed**.
 - **Breaking:** `analyze_passive_properties()` takes a current-clamp Step
   `ClampRun` and an optional `sweep` instead of one sweep's time and voltage
   arrays, step current and window. It reads the window, step currents and
-  membrane area from the run, and measures each sweep only up to its step's
-  end, so a rebound spike after a hyperpolarizing step no longer rules a sweep
-  out. Without `sweep`, it measures the smallest nonzero step that has no
-  spikes before its end, preferring a hyperpolarizing step. It returns a
+  membrane area from the run. Spikes after a hyperpolarizing step no longer
+  rule a sweep out, since the measurement uses only the baseline and the step;
+  spikes after a depolarizing step still do. Without `sweep`, it measures the
+  smallest nonzero step that can be measured, preferring a hyperpolarizing
+  step. It returns a
   `PassivePropertiesAnalysisResult` with the sweep used, its current and the
   `PassiveProperties`. Where it returned `None`, it raises `ValueError` saying
   why no sweep can be measured: the run is not a current-clamp Step, has no
   baseline before the step, has a step shorter than 2 ms, injects no current,
-  or fires during every step.
+  fires spontaneously before the step, or fires with every step.
 - `run_membrane_test()` returns `PassiveProperties`, never `None`.
 - **Breaking:** the analysis result records in `neuroclamp.analysis` (for
   example `APAnalysisResult`, `SpikeMetrics`, `FIPoint` and

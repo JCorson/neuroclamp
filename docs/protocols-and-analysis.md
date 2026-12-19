@@ -253,16 +253,18 @@ The result objects are frozen dataclasses: assigning to a field raises, and
 - **Passive properties** — `analyze_passive_properties(run, sweep=None)`
   measures input resistance, capacitance and membrane time constant from a
   current-clamp Step `ClampRun`, reading the step window, step currents and
-  membrane area from the run. It measures each sweep only up to its step's
-  end: the baseline and the step must be free of spikes, and spikes after the
-  step, such as a rebound after a hyperpolarizing step, do not count. Left
-  out, `sweep` is the smallest nonzero step without spikes before its end,
-  and the hyperpolarizing one of two equal steps. It returns a
+  membrane area from the run. The measurement uses only the baseline and the
+  step, and a sweep can be measured when no spike starts in either. Spikes
+  after a hyperpolarizing step (rebound firing) do not count; spikes after a
+  depolarizing step do, since the step drove the cell to threshold. Left out,
+  `sweep` is the smallest nonzero step that can be measured, and the
+  hyperpolarizing one of two equal steps. It returns a
   `PassivePropertiesAnalysisResult` with the sweep measured (`sweep_index`),
   its current (`current_step`) and the `PassiveProperties`, and raises
   `ValueError` saying why when no sweep can be measured: the run is not a
   current-clamp Step, has no baseline before the step or a step shorter than
-  2 ms, or fires during every step. `run_membrane_test` measures the passive
+  2 ms, fires spontaneously before the step, or fires with every step.
+  `run_membrane_test` measures the passive
   membrane alone, with the voltage-gated channels removed, so it works for a
   cell that fires spontaneously.
 
