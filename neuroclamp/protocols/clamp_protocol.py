@@ -17,6 +17,7 @@ from typing import ClassVar
 import numpy as np
 from scipy.signal import chirp
 
+from .._sampling import _nearest_sample, _sample_time, _sample_times
 from ..constants import (
     CHIRP_PROTOCOL,
     CURRENT_CLAMP,
@@ -24,12 +25,11 @@ from ..constants import (
     VOLTAGE_CLAMP,
 )
 from .common import (
-    _apply_time_window,
-    _calculate_time_parameters,
     _generate_pulse_train_protocol,
     _generate_ramp_protocol,
     _generate_step_protocol,
     _step_levels,
+    _window_mask,
 )
 
 
@@ -42,9 +42,13 @@ class ClampProtocol(ABC):
     stimulus from them on first access. The parameters are checked when the
     record is created, so a record always has a stimulus that can be built.
 
-    The windows are ``(start, end)`` times in ms from the start of the sweep,
-    both ends included, so they unpack directly into the window arguments of
-    the analysis functions.
+    Durations are rounded to the nearest sample at the sampling frequency, so
+    a duration that is not a whole number of sampling intervals moves the
+    stimulus edges by at most half a sample. The windows are ``(start, end)``
+    times in ms from the start of the sweep, both ends included: they are the
+    times of the first and last samples at the stimulus level, and so members
+    of ``time_ms``. They unpack directly into the window arguments of the
+    analysis functions.
 
     Attributes:
         clamp_mode: ``CURRENT_CLAMP`` or ``VOLTAGE_CLAMP``.
@@ -76,7 +80,8 @@ class ClampProtocol(ABC):
         Raises:
             ValueError: If a parameter is NaN or infinite, the sampling
                 frequency is not positive, a duration is negative or the sweep
-                has no length.
+                is shorter than one sampling interval once rounded to the
+                nearest sample.
         """
         for parameter in fields(self):
             value = getattr(self, parameter.name)
@@ -93,6 +98,12 @@ class ClampProtocol(ABC):
                 raise ValueError(f"{name} must be >= 0.")
         if self._sweep_ms <= 0:
             raise ValueError("The total sweep duration must be positive.")
+        if self._n_samples < 2:
+            raise ValueError(
+                f"The total sweep duration ({self._sweep_ms} ms) must span at"
+                " least one sampling interval"
+                f" ({_sample_time(1, self.sampling_frequency)} ms)."
+            )
 
     @cached_property
     def stimulus(self) -> np.ndarray:
@@ -122,6 +133,25 @@ class ClampProtocol(ABC):
         )
 
     @property
+    def _n_samples(self) -> int:
+        """Number of samples in a sweep: the sweep in whole samples, plus one."""
+        return _nearest_sample(self._sweep_ms, self.sampling_frequency) + 1
+
+    def _snap_ms(self, time_ms: float) -> float:
+        """Return the time of the sample nearest a time.
+
+        Args:
+            time_ms: Time in ms from the start of the sweep.
+
+        Returns:
+            Time in ms of the nearest sample, a member of ``time_ms``.
+        """
+        return _sample_time(
+            _nearest_sample(time_ms, self.sampling_frequency),
+            self.sampling_frequency,
+        )
+
+    @property
     def n_sweeps(self) -> int:
         """Number of sweeps in the protocol."""
         return int(self.stimulus.shape[0])
@@ -130,22 +160,23 @@ class ClampProtocol(ABC):
     def time_ms(self) -> np.ndarray:
         """Time of each stimulus sample in ms, starting at 0.
 
-        Samples are spaced at the sampling interval, as in the ``"time"``
-        field of a simulation result.
+        Samples are spaced at exactly the sampling interval. At the
+        simulator's sampling frequency this is identical to the ``"time"``
+        field of the result simulated from the protocol.
         """
-        return np.arange(self.stimulus.shape[1]) * (1000.0 / self.sampling_frequency)
+        return _sample_times(self._n_samples, self.sampling_frequency)
 
     @property
     def duration_ms(self) -> float:
         """Time of the last stimulus sample in ms."""
-        return float(self.time_ms[-1])
+        return _sample_time(self._n_samples - 1, self.sampling_frequency)
 
     @property
     def stimulus_window_ms(self) -> tuple[float, float]:
         """Window in which the stimulus is applied."""
         return (
-            self.pre_stimulus_duration,
-            self.pre_stimulus_duration + self.stimulus_duration,
+            self._snap_ms(self.pre_stimulus_duration),
+            self._snap_ms(self.pre_stimulus_duration + self.stimulus_duration),
         )
 
     @property
@@ -243,7 +274,7 @@ class _PulseTrainProtocol(ClampProtocol):
     @property
     def stimulus_window_ms(self) -> tuple[float, float]:
         """From the first pulse to the end of the sweep, where the pulses run."""
-        return (self.pre_stimulus_duration, self._sweep_ms)
+        return (self._snap_ms(self.pre_stimulus_duration), self.duration_ms)
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -254,11 +285,16 @@ class _RampProtocol(ClampProtocol):
         """Check the shared parameters and that the ramp has a duration.
 
         Raises:
-            ValueError: If the stimulus duration is 0.
+            ValueError: If the ramp's start and end round to the same sample.
         """
         super()._validate()
-        if self.stimulus_duration == 0:
-            raise ValueError("stimulus_duration must not be zero for a ramp.")
+        start, end = self.stimulus_window_ms
+        if start == end:
+            raise ValueError(
+                f"stimulus_duration ({self.stimulus_duration} ms) must span at"
+                " least one sampling interval"
+                f" ({_sample_time(1, self.sampling_frequency)} ms) for a ramp."
+            )
 
 
 @dataclass(frozen=True)
@@ -268,8 +304,9 @@ class _StimulusWindow:
     Attributes:
         mask: Boolean mask of the sweep's samples in the stimulus window.
         onset_s: Time of each of those samples in seconds from the stimulus
-            onset.
-        duration_ms: Duration of the window in ms.
+            onset sample.
+        duration_ms: Time from the first to the last sample of the window in
+            ms.
     """
 
     mask: np.ndarray
@@ -285,7 +322,7 @@ class _FillingProtocol(ClampProtocol):
     def stimulus_window_ms(self) -> tuple[float, float]:
         """The stimulus, or from its start to the sweep end when its duration is 0."""
         if self.stimulus_duration == 0.0:
-            return (self.pre_stimulus_duration, self._sweep_ms)
+            return (self._snap_ms(self.pre_stimulus_duration), self.duration_ms)
         return super().stimulus_window_ms
 
     def _filled_window(self) -> _StimulusWindow:
@@ -295,15 +332,14 @@ class _FillingProtocol(ClampProtocol):
             The stimulus window, which runs to the end of the sweep when the
             stimulus duration is 0.
         """
-        duration = self.stimulus_duration
-        if duration == 0.0:
-            duration = self._sweep_ms - self.pre_stimulus_duration
-        _, time_array = _calculate_time_parameters(
-            self._sweep_ms, self.sampling_frequency
+        start, end = self.stimulus_window_ms
+        mask = _window_mask(self._n_samples, start, end, self.sampling_frequency)
+        n_window = int(mask.sum())
+        return _StimulusWindow(
+            mask=mask,
+            onset_s=_sample_times(n_window, self.sampling_frequency) / 1000.0,
+            duration_ms=_sample_time(n_window - 1, self.sampling_frequency),
         )
-        mask = _apply_time_window(time_array, self.pre_stimulus_duration, duration)
-        onset_s = (time_array[mask] - self.pre_stimulus_duration) / 1000.0
-        return _StimulusWindow(mask=mask, onset_s=onset_s, duration_ms=duration)
 
 
 @dataclass(frozen=True, eq=False, kw_only=True)
@@ -453,6 +489,23 @@ class ChirpProtocol(_FillingProtocol):
     amplitude: float
     start_frequency: float
     end_frequency: float
+
+    def _validate(self) -> None:
+        """Check the shared parameters and that the chirp has a duration.
+
+        A chirp sweeps its frequency over its duration, so it needs at least
+        two samples.
+
+        Raises:
+            ValueError: If the chirp's start and end round to the same sample.
+        """
+        super()._validate()
+        start, end = self.stimulus_window_ms
+        if start == end:
+            raise ValueError(
+                "The chirp must span at least one sampling interval"
+                f" ({_sample_time(1, self.sampling_frequency)} ms)."
+            )
 
     def _build_stimulus(self) -> np.ndarray:
         """Build the chirp, sweeping from the start to the end frequency.
@@ -694,7 +747,7 @@ class InactivationProtocol(_SteppedProtocol):
     @property
     def prepulse_window_ms(self) -> tuple[float, float]:
         """The conditioning prepulse."""
-        return (0.0, self.pre_stimulus_duration)
+        return (0.0, self._snap_ms(self.pre_stimulus_duration))
 
     @property
     def test_window_ms(self) -> tuple[float, float]:

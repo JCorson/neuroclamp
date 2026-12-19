@@ -1,48 +1,39 @@
-"""Waveform helpers shared by the current and voltage clamp protocol records.
+"""Waveform helpers shared by the clamp protocol records.
+
+Durations and window times are rounded to the nearest sample (see
+:mod:`neuroclamp._sampling`), and the waveforms change level by sample index,
+so a stimulus changes level exactly at the samples its window times name. A
+window includes both of its end samples.
 
 The protocol records check every parameter when they are created, so these
-helpers assume a positive sweep duration and sampling frequency, a ramp of
-non-zero duration and pulses shorter than the pulse interval.
+helpers assume a sweep of at least two samples, a positive sampling frequency,
+a ramp that spans at least one sampling interval and pulses shorter than the
+pulse interval.
 """
 
 import numpy as np
 
-
-def _calculate_time_parameters(
-    duration: float, sampling_frequency: float
-) -> tuple[int, np.ndarray]:
-    """Return the sample count and sample times of a sweep.
-
-    Args:
-        duration: Total duration in milliseconds
-        sampling_frequency: Sampling frequency in Hz
-
-    Returns:
-        Tuple of (num_points, time_array)
-    """
-    time_step = 1.0 / sampling_frequency * 1000.0  # Convert Hz to milliseconds
-    num_points = int(duration / time_step) + 1
-    time_array = np.linspace(0, duration, num_points)
-    return num_points, time_array
+from .._sampling import _nearest_sample
 
 
-def _apply_time_window(
-    time_array: np.ndarray,
-    start_time: float,
-    duration: float,
+def _window_mask(
+    n_samples: int, start_ms: float, end_ms: float, sampling_frequency: float
 ) -> np.ndarray:
-    """Create a boolean mask for a time window.
+    """Return a mask of the samples in a window, both end samples included.
 
     Args:
-        time_array: Array of time points
-        start_time: Start time of the window
-        duration: Duration of the window
+        n_samples: Number of samples in the sweep.
+        start_ms: Start of the window in ms; rounded to the nearest sample.
+        end_ms: End of the window in ms; rounded to the nearest sample.
+        sampling_frequency: Sampling frequency in Hz.
 
     Returns:
-        Boolean mask array
+        Boolean mask of length ``n_samples``.
     """
-    end_time = start_time + duration
-    return (time_array >= start_time) & (time_array <= end_time)
+    index = np.arange(n_samples)
+    first = _nearest_sample(start_ms, sampling_frequency)
+    last = _nearest_sample(end_ms, sampling_frequency)
+    return (index >= first) & (index <= last)
 
 
 def _generate_step_protocol(
@@ -66,15 +57,12 @@ def _generate_step_protocol(
     Returns:
         Array of protocol values
     """
-    num_points, time_array = _calculate_time_parameters(duration, sampling_frequency)
-
-    # Initialize array with baseline
+    num_points = _nearest_sample(duration, sampling_frequency) + 1
     protocol_array = np.full(num_points, baseline)
-
-    # Set step values
-    step_mask = _apply_time_window(time_array, step_start, step_duration)
+    step_mask = _window_mask(
+        num_points, step_start, step_start + step_duration, sampling_frequency
+    )
     protocol_array[step_mask] = amplitude
-
     return protocol_array
 
 
@@ -89,6 +77,9 @@ def _generate_ramp_protocol(
 ) -> np.ndarray:
     """Generate a linear ramp waveform (current or voltage).
 
+    The ramp is ``start_value`` at its first sample and ``end_value`` at its
+    last.
+
     Args:
         duration: Total duration of the protocol in milliseconds
         start_value: Starting value of the ramp
@@ -101,21 +92,14 @@ def _generate_ramp_protocol(
     Returns:
         Array of protocol values
     """
-    num_points, time_array = _calculate_time_parameters(duration, sampling_frequency)
-
-    # Initialize array with baseline
+    num_points = _nearest_sample(duration, sampling_frequency) + 1
     protocol_array = np.full(num_points, baseline)
-
-    # Set ramp values
-    ramp_mask = _apply_time_window(time_array, ramp_start, ramp_duration)
-
-    if np.any(ramp_mask):
-        ramp_times = time_array[ramp_mask]
-        # Linear interpolation for the ramp
-        protocol_array[ramp_mask] = start_value + (end_value - start_value) * (
-            (ramp_times - ramp_start) / ramp_duration
-        )
-
+    ramp_end = ramp_start + ramp_duration
+    first = _nearest_sample(ramp_start, sampling_frequency)
+    last = _nearest_sample(ramp_end, sampling_frequency)
+    ramp_mask = _window_mask(num_points, ramp_start, ramp_end, sampling_frequency)
+    fraction = (np.flatnonzero(ramp_mask) - first) / (last - first)
+    protocol_array[ramp_mask] = start_value + (end_value - start_value) * fraction
     return protocol_array
 
 
@@ -130,7 +114,10 @@ def _generate_pulse_train_protocol(
 ) -> np.ndarray:
     """Generate a pulse train waveform (current or voltage).
 
-    Pulses repeat from ``train_start`` until the end of the sweep.
+    Pulses repeat from ``train_start`` until the end of the sweep. Each pulse
+    starts at the sample nearest ``train_start + k * pulse_interval``, so
+    rounding does not accumulate along the train; a pulse that would start on
+    the last sample of the sweep is not drawn.
 
     Args:
         duration: Total duration of the protocol in milliseconds
@@ -144,26 +131,18 @@ def _generate_pulse_train_protocol(
     Returns:
         Array of protocol values
     """
-    num_points, time_array = _calculate_time_parameters(duration, sampling_frequency)
-
-    # Initialize array with baseline
+    num_points = _nearest_sample(duration, sampling_frequency) + 1
     protocol_array = np.full(num_points, baseline)
-
-    # Calculate maximum number of pulses that fit
-    max_pulses = int((duration - train_start) / pulse_interval) + 1
-
-    # Generate each pulse
-    for pulse_idx in range(max_pulses):
-        pulse_start_time = train_start + pulse_idx * pulse_interval
-
-        # Check if pulse fits within duration
-        if pulse_start_time >= duration:
+    pulse_index = 0
+    while True:
+        pulse_start = train_start + pulse_index * pulse_interval
+        if _nearest_sample(pulse_start, sampling_frequency) >= num_points - 1:
             break
-
-        # Set pulse values
-        pulse_mask = _apply_time_window(time_array, pulse_start_time, pulse_width)
+        pulse_mask = _window_mask(
+            num_points, pulse_start, pulse_start + pulse_width, sampling_frequency
+        )
         protocol_array[pulse_mask] = pulse_amplitude
-
+        pulse_index += 1
     return protocol_array
 
 

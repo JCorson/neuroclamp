@@ -12,9 +12,10 @@ from .protocols.clamp_protocol import ClampProtocol
 
 # Largest difference, as a fraction of the sampling interval, allowed between a
 # protocol's sample times and the "time" field of its results. The simulator
-# and the protocol compute the same times in different floating-point order, so
-# they differ only by rounding; a different sampling frequency moves the samples
-# by a large fraction of an interval within the first few samples.
+# and the protocol build their time axes with the same function, so fresh
+# results match exactly; the tolerance absorbs the rounding of a time field that
+# has been stored or converted. A different sampling frequency moves the
+# samples by a large fraction of an interval within the first few samples.
 _TIME_TOLERANCE_INTERVALS = 1e-6
 
 

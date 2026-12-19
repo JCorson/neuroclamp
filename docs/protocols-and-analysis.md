@@ -158,7 +158,10 @@ for level, sweep in zip(protocol.step_levels, family):
     ...
 ```
 
-The windows are `(start, end)` times in ms from the start of the sweep:
+The windows are `(start, end)` times in ms from the start of the sweep, both
+ends included. Durations are rounded to the nearest sample at the protocol's
+sampling frequency, and the window times are the times of the first and last
+samples at the stimulus level, so they are among the protocol's sample times:
 
 | Protocol type | `stimulus_window_ms` | `step_levels` |
 |---|---|---|
@@ -171,8 +174,8 @@ The windows are `(start, end)` times in ms from the start of the sweep:
 An `InactivationProtocol` also has `prepulse_window_ms` and `test_window_ms`.
 A Noise protocol built without a `seed` records the one it drew as
 `protocol.seed`, which rebuilds the same noise. `protocol.time_ms` is the time
-of each sample; at the default 40 kHz it matches the `time` field of the
-simulation result.
+of each sample, spaced at exactly the sampling interval; at the default 40 kHz
+it is identical to the `time` field of the simulation result.
 
 ## Runs
 

@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 
 from . import _core
+from ._sampling import _sample_times
 from ._spec import lower
 from .constants import SIM_SAMPLING_FREQ
 
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
     from .clamp_simulations import SimulationResult
     from .neuron import Neuron
 
-# The integration time step in ms and the spacing of the result's time axis.
+# The integration time step in ms, one sampling interval at SIM_SAMPLING_FREQ.
 _DT_MS = 1.0 / SIM_SAMPLING_FREQ * 1000.0
 
 
@@ -197,7 +198,7 @@ def _to_structured(neuron: Neuron, blocks: Sequence[np.ndarray]) -> SimulationRe
         )
     dtype = np.dtype([("time", np.float64)] + [(name, np.float64) for name in names])
     table = np.empty((len(blocks), n_steps, len(names) + 1), dtype=np.float64)
-    table[:, :, 0] = np.linspace(0.0, (n_steps - 1) * _DT_MS, n_steps)
+    table[:, :, 0] = _sample_times(n_steps, SIM_SAMPLING_FREQ)
     for row, columns in zip(table, blocks, strict=True):
         row[:, 1:] = columns
     return cast("SimulationResult", table.view(dtype).reshape(len(blocks), n_steps))

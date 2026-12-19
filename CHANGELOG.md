@@ -66,6 +66,15 @@ listed under **Changed** or **Removed**.
   run a protocol family. A 2-D stimulus of shape `(n_sweeps, n_steps)` returns a
   result of the same shape, its sweeps run in parallel, and `max_threads` caps
   the threads. A stimulus that is not 1-D or 2-D raises `ValueError`.
+- Protocol durations that are not a whole number of sampling intervals are
+  rounded to the nearest sample. The stimulus is sampled at exactly the
+  simulator's interval and changes level at the samples `stimulus_window_ms`
+  names, and the windows report those sample times, so they line up with
+  `time_ms` and with the result's `time` field, which are now identical. A
+  sweep such as 0.3 ms at 40 kHz has all 13 of its samples instead of 12.
+  Presets are unchanged: their durations are whole numbers of samples.
+- **Breaking:** a sweep shorter than one sampling interval, or a ramp or chirp whose
+  start and end round to the same sample, raises `ValueError`.
 
 ### Removed
 
