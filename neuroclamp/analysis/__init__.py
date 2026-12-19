@@ -82,6 +82,7 @@ from .membrane_test import (
 )
 from .passive_properties import (
     PassiveProperties,
+    PassivePropertiesAnalysisResult,
     analyze_passive_properties,
     density_to_absolute_c_m,
     density_to_absolute_r_in,
@@ -160,6 +161,7 @@ __all__ = [
     "MEMBRANE_TEST_PRE_MS",
     "MEMBRANE_TEST_STEP_MS",
     "PassiveProperties",
+    "PassivePropertiesAnalysisResult",
     "SFAAnalysisResult",
     "SFACurve",
     "SpikeMetrics",

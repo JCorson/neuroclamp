@@ -1,22 +1,40 @@
 """Passive membrane property extraction from subthreshold current clamp steps.
 
-Provides :func:`analyze_passive_properties` for computing input resistance and
-membrane time constant from a subthreshold voltage response.
+Provides :func:`analyze_passive_properties` for measuring input resistance,
+membrane time constant and capacitance from a current-clamp Step run. It
+chooses a step whose baseline and step are free of spikes and measures it only
+up to the step's end.
 
 Data classes:
     PassiveProperties: Passive membrane property measurements.
+    PassivePropertiesAnalysisResult: The properties with the sweep they came
+        from.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import logging
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.optimize import curve_fit
 
-from neuroclamp.analysis._units import CM2, KOHM_CM2, MOHM, MS, PF, UF_PER_CM2
+from neuroclamp.analysis._units import (
+    CM2,
+    KOHM_CM2,
+    MOHM,
+    MS,
+    PF,
+    UA_PER_CM2,
+    UF_PER_CM2,
+    UNITLESS,
+)
 from neuroclamp.analysis.ap_metrics import analyze_aps
+from neuroclamp.protocols.clamp_protocol import CurrentStepProtocol
+
+if TYPE_CHECKING:
+    from neuroclamp.runs import ClampRun
 
 logger = logging.getLogger(__name__)
 
@@ -54,9 +72,9 @@ class PassiveProperties:
     """Passive membrane properties extracted from a subthreshold current clamp step.
 
     The per-area density values (``input_resistance``, ``membrane_capacitance``)
-    are always populated.  When ``area_cm2`` is supplied to
-    :func:`analyze_passive_properties`, the absolute counterparts
-    (``input_resistance_mohm``, ``membrane_capacitance_pf``) are filled in too.
+    are always populated.  When the run's neuron declares its membrane area
+    (``area_cm2``), the absolute counterparts (``input_resistance_mohm``,
+    ``membrane_capacitance_pf``) are filled in too.
     ``time_constant`` is the same numeric value in both modes — τₘ = R · C is
     invariant to the per-area / absolute conversion.
 
@@ -85,6 +103,21 @@ class PassiveProperties:
     input_resistance_mohm: float | None = dataclasses.field(default=None, metadata=MOHM)
     membrane_capacitance_pf: float | None = dataclasses.field(default=None, metadata=PF)
     area_cm2: float | None = dataclasses.field(default=None, metadata=CM2)
+
+
+@dataclasses.dataclass(frozen=True)
+class PassivePropertiesAnalysisResult:
+    """Passive properties of a run, with the sweep they were measured on.
+
+    Attributes:
+        sweep_index: Index of the measured sweep in the run's results.
+        current_step: Step current of that sweep in µA/cm².
+        properties: The passive properties measured on that sweep.
+    """
+
+    sweep_index: int = dataclasses.field(metadata=UNITLESS)
+    current_step: float = dataclasses.field(metadata=UA_PER_CM2)
+    properties: PassiveProperties
 
 
 def density_to_absolute_r_in(
@@ -301,21 +334,16 @@ def _fallback_tau(
     return float(t_fit[crossings[0]])
 
 
-def analyze_passive_properties(
+def _measure_passive_sweep(
     time: np.ndarray,
     voltage: np.ndarray,
     current_amplitude: float,
     stim_start_ms: float,
     stim_end_ms: float,
-    max_fit_window_ms: float = _MAX_FIT_WINDOW_MS,
-    area_cm2: float | None = None,
+    max_fit_window_ms: float,
+    area_cm2: float | None,
 ) -> PassiveProperties | None:
-    """Extract input resistance and membrane time constant from a CC step response.
-
-    Returns ``None`` when the sweep is suprathreshold (contains spikes) or when
-    ``current_amplitude`` is zero (R_in cannot be computed).  Also returns
-    ``None`` when the stimulus duration is shorter than
-    :data:`_MIN_STIM_DURATION_MS`.
+    """Measure input resistance and membrane time constant on one step response.
 
     R_in is computed as ΔV / ΔI where ΔV is the steady-state voltage
     deflection from baseline and ΔI is ``current_amplitude``.  The result is
@@ -334,22 +362,17 @@ def analyze_passive_properties(
         time: Time array in ms, shape ``(N,)``.
         voltage: Membrane voltage in mV, shape ``(N,)``, same length as
             ``time``.
-        current_amplitude: Injected current step amplitude in µA/cm².  Must be
-            non-zero for a meaningful R_in estimate.
+        current_amplitude: Injected current step amplitude in µA/cm².
         stim_start_ms: Time at which the current step begins (ms).
         stim_end_ms: Time at which the current step ends (ms).
         max_fit_window_ms: Maximum duration of the exponential fit window in ms.
-            Defaults to :data:`_MAX_FIT_WINDOW_MS` (25 ms).  Pass a larger
-            value (e.g. 150 ms) when the trace comes from a passive-only
-            simulation where slow gating-variable relaxations are absent.
-        area_cm2: Optional membrane surface area in cm².  When supplied, the
-            returned :class:`PassiveProperties` carries absolute MΩ / pF
-            counterparts in addition to the density values.  When ``None``
-            (default), only density values are populated.
+        area_cm2: Membrane surface area in cm², or ``None`` to give only the
+            density values.
 
     Returns:
-        A :class:`PassiveProperties` instance, or ``None`` when analysis is
-        not applicable.
+        The properties, or ``None`` when the current is zero, the step is
+        shorter than :data:`_MIN_STIM_DURATION_MS`, the trace contains a
+        spike, or the baseline, steady-state or fit window has no samples.
     """
     time = np.asarray(time, dtype=float)
     voltage = np.asarray(voltage, dtype=float)
@@ -428,4 +451,191 @@ def analyze_passive_properties(
         input_resistance_mohm=r_in_mohm,
         membrane_capacitance_pf=c_m_pf,
         area_cm2=area_cm2,
+    )
+
+
+def analyze_passive_properties(
+    run: ClampRun,
+    sweep: int | None = None,
+    *,
+    max_fit_window_ms: float = _MAX_FIT_WINDOW_MS,
+) -> PassivePropertiesAnalysisResult:
+    """Measure input resistance, time constant and capacitance from a Step run.
+
+    The run must be a current-clamp Step with a baseline before the step and
+    at least :data:`_MIN_STIM_DURATION_MS` of step. Each sweep is measured only
+    up to the end of its step: the baseline and the step must be free of
+    spikes, and spikes after the step, such as a rebound after a
+    hyperpolarizing step, do not count.
+
+    When ``sweep`` is left out, the sweep measured is the one with the smallest
+    nonzero current that has no spike before its step ends, since a small step
+    gives the most linear response. Of two steps of equal size, the
+    hyperpolarizing one is measured, since it stays further from threshold.
+
+    R_in is the steady-state deflection divided by the step current, in
+    kΩ·cm². τₘ comes from a single-exponential fit to the start of the step,
+    or from the time to 63.2 % of the deflection when the fit does not
+    converge. Cₘ is τₘ / R_in. When the neuron declares its membrane area,
+    the absolute MΩ and pF values are given too.
+
+    Example::
+
+        neuron = neuroclamp.create_neuron_from_preset(CORTICAL_PYRAMIDAL)
+        protocol = neuroclamp.build_protocol_from_preset(
+            HYPERPOLARIZATION_STEPS, CORTICAL_PYRAMIDAL
+        )
+        results = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus)
+        run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
+        passive = neuroclamp.analyze_passive_properties(run)
+
+    Args:
+        run: A current-clamp Step run.
+        sweep: Index of the sweep to measure; left out, the smallest nonzero
+            step without spikes before its end.
+        max_fit_window_ms: Maximum duration of the exponential fit window in
+            ms. The default, 25 ms, keeps slow gating relaxations out of the
+            fit; a passive-only neuron can use a longer window.
+
+    Returns:
+        The properties, with the sweep measured and its current.
+
+    Raises:
+        ValueError: If the run is not a current-clamp Step, has no baseline
+            before the step, or has a step shorter than 2 ms; if every sweep
+            injects no current or fires before its step ends; or if ``sweep``
+            is out of range, injects no current or fires before its step ends.
+    """
+    start_ms, end_ms = _passive_window(run)
+    # A Step protocol gives every sweep a level.
+    levels = tuple(
+        0.0 if level is None else level for level in run.protocol.step_levels
+    )
+    index = _passive_sweep(run, levels, sweep, end_ms)
+    time, voltage = _through_step(run, index, end_ms)
+    properties = _measure_passive_sweep(
+        time,
+        voltage,
+        levels[index],
+        start_ms,
+        end_ms,
+        max_fit_window_ms,
+        run.neuron.area_cm2,
+    )
+    if properties is None:
+        raise ValueError(f"Sweep {index} has no measurable steady state.")
+    return PassivePropertiesAnalysisResult(
+        sweep_index=index, current_step=levels[index], properties=properties
+    )
+
+
+def _passive_window(run: ClampRun) -> tuple[float, float]:
+    """Return the step window of a run whose passive properties can be measured.
+
+    Args:
+        run: The run.
+
+    Returns:
+        The step's start and end in ms.
+
+    Raises:
+        ValueError: If the run is not a current-clamp Step, has no baseline
+            before the step, or has a step shorter than
+            :data:`_MIN_STIM_DURATION_MS`.
+    """
+    protocol = run.protocol
+    if not isinstance(protocol, CurrentStepProtocol):
+        raise ValueError(
+            "Passive properties need a current-clamp Step run, but this run is "
+            f"a {protocol.clamp_mode} {protocol.protocol_type} protocol."
+        )
+    start_ms, end_ms = protocol.stimulus_window_ms
+    if start_ms <= 0.0:
+        raise ValueError(
+            "The run has no baseline before its step (pre_stimulus_duration is "
+            "0 ms); passive properties need the resting voltage before the step."
+        )
+    if end_ms - start_ms < _MIN_STIM_DURATION_MS:
+        raise ValueError(
+            f"The step lasts {end_ms - start_ms:g} ms; passive properties need "
+            f"at least {_MIN_STIM_DURATION_MS:g} ms of step."
+        )
+    return start_ms, end_ms
+
+
+def _through_step(
+    run: ClampRun, index: int, end_ms: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the time and voltage of a sweep from its start to its step's end.
+
+    Args:
+        run: The run.
+        index: The sweep.
+        end_ms: End of the step in ms.
+
+    Returns:
+        Time in ms and voltage in mV, up to and including the last sample of
+        the step.
+    """
+    result = run.results[index]
+    stop = int(np.searchsorted(result["time"], end_ms, side="right"))
+    return result["time"][:stop], result["voltage"][:stop]
+
+
+def _passive_sweep(
+    run: ClampRun,
+    levels: tuple[float, ...],
+    sweep: int | None,
+    end_ms: float,
+) -> int:
+    """Choose, or check, the sweep to measure passive properties on.
+
+    Args:
+        run: The run.
+        levels: Step current of each sweep in µA/cm².
+        sweep: The sweep asked for, or ``None`` to choose one.
+        end_ms: End of the step in ms.
+
+    Returns:
+        The index of a sweep with nonzero current and no spike before its
+        step ends.
+
+    Raises:
+        ValueError: If ``sweep`` is out of range, injects no current or fires
+            before its step ends; or, when ``sweep`` is ``None``, if no sweep
+            injects current or every sweep that does fires before its step
+            ends.
+    """
+    if sweep is not None:
+        if not 0 <= sweep < len(levels):
+            raise ValueError(
+                f"sweep {sweep} is out of range for a run of {len(levels)} sweeps."
+            )
+        if levels[sweep] == 0.0:
+            raise ValueError(
+                f"Sweep {sweep} injects no current, so it has no passive response."
+            )
+        if not is_subthreshold(*_through_step(run, sweep, end_ms)):
+            raise ValueError(
+                f"Sweep {sweep} fires before its step ends ({levels[sweep]:g} "
+                "µA/cm²); choose a subthreshold sweep or leave sweep out."
+            )
+        return sweep
+
+    candidates = sorted(
+        (i for i, level in enumerate(levels) if level != 0.0),
+        key=lambda i: (abs(levels[i]), levels[i] > 0, i),
+    )
+    if not candidates:
+        raise ValueError(
+            "Every sweep of the run injects no current, so none has a passive response."
+        )
+    for index in candidates:
+        if is_subthreshold(*_through_step(run, index, end_ms)):
+            return index
+    tried = ", ".join(f"{levels[i]:g}" for i in sorted(candidates))
+    raise ValueError(
+        "The cell fires before the step ends in every sweep with current "
+        f"({tried} µA/cm²), so no sweep has a passive response. Use smaller "
+        "steps, or run_membrane_test to measure the passive membrane alone."
     )
