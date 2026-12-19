@@ -22,6 +22,12 @@ listed under **Changed** or **Removed**.
   stimulus, the stimulus window (and the prepulse and test windows of an
   Inactivation protocol) and the step level of each sweep. Parameters that
   cannot give a valid stimulus raise `ValueError` when the record is created.
+- `ClampRun`: a record of a run that keeps the protocol together with the neuron
+  it ran on, its results (one read-only row per protocol sweep) and the
+  `ClampState` it started from. Build it from the output of
+  `simulate_current_clamp` or `simulate_voltage_clamp`; it raises `ValueError`
+  if the results do not match the protocol's sweeps, samples or sampling
+  frequency.
 - The `neuroclamp_agent` package, installed with the `agent` extra: tool
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.
