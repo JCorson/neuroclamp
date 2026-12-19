@@ -107,17 +107,24 @@ def test_aps_pool_every_spike_of_every_sweep(hh_model: Neuron) -> None:
 
 def test_aps_ahp_mean_skips_spikes_without_a_trough(hh_model: Neuron) -> None:
     """The AHP mean uses only the spikes that have a measurable trough."""
-    run = _run(hh_model, [[20.0, 30.0], [], []])
+    last = float(_protocol().time_ms[-1])
+    run = _run(hh_model, [[20.0, 30.0, last], [], []])
     result = analyze_run_aps(run, [0])
-    ahps = [s.ahp_depth for s in result.per_sweep[0].spikes]
-    measured = [a for a in ahps if a is not None]
+    spikes = result.per_sweep[0].spikes
+    assert result.spike_count == 3
+    assert spikes[-1].ahp_depth is None
+    measured = [s.ahp_depth for s in spikes[:-1] if s.ahp_depth is not None]
+    assert len(measured) == 2
     assert result.mean_ahp_depth == pytest.approx(np.mean(measured))
 
 
 def test_aps_ahp_mean_is_none_when_no_spike_has_a_trough(hh_model: Neuron) -> None:
-    """With no measurable AHP anywhere the AHP mean is None."""
-    run = _run(hh_model, [[], [], []])
-    assert analyze_run_aps(run).mean_ahp_depth is None
+    """When every spike peaks on the last sample the AHP mean is None."""
+    last = float(_protocol().time_ms[-1])
+    result = analyze_run_aps(_run(hh_model, [[last], [], []]))
+    assert result.spike_count == 1
+    assert result.mean_peak_voltage is not None
+    assert result.mean_ahp_depth is None
 
 
 def test_aps_without_spikes_has_no_means(hh_model: Neuron) -> None:
