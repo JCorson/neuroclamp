@@ -1,9 +1,9 @@
 # Protocols
 
-Stimulus builders for current- and voltage-clamp simulations. The dispatchers
-(`build_current_protocol`, `build_voltage_protocol`) select a generator by name
-and return the protocol record for it; the generators can also be called directly for
-single-sweep stimulus arrays.
+Stimuli for current- and voltage-clamp simulations. Each protocol type has a
+record class that checks its parameters when it is created and builds its
+stimulus from them. The dispatchers (`build_current_protocol`,
+`build_voltage_protocol`) select the record by protocol type name.
 
 ## Dispatchers
 
@@ -38,25 +38,3 @@ single-sweep stimulus arrays.
 ::: neuroclamp.VoltagePulseTrainProtocol
 
 ::: neuroclamp.InactivationProtocol
-
-## Current-clamp generators
-
-::: neuroclamp.step_current
-
-::: neuroclamp.ramp_current
-
-::: neuroclamp.pulse_train
-
-::: neuroclamp.sinusoidal_current
-
-::: neuroclamp.chirp_current
-
-::: neuroclamp.noise_current
-
-## Voltage-clamp generators
-
-::: neuroclamp.step_voltage
-
-::: neuroclamp.ramp_voltage
-
-::: neuroclamp.pulse_train_voltage

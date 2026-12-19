@@ -85,21 +85,21 @@ in the README for Docker Compose, custom ports, and access from other machines.
 
 ## A first simulation in code
 
-The example below builds a classic squid-axon neuron, injects a 50 ms current
+The example below builds a classic squid-axon neuron, injects a 30 ms current
 step, simulates the response, and counts the action potentials:
 
 ```python
 import neuroclamp
-from neuroclamp import simulate_current_clamp, step_current
+from neuroclamp import build_current_protocol, simulate_current_clamp
 
 # 1. Neuron: a built-in preset factory returns a configured Neuron.
 neuron = neuroclamp.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
 
-# 2. Protocol: a 50 ms, 15 uA/cm^2 current step (a 1-D stimulus array).
-stimulus = step_current(duration=50.0, current_amplitude=15.0)
+# 2. Protocol: a 15 uA/cm^2 current step from 10 to 40 ms of a 50 ms sweep.
+protocol = build_current_protocol("Step", min_stimulus=15.0, max_stimulus=15.0)
 
-# 3. Simulate: returns a structured array with named fields.
-result = simulate_current_clamp(neuron, current_external=stimulus)
+# 3. Simulate its one sweep: returns a structured array with named fields.
+result = simulate_current_clamp(neuron, current_external=protocol.stimulus[0])
 
 # 4. Analyze: detect spikes in the recorded trace.
 aps = neuroclamp.analyze_aps(result["time"], result["voltage"])
@@ -122,9 +122,9 @@ the squid preset, `INa`, `IK`, `INaL`, `IKL`), and the gating variables
 - **Current vs. voltage clamp** — current clamp injects current and records
   voltage; voltage clamp holds a commanded voltage and records the resulting
   ionic currents.
-- **Protocols** — stimulus builders that produce the input waveform for a
-  simulation (single-sweep arrays from the low-level builders; multi-sweep
-  arrays from the preset dispatcher).
+- **Protocols** — records, one class per protocol type, that check their
+  parameters and build the input waveform for a simulation: `protocol.stimulus`
+  is a 2-D array with one row per sweep.
 - **Analysis** — post-hoc functions that turn a `SimulationResult` into
   physiological metrics.
 

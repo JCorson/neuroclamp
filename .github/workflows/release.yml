@@ -189,11 +189,11 @@ jobs:
 
           import neuroclamp
           import neuroclamp_agent
-          from neuroclamp import simulate_current_clamp, step_current
+          from neuroclamp import build_current_protocol, simulate_current_clamp
 
           neuron = neuroclamp.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
-          stimulus = step_current(duration=20.0, current_amplitude=15.0)
-          result = simulate_current_clamp(neuron, current_external=stimulus)
+          protocol = build_current_protocol("Step", min_stimulus=15.0, max_stimulus=15.0)
+          result = simulate_current_clamp(neuron, current_external=protocol.stimulus[0])
           aps = neuroclamp.analyze_aps(result["time"], result["voltage"])
           assert aps.spike_count >= 1, aps.spike_count
           for module in ("reflex", "plotly", "rxconfig"):
