@@ -79,6 +79,9 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- The web app chooses the G-V curve's Na⁺ channel with `gv_sodium_channel()`.
+  Every preset still uses its Na channel. A neuron whose gated Na⁺ channels
+  are all blocked now shows no G-V curve.
 - **Breaking:** the analysis result records in `neuroclamp.analysis` (for
   example `APAnalysisResult`, `SpikeMetrics`, `FIPoint` and
   `PassiveProperties`) are frozen, so assigning to a field raises
