@@ -7,6 +7,7 @@ import pytest
 from neuroclamp.analysis import gv_sodium_channel
 from neuroclamp.channels import (
     IonChannel,
+    carries_sodium,
     make_ih_channel,
     make_inap_channel,
     make_k_channel,
@@ -19,7 +20,7 @@ from neuroclamp.constants import (
     SQUID_GIANT_AXON,
 )
 from neuroclamp.neuron import Neuron
-from neuroclamp.presets import NEURON_PRESETS, PROTOCOL_CHANNEL_BLOCKS, carries_sodium
+from neuroclamp.presets import NEURON_PRESETS, PROTOCOL_CHANNEL_BLOCKS
 
 
 def _block(neuron: Neuron, names: tuple[str, ...]) -> Neuron:
@@ -154,17 +155,18 @@ def test_leak_and_goldman_channels_are_never_chosen() -> None:
     assert gv_sodium_channel(neuron) is None
 
 
-def test_choice_does_not_depend_on_channel_order() -> None:
-    """The largest-conductance channel is chosen even when listed last."""
-    neuron = NEURON_PRESETS[CORTICAL_PYRAMIDAL]()
-    reversed_neuron = dataclasses.replace(
-        neuron, channels=tuple(reversed(neuron.channels))
-    )
+@pytest.mark.parametrize("reverse", [False, True])
+def test_choice_does_not_depend_on_channel_order(reverse: bool) -> None:
+    """The larger-conductance channel is chosen whichever is listed first.
 
-    chosen = gv_sodium_channel(reversed_neuron)
+    Args:
+        reverse: Whether to list the smaller-conductance channel first.
+    """
+    na = make_na_channel(g_max=1.0)
+    nap = make_inap_channel(g_max=0.9)
+    channels = (nap, na) if reverse else (na, nap)
 
-    assert chosen is not None
-    assert chosen.name == "Na"
+    assert gv_sodium_channel(Neuron(channels=channels)) is na
 
 
 def test_equal_conductances_choose_the_first_channel() -> None:

@@ -224,7 +224,7 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   use: the gated, Nernst Na⁺ channel with the largest nonzero `g_max`. The
   ungated Na⁺ leak, Goldman channels such as Ih, and blocked channels
   (`g_max == 0`) are not candidates, and it returns `None` when none is left.
-  Every Na⁺ channel of a neuron shares E_Na, so the choice decides whether a
+  Every Nernst Na⁺ channel of a neuron shares E_Na, so the choice decides whether a
   sodium G-V exists, not its values.
 - **Steady-state inactivation** — `compute_inactivation` builds the h-infinity
   curve from the two-pulse inactivation protocol.
