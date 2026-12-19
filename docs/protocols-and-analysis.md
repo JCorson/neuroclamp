@@ -219,7 +219,13 @@ The result objects are frozen dataclasses: assigning to a field raises, and
 - **I-V curves** — `analyze_iv` / `compute_iv_point` build a current-vs-voltage
   curve from a voltage-clamp series.
 - **Activation (G-V) curves** — `compute_gv` builds a conductance-vs-voltage
-  curve and `boltzmann` fits it, returning a `BoltzmannFit`.
+  curve and `boltzmann` fits it, returning a `BoltzmannFit`. For a sodium G-V,
+  `gv_sodium_channel(neuron)` chooses the channel whose reversal potential to
+  use: the gated, Nernst Na⁺ channel with the largest nonzero `g_max`. The
+  ungated Na⁺ leak, Goldman channels such as Ih, and blocked channels
+  (`g_max == 0`) are not candidates, and it returns `None` when none is left.
+  Every Na⁺ channel of a neuron shares E_Na, so the choice decides whether a
+  sodium G-V exists, not its values.
 - **Steady-state inactivation** — `compute_inactivation` builds the h-infinity
   curve from the two-pulse inactivation protocol.
 - **Bursting** — `analyze_bursts` detects bursts and reports `BurstMetrics`
