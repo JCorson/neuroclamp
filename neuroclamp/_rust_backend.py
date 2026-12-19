@@ -23,9 +23,9 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 
 from . import _core
+from ._sampling import _sample_times
 from ._spec import lower
 from .constants import SIM_SAMPLING_FREQ
-from .protocols.common import _sample_times
 
 if TYPE_CHECKING:
     from .clamp_simulations import SimulationResult

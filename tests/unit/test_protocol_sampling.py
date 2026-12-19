@@ -30,9 +30,11 @@ from neuroclamp.constants import SIM_SAMPLING_FREQ
 
 FS = SIM_SAMPLING_FREQ  # 40 kHz: a sampling interval of 0.025 ms
 
-# (pre, stimulus, post) durations in ms, none a whole number of samples apart
-# from 0.3 ms, which is 12 samples but 11.999999999999998 sampling intervals
-# when divided by the interval. 0.0125 ms is exactly half a sample.
+# (pre, stimulus, post) durations in ms. 2.31, 1.01, 0.52 and 0.01 ms are not
+# whole numbers of samples, and 0.0125 ms is exactly half a sample. The others
+# are whole numbers of samples whose quotient by the 0.025 ms interval is not an
+# integer in floating point: 0.3 ms is 12 samples but 0.3 / 0.025 is
+# 11.999999999999998.
 _OFF_GRID_TIMINGS = [
     (7.3, 11.1, 3.3),
     (2.31, 1.1, 1.3),
@@ -338,3 +340,14 @@ def test_preset_windows_are_their_nominal_times(preset: str) -> None:
     assert start == pre
     assert end in (pre + protocol.stimulus_duration, sweep)
     assert protocol.stimulus.shape[1] == round(sweep * FS / 1000.0) + 1
+
+
+@pytest.mark.parametrize("pre", [0.0375, 0.0625, 0.1125])
+def test_window_length_does_not_depend_on_its_start(pre: float) -> None:
+    """A one-interval ramp starting half-way between samples spans two samples."""
+    protocol = CurrentRampProtocol(
+        **_timing(pre, 0.025, 1.0), start_current=0.0, end_current=1.0
+    )
+    start, end = protocol.stimulus_window_ms
+    assert end - start == pytest.approx(0.025)
+    assert np.count_nonzero(_window_samples(protocol)) == 2

@@ -17,6 +17,7 @@ from typing import ClassVar
 import numpy as np
 from scipy.signal import chirp
 
+from .._sampling import _nearest_sample, _sample_time, _sample_times
 from ..constants import (
     CHIRP_PROTOCOL,
     CURRENT_CLAMP,
@@ -27,9 +28,6 @@ from .common import (
     _generate_pulse_train_protocol,
     _generate_ramp_protocol,
     _generate_step_protocol,
-    _nearest_sample,
-    _sample_time,
-    _sample_times,
     _step_levels,
     _window_mask,
 )
@@ -47,9 +45,9 @@ class ClampProtocol(ABC):
     Durations are rounded to the nearest sample at the sampling frequency, so
     a duration that is not a whole number of sampling intervals moves the
     stimulus edges by at most half a sample. The windows are ``(start, end)``
-    times in ms from the start of the sweep, both ends included: each is the
-    time of the sample at which the stimulus changes level, and so a member of
-    ``time_ms``. They unpack directly into the window arguments of the
+    times in ms from the start of the sweep, both ends included: they are the
+    times of the first and last samples at the stimulus level, and so members
+    of ``time_ms``. They unpack directly into the window arguments of the
     analysis functions.
 
     Attributes:
@@ -171,7 +169,7 @@ class ClampProtocol(ABC):
     @property
     def duration_ms(self) -> float:
         """Time of the last stimulus sample in ms."""
-        return float(self.time_ms[-1])
+        return _sample_time(self._n_samples - 1, self.sampling_frequency)
 
     @property
     def stimulus_window_ms(self) -> tuple[float, float]:
