@@ -11,7 +11,7 @@ import dataclasses
 import numpy as np
 import pytest
 
-from neuroclamp import build_voltage_protocol
+from neuroclamp import ClampProtocol, build_voltage_protocol
 from neuroclamp.analysis.gv_curve import (
     _gv_from_iv,
     analyze_gv,
@@ -265,7 +265,7 @@ def _sodium_trace(time: np.ndarray, level: float) -> np.ndarray:
     return current
 
 
-def _gv_step_protocol():
+def _gv_step_protocol() -> ClampProtocol:
     """Build a voltage-step family from -60 to +20 mV in 10 mV steps.
 
     Returns:

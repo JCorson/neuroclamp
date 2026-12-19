@@ -9,7 +9,7 @@ tests/integration/test_inactivation_simulation.py.
 import numpy as np
 import pytest
 
-from neuroclamp import build_voltage_protocol
+from neuroclamp import ClampProtocol, build_voltage_protocol
 from neuroclamp.analysis.gv_curve import boltzmann
 from neuroclamp.analysis.inactivation import (
     _inactivation_from_iv,
@@ -172,7 +172,7 @@ def _test_pulse_trace(time: np.ndarray, prepulse: float) -> np.ndarray:
     return current
 
 
-def _inactivation_protocol(stimulus_duration: float = 30.0):
+def _inactivation_protocol(stimulus_duration: float = 30.0) -> ClampProtocol:
     """Build a two-pulse protocol with prepulses from -100 to -20 mV.
 
     Args:

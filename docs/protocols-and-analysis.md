@@ -222,7 +222,8 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   scores one sweep.
 - **Activation (G-V) curves** — `analyze_gv(run)` builds a
   conductance-vs-voltage curve from a voltage-clamp Step run and fits it with
-  `boltzmann`, returning a `BoltzmannFit`. Unless you pass
+  `boltzmann`, returning a `GVAnalysisResult` whose `boltzmann` is a
+  `BoltzmannFit`. Unless you pass
   `reversal_potential`, it uses E_Na of the channel `gv_sodium_channel(neuron)`
   chooses: the gated, Nernst Na⁺ channel with the largest nonzero `g_max`. The
   ungated Na⁺ leak, Goldman channels such as Ih, and blocked channels
@@ -267,6 +268,9 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   the current at each step of a voltage-clamp Step run, using a single
   exponential for activation and a single or double exponential for
   inactivation.
+- **Passive properties** — `analyze_passive_properties` and `run_membrane_test`
+  measure input resistance, capacitance, and membrane time constant, returning
+  `PassiveProperties`.
 
 `analyze_iv`, `analyze_gv`, `analyze_inactivation` and `analyze_tau_v` take the
 windows and step levels from the run, so no durations are passed. They raise
@@ -277,6 +281,7 @@ steady state. A `ClampRun` does not record the clamp mode its results came
 from, so pass a run simulated with `simulate_voltage_clamp`:
 
 ```python
+neuron = neuroclamp.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
 protocol = neuroclamp.build_protocol_from_preset(
     "I-V Curve", "Squid Giant Axon (Classic HH)"
 )
@@ -285,9 +290,6 @@ run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
 iv = neuroclamp.analyze_iv(run)
 gv = neuroclamp.analyze_gv(run)
 ```
-- **Passive properties** — `analyze_passive_properties` and `run_membrane_test`
-  measure input resistance, capacitance, and membrane time constant, returning
-  `PassiveProperties`.
 
 ### Analyzing a run
 

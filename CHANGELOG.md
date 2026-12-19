@@ -91,8 +91,8 @@ listed under **Changed** or **Removed**.
     channel used, or is `None` when you gave the reversal potential.
   - `compute_inactivation(iv_result)` is now `analyze_inactivation(run)`,
     which measures the test pulse of an Inactivation run.
-  - `analyze_tau_v(time, currents, voltage_steps, stim_start_ms, stim_end_ms)`
-    is now `analyze_tau_v(run)`.
+  - `analyze_tau_v(time, currents, voltage_steps, stim_start_ms, stim_end_ms,
+    fit_inactivation=True)` is now `analyze_tau_v(run, fit_inactivation=True)`.
 
   Each raises `ValueError` for a run of another protocol type (`analyze_iv`,
   `analyze_gv` and `analyze_tau_v` need a voltage-clamp Step run, so an

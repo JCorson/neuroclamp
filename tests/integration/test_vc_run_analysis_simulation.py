@@ -130,7 +130,7 @@ def test_step_analyses_match_hand_built_inputs(preset: str) -> None:
     gv = neuroclamp.analyze_gv(run)
     expected_gv = _gv_from_iv(expected_iv, _first_gated_sodium_reversal(run.neuron))
     assert gv.channel == "Na"
-    assert gv.reversal_potential == pytest.approx(expected_gv.reversal_potential)
+    assert gv.reversal_potential == expected_gv.reversal_potential
     assert gv.points == expected_gv.points
     assert gv.boltzmann == expected_gv.boltzmann
 
