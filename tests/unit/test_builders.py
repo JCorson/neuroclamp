@@ -14,6 +14,7 @@ from neuroclamp.protocols.builders import (
     build_current_protocol,
     build_voltage_protocol,
 )
+from neuroclamp.protocols.common import _step_levels
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -49,7 +50,7 @@ def test_current_protocol_returns_valid_list(protocol_type: str) -> None:
         pre_stimulus_duration=5.0,
         stimulus_duration=40.0,
         post_stimulus_duration=5.0,
-    )
+    ).stimulus
     assert _is_valid_protocol_array(result), (
         f"Protocol '{protocol_type}' returned an invalid protocol list"
     )
@@ -73,7 +74,7 @@ def test_single_sweep_voltage_protocol_returns_valid_list(protocol_type: str) ->
         pre_stimulus_duration=5.0,
         stimulus_duration=10.0,
         post_stimulus_duration=5.0,
-    )
+    ).stimulus
     assert _is_valid_protocol_array(result), (
         f"Protocol '{protocol_type}' returned an invalid protocol list"
     )
@@ -91,7 +92,7 @@ def test_step_multi_sweep_returns_list_per_current_level() -> None:
         min_stimulus=0.0,
         max_stimulus=10.0,
         stimulus_step=5.0,
-    )
+    ).stimulus
     # 0 to 10 in steps of 5 → [0, 5, 10] = 3 sweeps
     assert _is_valid_protocol_array(result)
     assert result.shape[0] == 3
@@ -108,7 +109,7 @@ def test_step_multi_sweep_voltage_returns_list_per_voltage_level() -> None:
         min_stimulus=-40.0,
         max_stimulus=40.0,
         stimulus_step=20.0,
-    )
+    ).stimulus
     # -40 to +40 in steps of 20 → [-40, -20, 0, +20, +40] = 5 sweeps
     assert _is_valid_protocol_array(result)
     assert result.shape[0] == 5
@@ -122,7 +123,7 @@ def test_step_single_via_equal_range_returns_single_sweep() -> None:
         min_stimulus=10.0,
         max_stimulus=10.0,
         stimulus_step=5.0,
-    )
+    ).stimulus
     assert result.shape[0] == 1
 
 
@@ -134,7 +135,7 @@ def test_voltage_step_single_via_equal_range_returns_single_sweep() -> None:
         min_stimulus=-40.0,
         max_stimulus=-40.0,
         stimulus_step=10.0,
-    )
+    ).stimulus
     assert result.shape[0] == 1
 
 
@@ -149,7 +150,7 @@ def test_unknown_current_protocol_raises() -> None:
         build_current_protocol(
             protocol_type="BadType",
             sampling_frequency=SAMPLING_FREQUENCY,
-        )
+        ).stimulus
 
 
 def test_unknown_voltage_protocol_raises() -> None:
@@ -158,7 +159,7 @@ def test_unknown_voltage_protocol_raises() -> None:
         build_voltage_protocol(
             protocol_type="BadType",
             sampling_frequency=SAMPLING_FREQUENCY,
-        )
+        ).stimulus
 
 
 def test_current_pulse_width_ge_interval_raises() -> None:
@@ -169,7 +170,7 @@ def test_current_pulse_width_ge_interval_raises() -> None:
             sampling_frequency=SAMPLING_FREQUENCY,
             pulse_width=5.0,
             pulse_interval=5.0,
-        )
+        ).stimulus
 
 
 def test_voltage_pulse_width_ge_interval_raises() -> None:
@@ -180,7 +181,7 @@ def test_voltage_pulse_width_ge_interval_raises() -> None:
             sampling_frequency=SAMPLING_FREQUENCY,
             pulse_width=5.0,
             pulse_interval=5.0,
-        )
+        ).stimulus
 
 
 def test_current_step_zero_with_range_raises() -> None:
@@ -192,7 +193,7 @@ def test_current_step_zero_with_range_raises() -> None:
             min_stimulus=0.0,
             max_stimulus=10.0,
             stimulus_step=0.0,
-        )
+        ).stimulus
 
 
 def test_current_min_gt_max_raises() -> None:
@@ -204,7 +205,7 @@ def test_current_min_gt_max_raises() -> None:
             min_stimulus=20.0,
             max_stimulus=10.0,
             stimulus_step=5.0,
-        )
+        ).stimulus
 
 
 def test_current_negative_step_raises() -> None:
@@ -216,7 +217,7 @@ def test_current_negative_step_raises() -> None:
             min_stimulus=0.0,
             max_stimulus=10.0,
             stimulus_step=-1.0,
-        )
+        ).stimulus
 
 
 def test_voltage_step_zero_with_range_raises() -> None:
@@ -228,7 +229,7 @@ def test_voltage_step_zero_with_range_raises() -> None:
             min_stimulus=-40.0,
             max_stimulus=40.0,
             stimulus_step=0.0,
-        )
+        ).stimulus
 
 
 def test_voltage_min_gt_max_raises() -> None:
@@ -240,7 +241,7 @@ def test_voltage_min_gt_max_raises() -> None:
             min_stimulus=40.0,
             max_stimulus=-40.0,
             stimulus_step=10.0,
-        )
+        ).stimulus
 
 
 def test_voltage_negative_step_raises() -> None:
@@ -252,7 +253,7 @@ def test_voltage_negative_step_raises() -> None:
             min_stimulus=-40.0,
             max_stimulus=40.0,
             stimulus_step=-5.0,
-        )
+        ).stimulus
 
 
 # ---------------------------------------------------------------------------
@@ -281,14 +282,42 @@ def test_preset_produces_valid_protocol(preset_name: str) -> None:
             protocol_type=protocol_type,
             sampling_frequency=sampling_frequency,
             **kwargs,
-        )
+        ).stimulus
     else:
         result = build_voltage_protocol(
             protocol_type=protocol_type,
             sampling_frequency=sampling_frequency,
             **kwargs,
-        )
+        ).stimulus
 
     assert _is_valid_protocol_array(result), (
         f"Preset '{preset_name}' produced an invalid protocol list"
     )
+
+
+def test_step_levels_single_sweep() -> None:
+    """Equal bounds give one level, whatever the step."""
+    np.testing.assert_array_equal(_step_levels(5.0, 5.0, 0.0), [5.0])
+    np.testing.assert_array_equal(_step_levels(5.0, 5.0, 2.0), [5.0])
+
+
+def test_step_levels_family_ends_on_max() -> None:
+    """A family runs from min to max inclusive, rounding a non-exact range."""
+    np.testing.assert_allclose(_step_levels(0.0, 20.0, 5.0), [0, 5, 10, 15, 20])
+    levels = _step_levels(0.0, 10.0, 3.0)
+    assert len(levels) == 4
+    assert levels[-1] == pytest.approx(10.0)
+
+
+def test_step_levels_match_built_sweeps() -> None:
+    """Each built Step sweep plateaus at the matching level."""
+    levels = _step_levels(-10.0, 20.0, 7.5)
+    stimulus = build_current_protocol(
+        "Step",
+        SAMPLING_FREQUENCY,
+        min_stimulus=-10.0,
+        max_stimulus=20.0,
+        stimulus_step=7.5,
+    ).stimulus
+    mid = int(25.0 * SAMPLING_FREQUENCY / 1000.0)
+    np.testing.assert_array_equal(stimulus[:, mid], levels)

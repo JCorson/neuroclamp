@@ -14,6 +14,14 @@ listed under **Changed** or **Removed**.
 
 ### Added
 
+- Protocol records: one frozen class per protocol type (`CurrentStepProtocol`,
+  `CurrentRampProtocol`, `CurrentPulseTrainProtocol`, `SinusoidalProtocol`,
+  `ChirpProtocol`, `NoiseProtocol`, `VoltageStepProtocol`,
+  `VoltageRampProtocol`, `VoltagePulseTrainProtocol`, `InactivationProtocol`),
+  all subclasses of `ClampProtocol`. Each holds its type's parameters and
+  stimulus, the stimulus window (and the prepulse and test windows of an
+  Inactivation protocol) and the step level of each sweep. Parameters that
+  cannot give a valid stimulus raise `ValueError` when the record is created.
 - The `neuroclamp_agent` package, installed with the `agent` extra: tool
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.
@@ -34,6 +42,15 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- **Breaking:** `build_current_protocol()`, `build_voltage_protocol()` and
+  `build_protocol_from_preset()` return the protocol record for the protocol
+  type instead of an array; the array is its `stimulus`. A Noise protocol built
+  without a `seed` records the seed it drew as `seed`.
+- **Breaking:** the protocol builders raise `ValueError` for a NaN or infinite
+  parameter, a negative pre-stimulus, stimulus or post-stimulus duration, or a
+  pulse width that is not positive, instead of building a stimulus from it.
+- `build_current_protocol()` and `build_voltage_protocol()` default
+  `sampling_frequency` to the simulator's 40 kHz.
 - **Breaking:** a neuron whose channels share a gate name, or that has a
   non-finite parameter, raises `ValueError` when simulated.
 - **Breaking:** a starting state with a NaN or Inf voltage, Ca²⁺ concentration

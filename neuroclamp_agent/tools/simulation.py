@@ -30,6 +30,7 @@ from neuroclamp.presets import (
     PROTOCOL_PRESETS,
     resolve_protocol_preset,
 )
+from neuroclamp.protocols import ClampProtocol
 from neuroclamp.protocols.builders import (
     build_current_protocol,
     build_voltage_protocol,
@@ -47,7 +48,7 @@ CurrentProtocolType = Literal[
 ]
 VoltageProtocolType = Literal["Step", "Ramp", "Pulse Train", "Inactivation"]
 
-_BUILDERS: dict[str, Callable[..., np.ndarray]] = {
+_BUILDERS: dict[str, Callable[..., ClampProtocol]] = {
     CURRENT_CLAMP: build_current_protocol,
     VOLTAGE_CLAMP: build_voltage_protocol,
 }
@@ -74,13 +75,15 @@ def _builder_defaults(clamp_mode: str) -> dict[str, float]:
         clamp_mode: ``"Current Clamp"`` or ``"Voltage Clamp"``.
 
     Returns:
-        Argument names and defaults, without the noise seed.
+        Argument names and defaults, without the sampling frequency, which
+        the simulator fixes, or the noise seed.
     """
     parameters = inspect.signature(_BUILDERS[clamp_mode]).parameters.values()
     return {
         p.name: float(p.default)
         for p in parameters
-        if p.default is not inspect.Parameter.empty and p.name != "seed"
+        if p.default is not inspect.Parameter.empty
+        and p.name not in ("sampling_frequency", "seed")
     }
 
 
@@ -265,7 +268,7 @@ def _run(
             sampling_frequency=SIM_SAMPLING_FREQ,
             **params,
             **noise,
-        )
+        ).stimulus
     except (TypeError, ValueError) as exc:
         return ToolError("invalid_protocol", str(exc))
 

@@ -37,7 +37,7 @@ def test_inactivation_curve_integration_hh_neuron(hh_model):
         max_stimulus=max_v,
         stimulus_step=step_v,
         test_pulse_voltage=0.0,
-    )
+    ).stimulus
     n_steps = round((max_v - min_v) / step_v) + 1
     prepulses = list(np.linspace(min_v, max_v, n_steps))
     protocols = [protocol_2d[i] for i in range(protocol_2d.shape[0])]

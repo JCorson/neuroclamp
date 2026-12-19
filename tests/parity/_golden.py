@@ -166,7 +166,7 @@ def _protocol(neuron: str, protocol: str) -> np.ndarray:
     Returns:
         Array of shape ``(n_sweeps, n_samples)``.
     """
-    return build_protocol_from_preset(protocol, neuron)
+    return build_protocol_from_preset(protocol, neuron).stimulus
 
 
 def golden_runs() -> list[GoldenRun]:
