@@ -20,7 +20,6 @@ import plotly.graph_objects as go
 import plotly.io as pio
 
 import neuroclamp
-import neuroclamp.channels
 from neuroclamp.constants import (
     CHIRP_PROTOCOL,
     CURRENT_CLAMP,
