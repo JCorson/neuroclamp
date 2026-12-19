@@ -216,18 +216,26 @@ The result objects are frozen dataclasses: assigning to a field raises, and
 - **F-I curves** — `analyze_fi` builds a firing-rate-vs-current curve;
   `estimate_rheobase` finds the firing threshold; `compute_fi_point` scores one
   sweep.
-- **I-V curves** — `analyze_iv` / `compute_iv_point` build a current-vs-voltage
-  curve from a voltage-clamp series.
-- **Activation (G-V) curves** — `compute_gv` builds a conductance-vs-voltage
-  curve and `boltzmann` fits it, returning a `BoltzmannFit`. For a sodium G-V,
-  `gv_sodium_channel(neuron)` chooses the channel whose reversal potential to
-  use: the gated, Nernst Na⁺ channel with the largest nonzero `g_max`. The
+- **I-V curves** — `analyze_iv(run)` builds a current-vs-voltage curve from a
+  voltage-clamp Step `ClampRun`, measuring each sweep's total current in the
+  protocol's stimulus window at the sweep's step level; `compute_iv_point`
+  scores one sweep.
+- **Activation (G-V) curves** — `analyze_gv(run)` builds a
+  conductance-vs-voltage curve from a voltage-clamp Step run and fits it with
+  `boltzmann`, returning a `BoltzmannFit`. Unless you pass
+  `reversal_potential`, it uses E_Na of the channel `gv_sodium_channel(neuron)`
+  chooses: the gated, Nernst Na⁺ channel with the largest nonzero `g_max`. The
   ungated Na⁺ leak, Goldman channels such as Ih, and blocked channels
-  (`g_max == 0`) are not candidates, and it returns `None` when none is left.
-  Every Nernst Na⁺ channel of a neuron shares E_Na, so the choice decides whether a
-  sodium G-V exists, not its values.
-- **Steady-state inactivation** — `compute_inactivation` builds the h-infinity
-  curve from the two-pulse inactivation protocol.
+  (`g_max == 0`) are not candidates; with none left, `analyze_gv` raises
+  `ValueError` unless you pass `reversal_potential`. Every Nernst Na⁺ channel
+  of a neuron shares E_Na, so the choice decides whether a sodium G-V exists,
+  not its values. The result's `channel` names the channel used. The curve
+  describes a Na⁺ conductance when the inward current is mostly Na⁺, as in the
+  Na+ Channel Activation preset, whose channel blocks must be applied to the
+  run's neuron.
+- **Steady-state inactivation** — `analyze_inactivation(run)` builds the
+  h-infinity curve from a two-pulse Inactivation run: the peak inward current
+  in the test pulse against each sweep's conditioning prepulse voltage.
 - **Bursting** — `analyze_bursts` detects bursts and reports `BurstMetrics`
   (intra-burst rate, spikes per burst, burst duration).
 - **Calcium transients** — `analyze_calcium_transients` detects calcium
@@ -254,10 +262,29 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   (ZAP) protocol; `impedance_unavailable_reason` explains when it cannot.
 - **Spike-frequency adaptation** — `analyze_run_sfa` / `compute_sfa` quantify ISI
   growth across a sustained train.
-- **Kinetics versus voltage (tau-V)** — `analyze_tau_v` / `compute_tau_v_point`
-  fit activation and inactivation time constants from the current at each
-  voltage-clamp step, using a single exponential for activation and a single
-  or double exponential for inactivation.
+- **Kinetics versus voltage (tau-V)** — `analyze_tau_v(run)` and
+  `compute_tau_v_point` fit activation and inactivation time constants from
+  the current at each step of a voltage-clamp Step run, using a single
+  exponential for activation and a single or double exponential for
+  inactivation.
+
+`analyze_iv`, `analyze_gv`, `analyze_inactivation` and `analyze_tau_v` take the
+windows and step levels from the run, so no durations are passed. They raise
+`ValueError` for a run of another protocol type (an Inactivation run passed to
+the Step analyses included, since its swept voltage is the prepulse), for fewer
+than two sweeps, and for a stimulus shorter than 1 ms, too short to reach a
+steady state. A `ClampRun` does not record the clamp mode its results came
+from, so pass a run simulated with `simulate_voltage_clamp`:
+
+```python
+protocol = neuroclamp.build_protocol_from_preset(
+    "I-V Curve", "Squid Giant Axon (Classic HH)"
+)
+results = neuroclamp.simulate_voltage_clamp(neuron, protocol.stimulus)
+run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
+iv = neuroclamp.analyze_iv(run)
+gv = neuroclamp.analyze_gv(run)
+```
 - **Passive properties** — `analyze_passive_properties` and `run_membrane_test`
   measure input resistance, capacitance, and membrane time constant, returning
   `PassiveProperties`.

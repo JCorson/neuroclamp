@@ -79,6 +79,29 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- **Breaking:** the voltage-clamp analyses take a `ClampRun` and read the step
+  levels and the stimulus window from its protocol:
+  - `analyze_iv(time, currents, voltage_steps, stim_start_ms, stim_end_ms)` is
+    now `analyze_iv(run)`.
+  - `compute_gv(iv_result, reversal_potential, driving_force_threshold)` is now
+    `analyze_gv(run, reversal_potential=None, driving_force_threshold=5.0)`.
+    Without a `reversal_potential` it uses E_Na of the channel
+    `gv_sodium_channel()` chooses for the run's neuron, and raises
+    `ValueError` when there is none. `GVAnalysisResult.channel` names the
+    channel used, or is `None` when you gave the reversal potential.
+  - `compute_inactivation(iv_result)` is now `analyze_inactivation(run)`,
+    which measures the test pulse of an Inactivation run.
+  - `analyze_tau_v(time, currents, voltage_steps, stim_start_ms, stim_end_ms)`
+    is now `analyze_tau_v(run)`.
+
+  Each raises `ValueError` for a run of another protocol type (`analyze_iv`,
+  `analyze_gv` and `analyze_tau_v` need a voltage-clamp Step run, so an
+  Inactivation run is rejected), for fewer than two sweeps, and for a stimulus
+  shorter than 1 ms.
+- The web app no longer shows an I-V curve for a Steady-State Inactivation run,
+  where it plotted the test-pulse current against the prepulse voltage as if it
+  were a step's, and shows no I-V, G-V or τ-V data for a step shorter than
+  1 ms.
 - The web app chooses the G-V curve's Na⁺ channel with `gv_sodium_channel()`.
   Every preset still uses its Na channel. A neuron whose gated Na⁺ channels
   are all blocked now shows no G-V curve.
