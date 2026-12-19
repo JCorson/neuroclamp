@@ -23,8 +23,9 @@ from neuroclamp.channels import IonChannel, carries_sodium
 from neuroclamp.neuron import Neuron
 from neuroclamp.runs import ClampRun
 
+from ._run_checks import require_step_run
 from ._units import MS_PER_CM2, MV, UNITLESS
-from .iv_curve import IVAnalysisResult, _check_step_run, _iv_points
+from .iv_curve import IVAnalysisResult, _iv_points
 
 logger = logging.getLogger(__name__)
 
@@ -204,7 +205,7 @@ def analyze_gv(
             potential is given and the neuron has no gated Na⁺ channel with a
             nonzero conductance.
     """
-    _check_step_run(run, "A G-V curve")
+    require_step_run(run, "A G-V curve")
     channel: str | None = None
     if reversal_potential is None:
         na_channel = gv_sodium_channel(run.neuron)
@@ -233,7 +234,7 @@ def _gv_from_iv(
 
     where ``E_rev`` is the supplied reversal potential.  Points where the
     absolute driving force ``|V - E_rev|`` is below *driving_force_threshold*
-    are excluded to avoid division-by-near-zero artefacts.  Points that
+    are excluded to avoid division-by-near-zero artifacts.  Points that
     produce non-positive conductances (physically implausible for the inward
     activation curve) are also excluded.
 

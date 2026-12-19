@@ -13,14 +13,8 @@ import dataclasses
 
 import numpy as np
 
-from neuroclamp.analysis._run_checks import (
-    require_protocol,
-    require_step_length,
-    require_sweeps,
-    step_levels,
-)
+from neuroclamp.analysis._run_checks import require_step_run, step_levels
 from neuroclamp.analysis._units import MV, UA_PER_CM2
-from neuroclamp.protocols import InactivationProtocol, VoltageStepProtocol
 from neuroclamp.runs import ClampRun
 
 
@@ -156,29 +150,6 @@ def _iv_points(run: ClampRun) -> IVAnalysisResult:
     return IVAnalysisResult(points=points)
 
 
-def _check_step_run(run: ClampRun, analysis: str) -> None:
-    """Check that a run suits an analysis of a voltage-step family.
-
-    Args:
-        run: The run to check.
-        analysis: The analysis, as the subject of the message (for example
-            ``"An I-V curve"``).
-
-    Raises:
-        ValueError: If the run is not a voltage-clamp Step run, has fewer than
-            two sweeps, or has a stimulus shorter than 1 ms.
-    """
-    if isinstance(run.protocol, InactivationProtocol):
-        raise ValueError(
-            f"{analysis} needs a Voltage Clamp Step run, not an Inactivation "
-            "run, whose swept voltage is the conditioning prepulse. Use "
-            "analyze_inactivation."
-        )
-    require_protocol(run, VoltageStepProtocol, analysis)
-    require_sweeps(run, 2, analysis)
-    require_step_length(run, analysis)
-
-
 def analyze_iv(run: ClampRun) -> IVAnalysisResult:
     """Compute the I-V curve of a voltage-clamp Step run.
 
@@ -201,5 +172,5 @@ def analyze_iv(run: ClampRun) -> IVAnalysisResult:
             :func:`~neuroclamp.analysis.inactivation.analyze_inactivation`),
             has fewer than two sweeps, or has a stimulus shorter than 1 ms.
     """
-    _check_step_run(run, "An I-V curve")
+    require_step_run(run, "An I-V curve")
     return _iv_points(run)

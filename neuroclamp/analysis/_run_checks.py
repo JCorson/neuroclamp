@@ -11,7 +11,11 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, SupportsIndex, cast
 
 from neuroclamp.constants import CURRENT_CLAMP
-from neuroclamp.protocols.clamp_protocol import ClampProtocol
+from neuroclamp.protocols.clamp_protocol import (
+    ClampProtocol,
+    InactivationProtocol,
+    VoltageStepProtocol,
+)
 
 if TYPE_CHECKING:
     from neuroclamp.runs import ClampRun
@@ -161,6 +165,29 @@ def require_step_length(run: ClampRun, analysis: str) -> None:
             f"{analysis} needs a stimulus of at least {MIN_STEP_MS:g} ms to "
             f"reach a steady state, but the run's lasts {duration:g} ms."
         )
+
+
+def require_step_run(run: ClampRun, analysis: str) -> None:
+    """Check that a run suits an analysis of a voltage-step family.
+
+    Args:
+        run: The run to check.
+        analysis: The analysis, as the subject of the message (for example
+            ``"An I-V curve"``).
+
+    Raises:
+        ValueError: If the run is not a voltage-clamp Step run, has fewer than
+            two sweeps, or has a stimulus shorter than :data:`MIN_STEP_MS`.
+    """
+    if isinstance(run.protocol, InactivationProtocol):
+        raise ValueError(
+            f"{analysis} needs a Voltage Clamp Step run, not an Inactivation "
+            "run, whose swept voltage is the conditioning prepulse. Use "
+            "analyze_inactivation."
+        )
+    require_protocol(run, VoltageStepProtocol, analysis)
+    require_sweeps(run, 2, analysis)
+    require_step_length(run, analysis)
 
 
 def step_levels(run: ClampRun) -> tuple[float, ...]:
