@@ -285,6 +285,14 @@ def test_time_axis_is_whole_multiples_of_the_sampling_interval() -> None:
     np.testing.assert_array_equal(protocol.time_ms, index * (1000.0 / FS))
 
 
+_CHIRP = {
+    "dc_offset": 0.0,
+    "amplitude": 1.0,
+    "start_frequency": 10.0,
+    "end_frequency": 100.0,
+}
+
+
 @pytest.mark.parametrize(
     ("record", "fields", "match"),
     [
@@ -308,6 +316,8 @@ def test_time_axis_is_whole_multiples_of_the_sampling_interval() -> None:
             },
             "sampling interval",
         ),
+        (ChirpProtocol, {**_timing(10.0, 0.01, 10.0), **_CHIRP}, "sampling interval"),
+        (ChirpProtocol, {**_timing(10.0, 0.0, 0.01), **_CHIRP}, "sampling interval"),
     ],
 )
 def test_waveforms_shorter_than_a_sample_are_rejected(

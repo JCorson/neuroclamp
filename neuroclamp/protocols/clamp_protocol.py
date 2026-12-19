@@ -492,6 +492,23 @@ class ChirpProtocol(_FillingProtocol):
     start_frequency: float
     end_frequency: float
 
+    def _validate(self) -> None:
+        """Check the shared parameters and that the chirp has a duration.
+
+        A chirp sweeps its frequency over its duration, so it needs at least
+        two samples.
+
+        Raises:
+            ValueError: If the chirp's start and end round to the same sample.
+        """
+        super()._validate()
+        start, end = self.stimulus_window_ms
+        if start == end:
+            raise ValueError(
+                "The chirp must span at least one sampling interval"
+                f" ({_sample_time(1, self.sampling_frequency)} ms)."
+            )
+
     def _build_stimulus(self) -> np.ndarray:
         """Build the chirp, sweeping from the start to the end frequency.
 
