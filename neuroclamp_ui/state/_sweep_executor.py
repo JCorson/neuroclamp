@@ -427,7 +427,7 @@ def _simulate_and_analyze(
         ms_ca_metrics, ms_ca_summary = _compute_multi_sweep_ca_transient_data(
             new_sweeps
         )
-        ms_burst_metrics, ms_burst_summary = _compute_multi_sweep_burst_data(new_sweeps)
+        ms_burst_metrics, ms_burst_summary = _compute_multi_sweep_burst_data(run)
         return _SimResult(
             sweeps=new_sweeps,
             sim_token=sim_token,
@@ -463,11 +463,8 @@ def _simulate_and_analyze(
 
     if mode == CURRENT_CLAMP:
         spikes = _compute_cc_single_sweep_analysis(run)
-        ap_result = neuroclamp.analyze_aps_from_result(result)
         ca_metrics, ca_summary = _compute_ca_transient_data(result)
-        burst_metrics, burst_summary = _compute_burst_data(
-            ap_result, np.asarray(result["time"])
-        )
+        burst_metrics, burst_summary = _compute_burst_data(run)
         # The chirp protocol is always a single-sweep current clamp, so the
         # impedance analysis only needs to be wired into this branch.
         impedance_data = (
