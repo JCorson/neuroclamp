@@ -22,7 +22,7 @@ from collections.abc import Callable
 import numpy as np
 from scipy.optimize import curve_fit, least_squares
 
-from neuroclamp.analysis._run_checks import require_step_run, step_levels
+from neuroclamp.analysis._run_checks import _require_step_run, _step_levels
 from neuroclamp.analysis._units import MS, MV, UA_PER_CM2, UA_PER_CM2_SQ
 from neuroclamp.runs import ClampRun
 
@@ -895,7 +895,7 @@ def analyze_tau_v(
             Inactivation run included), has fewer than two sweeps, or has a
             stimulus shorter than 1 ms.
     """
-    require_step_run(run, "A τ-V curve")
+    _require_step_run(run, "A τ-V curve")
     start, end = run.protocol.stimulus_window_ms
     time = run.results["time"][0]
     currents = run.results["Itotal"]
@@ -908,7 +908,7 @@ def analyze_tau_v(
             end,
             fit_inactivation=fit_inactivation,
         )
-        for i, level in enumerate(step_levels(run))
+        for i, level in enumerate(_step_levels(run))
     ]
     points.sort(key=lambda p: p.voltage_step)
     return TauVAnalysisResult(points=points)

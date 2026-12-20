@@ -108,7 +108,7 @@ def _check_sweeps(run: ClampRun, sweeps: Iterable[SupportsIndex] | None) -> list
     return indices
 
 
-def require_protocol(
+def _require_protocol(
     run: ClampRun, protocol_type: type[ClampProtocol], analysis: str
 ) -> None:
     """Check that the run's protocol is of the type the analysis reads.
@@ -131,7 +131,7 @@ def require_protocol(
         )
 
 
-def require_sweeps(run: ClampRun, minimum: int, analysis: str) -> None:
+def _require_sweeps(run: ClampRun, minimum: int, analysis: str) -> None:
     """Check that the run has enough sweeps for the analysis.
 
     Args:
@@ -149,7 +149,7 @@ def require_sweeps(run: ClampRun, minimum: int, analysis: str) -> None:
         )
 
 
-def require_step_length(run: ClampRun, analysis: str) -> None:
+def _require_step_length(run: ClampRun, analysis: str) -> None:
     """Check that the run's stimulus is long enough to reach a steady state.
 
     Args:
@@ -167,7 +167,7 @@ def require_step_length(run: ClampRun, analysis: str) -> None:
         )
 
 
-def require_step_run(run: ClampRun, analysis: str) -> None:
+def _require_step_run(run: ClampRun, analysis: str) -> None:
     """Check that a run suits an analysis of a voltage-step family.
 
     Args:
@@ -185,15 +185,15 @@ def require_step_run(run: ClampRun, analysis: str) -> None:
             "run, whose swept voltage is the conditioning prepulse. Use "
             "analyze_inactivation."
         )
-    require_protocol(run, VoltageStepProtocol, analysis)
-    require_sweeps(run, 2, analysis)
-    require_step_length(run, analysis)
+    _require_protocol(run, VoltageStepProtocol, analysis)
+    _require_sweeps(run, 2, analysis)
+    _require_step_length(run, analysis)
 
 
-def step_levels(run: ClampRun) -> tuple[float, ...]:
+def _step_levels(run: ClampRun) -> tuple[float, ...]:
     """Return the level of each sweep of a stepped protocol.
 
-    Call it only after :func:`require_protocol` has checked for a stepped
+    Call it only after :func:`_require_protocol` has checked for a stepped
     protocol, whose sweeps all have a level.
 
     Args:

@@ -23,7 +23,7 @@ from neuroclamp.channels import IonChannel, carries_sodium
 from neuroclamp.neuron import Neuron
 from neuroclamp.runs import ClampRun
 
-from ._run_checks import require_step_run
+from ._run_checks import _require_step_run
 from ._units import MS_PER_CM2, MV, UNITLESS
 from .iv_curve import IVAnalysisResult, _iv_points
 
@@ -205,7 +205,7 @@ def analyze_gv(
             potential is given and the neuron has no gated Na⁺ channel with a
             nonzero conductance.
     """
-    require_step_run(run, "A G-V curve")
+    _require_step_run(run, "A G-V curve")
     channel: str | None = None
     if reversal_potential is None:
         na_channel = gv_sodium_channel(run.neuron)

@@ -24,7 +24,7 @@ from scipy.optimize import curve_fit
 from neuroclamp.protocols import InactivationProtocol
 from neuroclamp.runs import ClampRun
 
-from ._run_checks import require_protocol, require_step_length, require_sweeps
+from ._run_checks import _require_protocol, _require_step_length, _require_sweeps
 from ._units import MV, UA_PER_CM2, UNITLESS
 from .gv_curve import BoltzmannFit, boltzmann
 from .iv_curve import IVAnalysisResult, _iv_points
@@ -148,9 +148,9 @@ def analyze_inactivation(run: ClampRun) -> InactivationAnalysisResult:
             sweeps, or has a test pulse shorter than 1 ms.
     """
     analysis = "A steady-state inactivation curve"
-    require_protocol(run, InactivationProtocol, analysis)
-    require_sweeps(run, 2, analysis)
-    require_step_length(run, analysis)
+    _require_protocol(run, InactivationProtocol, analysis)
+    _require_sweeps(run, 2, analysis)
+    _require_step_length(run, analysis)
     return _inactivation_from_iv(_iv_points(run))
 
 

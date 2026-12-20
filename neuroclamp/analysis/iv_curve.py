@@ -13,7 +13,7 @@ import dataclasses
 
 import numpy as np
 
-from neuroclamp.analysis._run_checks import require_step_run, step_levels
+from neuroclamp.analysis._run_checks import _require_step_run, _step_levels
 from neuroclamp.analysis._units import MV, UA_PER_CM2
 from neuroclamp.runs import ClampRun
 
@@ -144,7 +144,7 @@ def _iv_points(run: ClampRun) -> IVAnalysisResult:
     currents = run.results["Itotal"]
     points = [
         compute_iv_point(time, currents[i], level, start, end)
-        for i, level in enumerate(step_levels(run))
+        for i, level in enumerate(_step_levels(run))
     ]
     points.sort(key=lambda p: p.voltage_step)
     return IVAnalysisResult(points=points)
@@ -172,5 +172,5 @@ def analyze_iv(run: ClampRun) -> IVAnalysisResult:
             :func:`~neuroclamp.analysis.inactivation.analyze_inactivation`),
             has fewer than two sweeps, or has a stimulus shorter than 1 ms.
     """
-    require_step_run(run, "An I-V curve")
+    _require_step_run(run, "An I-V curve")
     return _iv_points(run)
