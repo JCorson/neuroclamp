@@ -19,7 +19,8 @@ For most current-clamp protocols the panel shows **AP Analysis**:
   **Half-width**, **AHP depth**, and **Rheobase** (plus **ISI**, **Firing
   rate**, and **Adapt. index** for single sweeps).
 - **Rheobase** is the weakest current step that fires during the stimulus. A
-  single sweep only bounds it, so a single sweep that fires shows "≤" its step.
+  single sweep only bounds it, so a single step that fires shows "≤" its step;
+  a single sweep with no step, such as a ramp, shows "—".
   It shows "—" when no step fires, or when the neuron fires on its own, before
   the stimulus or at 0 µA/cm² (the Purkinje neuron, for example), since such a
   neuron has no threshold current.

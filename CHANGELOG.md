@@ -217,6 +217,12 @@ listed under **Changed** or **Removed**.
   `VoltageOnlyRate` and `CalciumDependentRate`. Build rates from the expression
   forms. A rate not built from them raises `TypeError` when simulated.
 
+### Fixed
+
+- In the web app, a single current-clamp sweep without a current step, such as
+  a ramp, chirp or noise sweep, shows no rheobase. It showed "≤" the Step
+  protocol's minimum current, a step that did not run.
+
 ### Security
 
 - The app's plot toolbars no longer show a *Share chart* button, which could

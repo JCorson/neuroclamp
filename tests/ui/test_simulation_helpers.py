@@ -3,9 +3,9 @@
 These tests cover edge cases and documented invariants that the e2e suite
 (``tests/e2e/``) and integration tests (``tests/integration/``) cannot catch:
 em-dash and asterisk display conventions, branch selection between F-I and
-hyperpolarization analysis, guard returns when sweeps and protocol steps
-disagree, and the duty-cycle invariant that silent CC sweeps still count
-toward the denominator.
+hyperpolarization analysis, the empty data of a run an analysis rejects, and
+the duty-cycle invariant that silent CC sweeps still count toward the
+denominator.
 
 Tests that would only re-state implementation details (exact dict key sets,
 pure pass-through serializers) live in the e2e suite by virtue of the UI
@@ -18,11 +18,12 @@ import os
 import numpy as np
 import pytest
 
-from neuroclamp import build_voltage_protocol
+from neuroclamp import ClampRun, build_current_protocol, build_voltage_protocol
 from neuroclamp.analysis.ap_metrics import APAnalysisResult, SpikeMetrics
 from neuroclamp.analysis.burst_metrics import BurstAnalysisResult
 from neuroclamp.analysis.calcium_transients import CalciumTransient
 from neuroclamp.constants import CURRENT_CLAMP, VOLTAGE_CLAMP
+from tests._cc_runs import make_cc_run, make_cc_step_protocol
 from tests._vc_runs import make_vc_run
 
 # Reflex's metaclass and instance guards both require a testing environment.
@@ -33,6 +34,7 @@ from neuroclamp_ui.state._analysis_format import (  # noqa: E402
     _build_phase_plane_data,
     _compute_burst_data,
     _compute_cc_multi_sweep_analysis,
+    _compute_cc_single_sweep_analysis,
     _compute_gv_data,
     _compute_inactivation_data,
     _compute_iv_data,
@@ -372,77 +374,69 @@ def test_build_phase_plane_data_returns_empty_when_no_eligible() -> None:
 
 
 # ---------------------------------------------------------------------------
-# _compute_cc_multi_sweep_analysis — branch selection + guard
+# _compute_cc_multi_sweep_analysis — branch selection and rejected runs
 # ---------------------------------------------------------------------------
 
 
 def test_compute_cc_multi_sweep_hyperpolarizing_returns_hyp_data() -> None:
     """All-negative current steps trigger the sag/rebound branch, not F-I."""
-    sweeps = [_make_cc_sweep(label=f"{i:.1f}") for i in (-0.4, -0.3, -0.2)]
-    _, _, fi_data, _, hyp_data = _compute_cc_multi_sweep_analysis(
-        sweeps,
-        min_stimulus=-0.4,
-        max_stimulus=-0.2,
-        stimulus_step=0.1,
-        pre_stimulus_duration=10.0,
-        stimulus_duration=80.0,
+    run = make_cc_run(make_cc_step_protocol(-0.4, -0.2, 0.1), [[], [], []])
+    data = _compute_cc_multi_sweep_analysis(run)
+    assert data.fi_data == {}
+    assert data.hyperpolarization_data["current_steps"] == pytest.approx(
+        [-0.4, -0.3, -0.2]
     )
-    assert fi_data == {}
-    assert "current_steps" in hyp_data
-    assert "sag_amplitudes" in hyp_data
+    assert "sag_amplitudes" in data.hyperpolarization_data
 
 
-def test_compute_cc_multi_sweep_step_count_mismatch_returns_empty_fi() -> None:
-    """A sweep/step count mismatch skips F-I and stamps rheobase as em-dash."""
-    sweeps = [_make_cc_sweep(spikes_at=[40.0, 60.0])]
-    _, ap_summary, fi_data, _, hyp_data = _compute_cc_multi_sweep_analysis(
-        sweeps,
-        min_stimulus=0.0,
-        max_stimulus=2.0,
-        stimulus_step=1.0,
-        pre_stimulus_duration=10.0,
-        stimulus_duration=80.0,
-    )
-    assert fi_data == {}
-    assert hyp_data == {}
-    if ap_summary:
-        assert ap_summary["rheobase"] == "—"
+def test_compute_cc_multi_sweep_step_without_duration_has_no_fi_data() -> None:
+    """A family whose step has no duration has no F-I curve and no rheobase."""
+    protocol = make_cc_step_protocol(0.0, 2.0, 1.0, stimulus_duration=0.0)
+    run = make_cc_run(protocol, [[40.0], [40.0, 60.0], [30.0, 60.0]])
+    data = _compute_cc_multi_sweep_analysis(run)
+    assert data.fi_data == {}
+    assert data.hyperpolarization_data == {}
+    assert data.ap_summary["rheobase"] == "—"
 
 
 def test_compute_cc_multi_sweep_shows_rheobase_of_first_firing_step() -> None:
     """The rheobase is the weakest step that fires during the stimulus."""
-    sweeps = [
-        _make_cc_sweep(label="0.0"),
-        _make_cc_sweep(label="1.0", spikes_at=[40.0]),
-        _make_cc_sweep(label="2.0", spikes_at=[30.0, 60.0]),
-    ]
-    _, ap_summary, _, _, _ = _compute_cc_multi_sweep_analysis(
-        sweeps,
-        min_stimulus=0.0,
-        max_stimulus=2.0,
-        stimulus_step=1.0,
-        pre_stimulus_duration=10.0,
-        stimulus_duration=80.0,
-    )
-    assert ap_summary["rheobase"] == "1.00"
+    run = make_cc_run(make_cc_step_protocol(0.0, 2.0, 1.0), [[], [40.0], [30.0, 60.0]])
+    data = _compute_cc_multi_sweep_analysis(run)
+    assert data.ap_summary["rheobase"] == "1.00"
+    assert data.fi_data["current_steps"] == pytest.approx([0.0, 1.0, 2.0])
 
 
 def test_compute_cc_multi_sweep_spontaneous_firing_has_no_rheobase() -> None:
     """A neuron that fires before the stimulus shows an em-dash for rheobase."""
-    sweeps = [
-        _make_cc_sweep(label="0.0", spikes_at=[5.0]),
-        _make_cc_sweep(label="1.0", spikes_at=[5.0, 40.0]),
-        _make_cc_sweep(label="2.0", spikes_at=[5.0, 30.0, 60.0]),
-    ]
-    _, ap_summary, _, _, _ = _compute_cc_multi_sweep_analysis(
-        sweeps,
-        min_stimulus=0.0,
-        max_stimulus=2.0,
-        stimulus_step=1.0,
-        pre_stimulus_duration=10.0,
-        stimulus_duration=80.0,
+    run = make_cc_run(
+        make_cc_step_protocol(0.0, 2.0, 1.0),
+        [[5.0], [5.0, 40.0], [5.0, 30.0, 60.0]],
     )
-    assert ap_summary["rheobase"] == "—"
+    data = _compute_cc_multi_sweep_analysis(run)
+    assert data.ap_summary["rheobase"] == "—"
+
+
+def test_compute_cc_multi_sweep_labels_sfa_curves_with_step_levels() -> None:
+    """Each sweep with two or more spikes gives an SFA curve named by its step."""
+    run = make_cc_run(
+        make_cc_step_protocol(0.0, 2.0, 1.0), [[40.0], [30.0, 60.0], [20.0, 30.0, 50.0]]
+    )
+    curves = _compute_cc_multi_sweep_analysis(run).sfa_data["curves"]
+    assert [c["label"] for c in curves] == ["1.0 µA/cm²", "2.0 µA/cm²"]
+    assert curves[1]["spike_indices"] == [0, 1]
+    assert curves[1]["instantaneous_frequencies"] == pytest.approx([100.0, 50.0])
+    assert curves[1]["adaptation_index"] == pytest.approx(0.5)
+
+
+def test_compute_cc_multi_sweep_without_spikes_has_empty_summary() -> None:
+    """A silent family shows no spike rows, summary or SFA, but an F-I curve."""
+    run = make_cc_run(make_cc_step_protocol(0.0, 2.0, 1.0), [[], [], []])
+    data = _compute_cc_multi_sweep_analysis(run)
+    assert data.ap_metrics == []
+    assert data.ap_summary == {}
+    assert data.sfa_data == {}
+    assert data.fi_data["mean_firing_rates"] == [None, None, None]
 
 
 def _spikes_at(threshold_times: list[float]) -> APAnalysisResult:
@@ -462,19 +456,49 @@ def _spikes_at(threshold_times: list[float]) -> APAnalysisResult:
     )
 
 
+def _single_step_run() -> ClampRun:
+    """Build a one-sweep run of a 2 µA/cm² step from 10 to 90 ms.
+
+    Returns:
+        The run, whose sweep has no spikes.
+    """
+    return make_cc_run(make_cc_step_protocol(2.0, 2.0, 0.0), [[]])
+
+
 def test_single_sweep_rheobase_bounds_the_step_from_above() -> None:
     """A sweep that fires during its step puts the rheobase at or below the step."""
-    assert _single_sweep_rheobase(_spikes_at([30.0]), 2.0, 10.0, 60.0) == "≤ 2.00"
+    assert _single_sweep_rheobase(_single_step_run(), _spikes_at([30.0])) == "≤ 2.00"
 
 
 def test_single_sweep_rheobase_is_a_dash_without_spikes() -> None:
     """A silent sweep gives no rheobase."""
-    assert _single_sweep_rheobase(_spikes_at([]), 2.0, 10.0, 60.0) == "—"
+    assert _single_sweep_rheobase(_single_step_run(), _spikes_at([])) == "—"
 
 
 def test_single_sweep_rheobase_is_a_dash_for_spontaneous_firing() -> None:
     """A sweep that fires before its step shows a neuron with no rheobase."""
-    assert _single_sweep_rheobase(_spikes_at([5.0, 30.0]), 2.0, 10.0, 60.0) == "—"
+    assert _single_sweep_rheobase(_single_step_run(), _spikes_at([5.0, 30.0])) == "—"
+
+
+def test_single_sweep_rheobase_is_a_dash_without_a_step() -> None:
+    """A ramp that fires bounds no rheobase, since it has no step level."""
+    ramp = build_current_protocol(
+        "Ramp", pre_stimulus_duration=10.0, stimulus_duration=80.0
+    )
+    run = make_cc_run(ramp, [[]])
+    assert _single_sweep_rheobase(run, _spikes_at([30.0])) == "—"
+
+
+def test_compute_cc_single_sweep_gives_a_full_summary() -> None:
+    """A single sweep reports every summary key, its SFA curve and rheobase."""
+    run = make_cc_run(make_cc_step_protocol(2.0, 2.0, 0.0), [[20.0, 30.0, 50.0]])
+    data = _compute_cc_single_sweep_analysis(run)
+    assert data.ap_summary["spike_count"] == "3"
+    assert data.ap_summary["mean_isi"] == "15.0"
+    assert data.ap_summary["adaptation_index"] == "0.50"
+    assert data.ap_summary["rheobase"] == "≤ 2.00"
+    assert [c["label"] for c in data.sfa_data["curves"]] == [""]
+    assert data.fi_data == {}
 
 
 # ---------------------------------------------------------------------------

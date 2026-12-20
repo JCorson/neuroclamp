@@ -45,6 +45,7 @@ from neuroclamp_ui.state._analysis_format import (
     _compute_burst_data,
     _compute_ca_transient_data,
     _compute_cc_multi_sweep_analysis,
+    _compute_cc_single_sweep_analysis,
     _compute_gv_data,
     _compute_impedance_data,
     _compute_inactivation_data,
@@ -52,10 +53,6 @@ from neuroclamp_ui.state._analysis_format import (
     _compute_multi_sweep_burst_data,
     _compute_multi_sweep_ca_transient_data,
     _compute_tau_v_data,
-    _fmt_optional,
-    _format_spike_dict,
-    _serialize_sfa_curve,
-    _single_sweep_rheobase,
 )
 from neuroclamp_ui.sweep import Sweep
 
@@ -370,6 +367,7 @@ def _simulate_and_analyze(
     start = time.perf_counter()
     results = simulate(neuron, np.stack([p for p, _ in protocols]))
     times.simulation_ms = (time.perf_counter() - start) * 1000.0
+    run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
 
     if len(protocols) > 1:
         new_sweeps: list[Sweep] = []
@@ -401,7 +399,6 @@ def _simulate_and_analyze(
             # A Step run gives I-V, G-V and τ-V data and an Inactivation run h∞
             # data. The analyses still reject a run they cannot measure, such
             # as one with a step shorter than 1 ms.
-            run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
             iv_data: dict[str, Any] = {}
             gv_data: dict[str, Any] = {}
             tau_v_data: dict[str, Any] = {}
@@ -426,16 +423,7 @@ def _simulate_and_analyze(
                 ca_transient_summary=ms_ca_summary,
             )
 
-        ms_metrics, ms_summary, ms_fi, ms_sfa, ms_hyp = (
-            _compute_cc_multi_sweep_analysis(
-                new_sweeps,
-                min_stimulus,
-                max_stimulus,
-                stimulus_step,
-                pre_stimulus_duration,
-                stimulus_duration,
-            )
-        )
+        spikes = _compute_cc_multi_sweep_analysis(run)
         ms_ca_metrics, ms_ca_summary = _compute_multi_sweep_ca_transient_data(
             new_sweeps
         )
@@ -443,16 +431,16 @@ def _simulate_and_analyze(
         return _SimResult(
             sweeps=new_sweeps,
             sim_token=sim_token,
-            ap_metrics=ms_metrics,
-            ap_summary=ms_summary,
+            ap_metrics=spikes.ap_metrics,
+            ap_summary=spikes.ap_summary,
             ap_is_multi_sweep=True,
             ca_transient_metrics=ms_ca_metrics,
             ca_transient_summary=ms_ca_summary,
             burst_metrics=ms_burst_metrics,
             burst_summary=ms_burst_summary,
-            fi_data=ms_fi,
-            sfa_data=ms_sfa,
-            hyperpolarization_data=ms_hyp,
+            fi_data=spikes.fi_data,
+            sfa_data=spikes.sfa_data,
+            hyperpolarization_data=spikes.hyperpolarization_data,
             phase_plane_data=_build_phase_plane_data(new_sweeps),
         )
 
@@ -474,8 +462,8 @@ def _simulate_and_analyze(
     times.figure_ms = (time.perf_counter() - start) * 1000.0
 
     if mode == CURRENT_CLAMP:
+        spikes = _compute_cc_single_sweep_analysis(run)
         ap_result = neuroclamp.analyze_aps_from_result(result)
-        sfa_curve = neuroclamp.compute_sfa(ap_result)
         ca_metrics, ca_summary = _compute_ca_transient_data(result)
         burst_metrics, burst_summary = _compute_burst_data(
             ap_result, np.asarray(result["time"])
@@ -497,39 +485,13 @@ def _simulate_and_analyze(
         return _SimResult(
             sweeps=[sweep],
             sim_token=sim_token,
-            ap_metrics=[_format_spike_dict(s.index, s) for s in ap_result.spikes],
-            ap_summary={
-                "spike_count": str(ap_result.spike_count),
-                "mean_threshold_voltage": _fmt_optional(
-                    ap_result.mean_threshold_voltage, ".1f"
-                ),
-                "mean_peak_voltage": _fmt_optional(ap_result.mean_peak_voltage, ".1f"),
-                "mean_rise_time": _fmt_optional(ap_result.mean_rise_time, ".2f"),
-                "mean_half_width": _fmt_optional(ap_result.mean_half_width, ".2f"),
-                "mean_ahp_depth": _fmt_optional(ap_result.mean_ahp_depth, ".1f"),
-                "mean_isi": _fmt_optional(ap_result.mean_isi, ".1f"),
-                "firing_rate": _fmt_optional(ap_result.firing_rate, ".1f"),
-                "adaptation_index": (
-                    f"{sfa_curve.adaptation_index:.2f}"
-                    if sfa_curve is not None
-                    else "—"
-                ),
-                "rheobase": _single_sweep_rheobase(
-                    ap_result,
-                    min_stimulus,
-                    pre_stimulus_duration,
-                    pre_stimulus_duration + stimulus_duration,
-                ),
-            },
+            ap_metrics=spikes.ap_metrics,
+            ap_summary=spikes.ap_summary,
             ca_transient_metrics=ca_metrics,
             ca_transient_summary=ca_summary,
             burst_metrics=burst_metrics,
             burst_summary=burst_summary,
-            sfa_data=(
-                {"curves": [_serialize_sfa_curve(sfa_curve)]}
-                if sfa_curve is not None
-                else {}
-            ),
+            sfa_data=spikes.sfa_data,
             phase_plane_data=_build_phase_plane_data([sweep]),
             impedance_data=impedance_data,
         )
