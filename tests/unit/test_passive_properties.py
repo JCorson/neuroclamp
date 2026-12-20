@@ -1,9 +1,15 @@
 """Unit tests for neuroclamp.analysis.passive_properties.
 
-Covers subthreshold detection on flat traces, guard conditions with zero/short
-stimuli, and exponential fitting on synthetic step responses. Tests that drive
-a real HH simulation live in tests/integration/test_passive_properties_simulation.py.
+Covers subthreshold detection on flat traces, the choice of sweep and the
+errors of the run-level analysis, and exponential fitting on synthetic step
+responses. The runs here hold analytic RC responses rather than simulated
+ones; tests that drive a real HH simulation live in
+tests/integration/test_passive_properties_simulation.py.
 """
+
+import dataclasses
+from collections.abc import Mapping, Sequence
+from typing import cast
 
 import numpy as np
 import pytest
@@ -16,6 +22,11 @@ from neuroclamp.analysis.passive_properties import (
     is_subthreshold,
     longest_subthreshold_run,
 )
+from neuroclamp.clamp_simulations import SimulationResult
+from neuroclamp.neuron import Neuron
+from neuroclamp.protocols import build_current_protocol, build_voltage_protocol
+from neuroclamp.protocols.clamp_protocol import ClampProtocol, CurrentStepProtocol
+from neuroclamp.runs import ClampRun
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -55,45 +66,86 @@ def _flat_trace(
     return t, np.full_like(t, v)
 
 
-def _synthetic_step_trace(
-    v_baseline: float,
-    v_ss: float,
-    tau_ms: float,
+_V_REST = -65.0  # mV
+
+
+def _step_protocol(
+    min_stimulus: float,
+    max_stimulus: float,
+    stimulus_step: float = 1.0,
+    *,
     pre_ms: float = _PRE_MS,
     stim_ms: float = _STIM_MS,
     post_ms: float = _POST_MS,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Build a synthetic voltage trace with an ideal exponential step response.
-
-    The voltage is held at ``v_baseline`` before the step, follows
-    ``V(t) = v_ss + (v_baseline - v_ss) * exp(-t / tau_ms)`` during the step,
-    and is held at ``v_ss`` after the step.
+) -> CurrentStepProtocol:
+    """Build a current-clamp Step protocol at the simulator's sampling rate.
 
     Args:
-        v_baseline: Baseline voltage before the step (mV).
-        v_ss: Steady-state voltage during the step (mV).
-        tau_ms: True membrane time constant (ms).
-        pre_ms: Duration of the pre-stimulus period (ms).
-        stim_ms: Duration of the current step (ms).
-        post_ms: Duration of the post-stimulus period (ms).
+        min_stimulus: Step current of the first sweep in µA/cm².
+        max_stimulus: Step current of the last sweep in µA/cm².
+        stimulus_step: Spacing between step currents in µA/cm².
+        pre_ms: Baseline before the step in ms.
+        stim_ms: Step duration in ms.
+        post_ms: Time after the step in ms.
 
     Returns:
-        Tuple of (time, voltage) arrays.
+        The protocol.
     """
-    total_ms = pre_ms + stim_ms + post_ms
-    time = _make_time(total_ms)
-    voltage = np.empty_like(time)
+    protocol = build_current_protocol(
+        "Step",
+        pre_stimulus_duration=pre_ms,
+        stimulus_duration=stim_ms,
+        post_stimulus_duration=post_ms,
+        min_stimulus=min_stimulus,
+        max_stimulus=max_stimulus,
+        stimulus_step=stimulus_step,
+    )
+    assert isinstance(protocol, CurrentStepProtocol)
+    return protocol
 
-    pre_mask = time < pre_ms
-    stim_mask = (time >= pre_ms) & (time < pre_ms + stim_ms)
-    post_mask = time >= pre_ms + stim_ms
 
-    voltage[pre_mask] = v_baseline
-    t_rel = time[stim_mask] - pre_ms
-    voltage[stim_mask] = v_ss + (v_baseline - v_ss) * np.exp(-t_rel / tau_ms)
-    voltage[post_mask] = v_ss
+def _rc_run(
+    neuron: Neuron,
+    protocol: ClampProtocol,
+    *,
+    r_in: float = 5.0,
+    tau_ms: float = 10.0,
+    spikes: Mapping[int, Sequence[float]] | None = None,
+) -> ClampRun:
+    """Build a run whose sweeps hold the ideal RC response to each step.
 
-    return time, voltage
+    Each sweep rests at ``_V_REST``, charges toward ``_V_REST + r_in · I`` with
+    time constant ``tau_ms`` during the step, and relaxes back after it.
+
+    Args:
+        neuron: The neuron the run records.
+        protocol: The protocol; its step levels give the currents, and a
+            protocol without levels gives a flat trace.
+        r_in: Input resistance in kΩ·cm².
+        tau_ms: Membrane time constant in ms.
+        spikes: Times in ms of spikes to add, by sweep index.
+
+    Returns:
+        The run.
+    """
+    time = protocol.time_ms
+    start, end = protocol.stimulus_window_ms
+    results = np.zeros(
+        protocol.stimulus.shape, dtype=[("time", "f8"), ("voltage", "f8")]
+    )
+    results["time"] = time
+    for index, level in enumerate(protocol.step_levels):
+        deflection = r_in * (level or 0.0)
+        charging = 1.0 - np.exp(-np.clip(time - start, 0.0, None) / tau_ms)
+        at_end = 1.0 - np.exp(-(end - start) / tau_ms)
+        relaxing = at_end * np.exp(-np.clip(time - end, 0.0, None) / tau_ms)
+        voltage = _V_REST + deflection * np.where(time < end, charging, relaxing)
+        for center in (spikes or {}).get(index, ()):
+            _inject_spike(voltage, time, center_ms=center)
+        results["voltage"][index] = voltage
+    return ClampRun(
+        neuron=neuron, protocol=protocol, results=cast("SimulationResult", results)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -166,127 +218,6 @@ def test_longest_subthreshold_run_spikes_throughout_returns_none() -> None:
 
 
 # ---------------------------------------------------------------------------
-# analyze_passive_properties — guard conditions
-# ---------------------------------------------------------------------------
-
-
-def test_returns_none_for_zero_current() -> None:
-    """analyze_passive_properties returns None when current amplitude is zero."""
-    time, voltage = _flat_trace(duration_ms=200.0)
-    props = analyze_passive_properties(
-        time,
-        voltage,
-        current_amplitude=0.0,
-        stim_start_ms=50.0,
-        stim_end_ms=150.0,
-    )
-    assert props is None
-
-
-def test_returns_none_for_short_stimulus() -> None:
-    """analyze_passive_properties returns None when the stimulus is too short."""
-    time, voltage = _flat_trace(duration_ms=200.0)
-    props = analyze_passive_properties(
-        time,
-        voltage,
-        current_amplitude=-1.0,
-        stim_start_ms=50.0,
-        stim_end_ms=51.0,  # only 1 ms — below _MIN_STIM_DURATION_MS
-    )
-    assert props is None
-
-
-# ---------------------------------------------------------------------------
-# analyze_passive_properties — synthetic exponential trace
-# ---------------------------------------------------------------------------
-
-
-def test_synthetic_exponential_recovers_tau() -> None:
-    """Exponential fit recovers the true time constant from a synthetic trace."""
-    v_baseline = -65.0
-    v_ss = -75.0  # hyperpolarizing step
-    true_tau = 10.0  # ms
-    time, voltage = _synthetic_step_trace(v_baseline, v_ss, true_tau)
-
-    delta_v = v_ss - v_baseline  # -10 mV
-    current_amplitude = -2.0  # µA/cm²; R_in = 5 kΩ·cm²
-    props = analyze_passive_properties(
-        time,
-        voltage,
-        current_amplitude=current_amplitude,
-        stim_start_ms=_PRE_MS,
-        stim_end_ms=_PRE_MS + _STIM_MS,
-    )
-    assert props is not None
-    assert props.fit_converged is True
-    assert props.time_constant == pytest.approx(true_tau, rel=0.05)
-    expected_rin = delta_v / current_amplitude  # 5.0 kΩ·cm²
-    assert props.input_resistance == pytest.approx(expected_rin, rel=0.05)
-
-
-def test_synthetic_exponential_membrane_capacitance() -> None:
-    """Derived Cₘ = τ / R_in matches the analytically expected value."""
-    v_baseline = -65.0
-    v_ss = -75.0
-    true_tau = 8.0
-    current_amplitude = -2.0
-    time, voltage = _synthetic_step_trace(v_baseline, v_ss, true_tau)
-
-    props = analyze_passive_properties(
-        time,
-        voltage,
-        current_amplitude=current_amplitude,
-        stim_start_ms=_PRE_MS,
-        stim_end_ms=_PRE_MS + _STIM_MS,
-    )
-    assert props is not None
-    assert props.membrane_capacitance is not None
-    # R_in = (v_ss - v_baseline) / current_amplitude = (-10) / (-2) = 5 kΩ·cm²
-    # C_m = tau / R_in = 8 / 5 = 1.6 µF/cm²
-    expected_rin = (v_ss - v_baseline) / current_amplitude  # 5.0
-    expected_cm = true_tau / expected_rin  # 1.6
-    assert props.membrane_capacitance == pytest.approx(expected_cm, rel=0.05)
-
-
-def test_depolarizing_step_gives_positive_rin() -> None:
-    """Depolarizing subthreshold step yields a positive R_in."""
-    v_baseline = -65.0
-    v_ss = -60.0  # depolarizing (+5 mV)
-    true_tau = 5.0
-    current_amplitude = 1.0  # +1 µA/cm²
-    time, voltage = _synthetic_step_trace(v_baseline, v_ss, true_tau)
-
-    props = analyze_passive_properties(
-        time,
-        voltage,
-        current_amplitude=current_amplitude,
-        stim_start_ms=_PRE_MS,
-        stim_end_ms=_PRE_MS + _STIM_MS,
-    )
-    assert props is not None
-    assert props.input_resistance > 0.0
-
-
-def test_hyperpolarizing_step_gives_positive_rin() -> None:
-    """Hyperpolarizing step (negative current) also yields a positive R_in."""
-    v_baseline = -65.0
-    v_ss = -75.0  # hyperpolarizing (-10 mV)
-    true_tau = 5.0
-    current_amplitude = -2.0  # -2 µA/cm²; R_in = 5.0 (positive)
-    time, voltage = _synthetic_step_trace(v_baseline, v_ss, true_tau)
-
-    props = analyze_passive_properties(
-        time,
-        voltage,
-        current_amplitude=current_amplitude,
-        stim_start_ms=_PRE_MS,
-        stim_end_ms=_PRE_MS + _STIM_MS,
-    )
-    assert props is not None
-    assert props.input_resistance > 0.0
-
-
-# ---------------------------------------------------------------------------
 # density_to_absolute conversion helpers
 # ---------------------------------------------------------------------------
 
@@ -327,41 +258,67 @@ def test_density_to_absolute_c_m_none_area_returns_none() -> None:
 
 
 # ---------------------------------------------------------------------------
-# analyze_passive_properties with area_cm2
+# analyze_passive_properties — measurement
 # ---------------------------------------------------------------------------
 
 
-def test_analyze_passive_properties_without_area_leaves_absolute_none() -> None:
-    """Without area_cm2, absolute fields stay None and density fields populate."""
-    time, voltage = _synthetic_step_trace(-65.0, -75.0, tau_ms=10.0)
+def test_recovers_input_resistance_and_tau(hh_model: Neuron) -> None:
+    """The fit recovers the RC response's input resistance and time constant."""
+    run = _rc_run(hh_model, _step_protocol(-2.0, -2.0), r_in=5.0, tau_ms=10.0)
+    props = analyze_passive_properties(run).properties
+    assert props.fit_converged is True
+    assert props.time_constant == pytest.approx(10.0, rel=0.05)
+    assert props.input_resistance == pytest.approx(5.0, rel=0.05)
+
+
+def test_membrane_capacitance_is_tau_over_input_resistance(hh_model: Neuron) -> None:
+    """Derived Cₘ = τ / R_in matches the analytically expected value."""
+    run = _rc_run(hh_model, _step_protocol(-2.0, -2.0), r_in=5.0, tau_ms=8.0)
+    props = analyze_passive_properties(run).properties
+    assert props.membrane_capacitance == pytest.approx(8.0 / 5.0, rel=0.05)
+
+
+@pytest.mark.parametrize("level", [-2.0, 1.0])
+def test_input_resistance_is_positive_for_either_direction(
+    hh_model: Neuron, level: float
+) -> None:
+    """Depolarizing and hyperpolarizing steps both give a positive R_in.
+
+    Args:
+        hh_model: Neuron recorded by the run.
+        level: Step current in µA/cm².
+    """
+    run = _rc_run(hh_model, _step_protocol(level, level))
+    assert analyze_passive_properties(run).properties.input_resistance > 0.0
+
+
+def test_reports_the_sweep_and_its_current(hh_model: Neuron) -> None:
+    """The result names the sweep it measured and that sweep's step current."""
+    run = _rc_run(hh_model, _step_protocol(-3.0, 3.0, 1.5))
+    result = analyze_passive_properties(run)
+    assert result.sweep_index == 1
+    assert result.current_step == pytest.approx(-1.5)
+
+
+def test_without_area_leaves_absolute_values_none(hh_model: Neuron) -> None:
+    """A neuron without a membrane area gives density values only."""
+    neuron = dataclasses.replace(hh_model, area_cm2=None)
     props = analyze_passive_properties(
-        time,
-        voltage,
-        current_amplitude=-2.0,
-        stim_start_ms=_PRE_MS,
-        stim_end_ms=_PRE_MS + _STIM_MS,
-    )
-    assert props is not None
+        _rc_run(neuron, _step_protocol(-2.0, -2.0))
+    ).properties
     assert props.input_resistance_mohm is None
     assert props.membrane_capacitance_pf is None
     assert props.area_cm2 is None
     assert props.input_resistance == pytest.approx(5.0, rel=0.05)
 
 
-def test_analyze_passive_properties_with_area_populates_absolute() -> None:
-    """Supplying area_cm2 produces matching absolute MΩ / pF outputs."""
+def test_with_area_gives_absolute_values(hh_model: Neuron) -> None:
+    """A neuron's membrane area gives matching absolute MΩ and pF values."""
     area = 20e-6
-    true_tau = 8.0
-    time, voltage = _synthetic_step_trace(-65.0, -75.0, tau_ms=true_tau)
+    neuron = dataclasses.replace(hh_model, area_cm2=area)
     props = analyze_passive_properties(
-        time,
-        voltage,
-        current_amplitude=-2.0,
-        stim_start_ms=_PRE_MS,
-        stim_end_ms=_PRE_MS + _STIM_MS,
-        area_cm2=area,
-    )
-    assert props is not None
+        _rc_run(neuron, _step_protocol(-2.0, -2.0), tau_ms=8.0)
+    ).properties
     assert props.area_cm2 == pytest.approx(area)
     assert props.input_resistance_mohm == pytest.approx(
         props.input_resistance / area / 1000.0
@@ -379,24 +336,221 @@ def test_analyze_passive_properties_with_area_populates_absolute() -> None:
     assert tau_from_absolute == pytest.approx(props.time_constant, rel=1e-9)
 
 
-def test_analyze_passive_properties_tau_invariant_to_area() -> None:
-    """τ_m is identical whether or not area_cm2 is supplied."""
-    time, voltage = _synthetic_step_trace(-65.0, -75.0, tau_ms=8.0)
-    props_density = analyze_passive_properties(
-        time,
-        voltage,
-        current_amplitude=-2.0,
-        stim_start_ms=_PRE_MS,
-        stim_end_ms=_PRE_MS + _STIM_MS,
+def test_tau_is_invariant_to_area(hh_model: Neuron) -> None:
+    """τ_m is identical whether or not the neuron declares its area."""
+    protocol = _step_protocol(-2.0, -2.0)
+    density = analyze_passive_properties(
+        _rc_run(dataclasses.replace(hh_model, area_cm2=None), protocol, tau_ms=8.0)
     )
-    props_absolute = analyze_passive_properties(
-        time,
-        voltage,
-        current_amplitude=-2.0,
-        stim_start_ms=_PRE_MS,
-        stim_end_ms=_PRE_MS + _STIM_MS,
-        area_cm2=15e-6,
+    absolute = analyze_passive_properties(
+        _rc_run(dataclasses.replace(hh_model, area_cm2=15e-6), protocol, tau_ms=8.0)
     )
-    assert props_density is not None
-    assert props_absolute is not None
-    assert props_density.time_constant == props_absolute.time_constant
+    assert density.properties.time_constant == absolute.properties.time_constant
+
+
+def test_longer_fit_window_is_used(hh_model: Neuron) -> None:
+    """A slow time constant is recovered with a fit window long enough for it."""
+    run = _rc_run(hh_model, _step_protocol(-2.0, -2.0), tau_ms=50.0)
+    props = analyze_passive_properties(run, max_fit_window_ms=150.0).properties
+    assert props.time_constant == pytest.approx(50.0, rel=0.05)
+
+
+# ---------------------------------------------------------------------------
+# analyze_passive_properties — choice of sweep
+# ---------------------------------------------------------------------------
+
+
+def test_chooses_smallest_step_and_prefers_hyperpolarizing(hh_model: Neuron) -> None:
+    """Of steps -2 … 2, the -1 step is measured: smallest, negative on a tie."""
+    result = analyze_passive_properties(_rc_run(hh_model, _step_protocol(-2.0, 2.0)))
+    assert result.sweep_index == 1
+    assert result.current_step == pytest.approx(-1.0)
+
+
+def test_skips_a_sweep_that_fires_during_its_step(hh_model: Neuron) -> None:
+    """When the -1 step fires, the +1 step of the same size is measured instead."""
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes={1: [100.0]})
+    result = analyze_passive_properties(run)
+    assert result.sweep_index == 3
+    assert result.current_step == pytest.approx(1.0)
+
+
+def test_skips_a_sweep_that_fires_in_its_baseline(hh_model: Neuron) -> None:
+    """A spike before the step rules the sweep out."""
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes={1: [20.0]})
+    assert analyze_passive_properties(run).sweep_index == 3
+
+
+def test_ignores_spikes_after_the_step(hh_model: Neuron) -> None:
+    """A rebound spike after the step's end does not rule the sweep out."""
+    end = _PRE_MS + _STIM_MS
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes={1: [end + 10.0]})
+    assert not is_subthreshold(run.results[1]["time"], run.results[1]["voltage"])
+    assert analyze_passive_properties(run).sweep_index == 1
+
+
+def test_skips_a_spike_that_starts_in_the_step_and_peaks_after_it(
+    hh_model: Neuron,
+) -> None:
+    """A spike that starts just before the step's end rules the sweep out."""
+    end = _PRE_MS + _STIM_MS
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes={1: [end - 0.5]})
+    assert analyze_passive_properties(run).sweep_index == 3
+
+
+def test_skips_a_depolarizing_sweep_that_fires_after_its_step(
+    hh_model: Neuron,
+) -> None:
+    """A spike after a depolarizing step counts: the step drove the cell to it.
+
+    The -1 step fires during the step and the +1 step just after it, so the
+    -2 step is measured.
+    """
+    end = _PRE_MS + _STIM_MS
+    spikes = {1: [100.0], 3: [end + 1.0]}
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes=spikes)
+    assert analyze_passive_properties(run).sweep_index == 0
+
+
+def test_measures_a_given_sweep(hh_model: Neuron) -> None:
+    """A sweep that is asked for is measured, even when a smaller one exists."""
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0))
+    result = analyze_passive_properties(run, 4)
+    assert result.sweep_index == 4
+    assert result.current_step == pytest.approx(2.0)
+    assert result.properties.input_resistance == pytest.approx(5.0, rel=0.05)
+
+
+def test_given_sweep_ignores_spikes_after_the_step(hh_model: Neuron) -> None:
+    """A given sweep with a rebound spike after its step is measured."""
+    end = _PRE_MS + _STIM_MS
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes={0: [end + 10.0]})
+    assert analyze_passive_properties(run, 0).sweep_index == 0
+
+
+@pytest.mark.parametrize("sweep", [5, -1])
+def test_rejects_a_sweep_out_of_range(hh_model: Neuron, sweep: int) -> None:
+    """A sweep index outside the run, negative ones included, is an error.
+
+    Args:
+        hh_model: Neuron recorded by the run.
+        sweep: The out-of-range index.
+    """
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0))
+    with pytest.raises(ValueError, match="outside the run's 5 sweep"):
+        analyze_passive_properties(run, sweep)
+
+
+def test_rejects_a_given_depolarizing_sweep_that_fires_after_its_step(
+    hh_model: Neuron,
+) -> None:
+    """A given depolarizing sweep with a spike after its step is an error."""
+    end = _PRE_MS + _STIM_MS
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes={3: [end + 1.0]})
+    with pytest.raises(ValueError, match=r"Sweep 3 \(1 µA/cm²\) fires with its step"):
+        analyze_passive_properties(run, 3)
+
+
+@pytest.mark.parametrize("sweep", [True, 1.0])
+def test_rejects_a_sweep_that_is_not_an_integer(
+    hh_model: Neuron, sweep: object
+) -> None:
+    """A ``bool`` or a float is not taken as a sweep index.
+
+    Args:
+        hh_model: Neuron recorded by the run.
+        sweep: The non-integer index.
+    """
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0))
+    with pytest.raises(TypeError, match="sweep index must be an integer"):
+        analyze_passive_properties(run, cast("int", sweep))
+
+
+def test_reports_a_numpy_sweep_index_as_a_plain_int(hh_model: Neuron) -> None:
+    """A NumPy integer is accepted and stored as a builtin ``int``."""
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0))
+    result = analyze_passive_properties(run, np.int64(4))
+    assert type(result.sweep_index) is int
+    assert result.sweep_index == 4
+
+
+def test_rejects_a_given_sweep_without_current(hh_model: Neuron) -> None:
+    """The zero-current sweep has no passive response to measure."""
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0))
+    with pytest.raises(ValueError, match="Sweep 2 injects no current"):
+        analyze_passive_properties(run, 2)
+
+
+def test_rejects_a_given_sweep_that_fires(hh_model: Neuron) -> None:
+    """A given sweep that fires during its step is an error, not a fallback."""
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes={1: [100.0]})
+    with pytest.raises(
+        ValueError, match=r"Sweep 1 \(-1 µA/cm²\) fires before its step ends"
+    ):
+        analyze_passive_properties(run, 1)
+
+
+# ---------------------------------------------------------------------------
+# analyze_passive_properties — runs with no measurable sweep
+# ---------------------------------------------------------------------------
+
+
+def test_rejects_a_voltage_clamp_run(hh_model: Neuron) -> None:
+    """A voltage-clamp Step run has no current steps to measure."""
+    protocol = build_voltage_protocol("Step")
+    with pytest.raises(ValueError, match="Voltage Clamp Step protocol"):
+        analyze_passive_properties(_rc_run(hh_model, protocol))
+
+
+def test_rejects_a_current_ramp_run(hh_model: Neuron) -> None:
+    """A current ramp is not a Step run."""
+    protocol = build_current_protocol("Ramp")
+    with pytest.raises(ValueError, match="Current Clamp Ramp protocol"):
+        analyze_passive_properties(_rc_run(hh_model, protocol))
+
+
+def test_rejects_a_run_without_baseline(hh_model: Neuron) -> None:
+    """A step that starts at 0 ms leaves no resting voltage to measure from."""
+    run = _rc_run(hh_model, _step_protocol(-1.0, -1.0, pre_ms=0.0))
+    with pytest.raises(ValueError, match="no baseline before its step"):
+        analyze_passive_properties(run)
+
+
+def test_rejects_a_step_that_is_too_short(hh_model: Neuron) -> None:
+    """A 1 ms step is shorter than the 2 ms the measurement needs."""
+    run = _rc_run(hh_model, _step_protocol(-1.0, -1.0, stim_ms=1.0))
+    with pytest.raises(ValueError, match="The step lasts 1 ms.*at least 2 ms"):
+        analyze_passive_properties(run)
+
+
+def test_rejects_a_run_without_current(hh_model: Neuron) -> None:
+    """A run whose only sweep injects no current has nothing to measure."""
+    run = _rc_run(hh_model, _step_protocol(0.0, 0.0))
+    with pytest.raises(ValueError, match="Every sweep of the run injects no current"):
+        analyze_passive_properties(run)
+
+
+def test_rejects_a_run_that_fires_in_every_step(hh_model: Neuron) -> None:
+    """A cell that fires during every step has no passive response."""
+    spikes = {index: [100.0] for index in range(5)}
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes=spikes)
+    with pytest.raises(
+        ValueError,
+        match=r"fires with the step in every sweep with current "
+        r"\(-2, -1, 1, 2 µA/cm²\)",
+    ):
+        analyze_passive_properties(run)
+
+
+def test_rejects_a_run_that_fires_spontaneously(hh_model: Neuron) -> None:
+    """A cell that fires before the step in every sweep is told to use the test.
+
+    Smaller steps cannot help a spontaneously firing cell, so the error says
+    so and points to ``run_membrane_test``.
+    """
+    spikes = {index: [20.0] for index in range(5)}
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes=spikes)
+    with pytest.raises(
+        ValueError, match="fires spontaneously before the step.*run_membrane_test"
+    ):
+        analyze_passive_properties(run)

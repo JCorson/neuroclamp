@@ -36,6 +36,7 @@ from neuroclamp.clamp_simulations import simulate_current_clamp
 from neuroclamp.constants import SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.protocols.clamp_protocol import CurrentStepProtocol
+from neuroclamp.runs import ClampRun
 
 #: Injected current amplitude in µA/cm².  Negative (hyperpolarizing) to avoid
 #: activating any residual conductances.  Small enough to stay well below the
@@ -54,7 +55,7 @@ MEMBRANE_TEST_STEP_MS: float = 250.0
 MEMBRANE_TEST_POST_MS: float = 10.0
 
 
-def run_membrane_test(neuron: Neuron) -> PassiveProperties | None:
+def run_membrane_test(neuron: Neuron) -> PassiveProperties:
     """Run a dedicated membrane test on the given neuron and extract passive properties.
 
     Constructs a passive-only copy of the neuron — only ungated channels are
@@ -77,13 +78,12 @@ def run_membrane_test(neuron: Neuron) -> PassiveProperties | None:
         neuron: A fully configured :class:`~neuroclamp.neuron.Neuron` instance.
             Only its ungated channels survive the passive copy; gated channels
             (Na, K, auxiliary) are blocked.  ``neuron.area_cm2``, if set, is
-            forwarded to :func:`analyze_passive_properties` to populate
-            absolute units.
+            kept on the copy, so absolute units are populated.
 
     Returns:
-        A :class:`~neuroclamp.analysis.passive_properties.PassiveProperties`
-        instance when extraction succeeds, or ``None`` when the analysis cannot
-        converge (should not occur for a pure RC circuit).
+        The passive properties measured by :func:`analyze_passive_properties`
+        on the passive copy's response to the test step. A passive copy has no
+        channel that can fire, so the measurement does not raise.
     """
     # Effective leak equilibrium: weighted average of each passive channel's
     # reversal potential.  This is the zero-current voltage of the passive
@@ -112,16 +112,12 @@ def run_membrane_test(neuron: Neuron) -> PassiveProperties | None:
         max_stimulus=MEMBRANE_TEST_CURRENT,
         stimulus_step=0.0,
     )
-    result = simulate_current_clamp(passive_neuron, protocol.stimulus[0])
+    run = ClampRun(
+        neuron=passive_neuron,
+        protocol=protocol,
+        results=simulate_current_clamp(passive_neuron, protocol.stimulus),
+    )
     # Use an extended fit window (150 ms) because the passive-only simulation
     # has no gating-variable relaxations to distort the fit, and Purkinje
     # cells have τ_m ≈ 50 ms requiring ≥3×τ_m in the fit window.
-    return analyze_passive_properties(
-        result["time"],
-        result["voltage"],
-        current_amplitude=MEMBRANE_TEST_CURRENT,
-        stim_start_ms=MEMBRANE_TEST_PRE_MS,
-        stim_end_ms=MEMBRANE_TEST_PRE_MS + MEMBRANE_TEST_STEP_MS,
-        max_fit_window_ms=150.0,
-        area_cm2=neuron.area_cm2,
-    )
+    return analyze_passive_properties(run, 0, max_fit_window_ms=150.0).properties

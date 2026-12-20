@@ -76,9 +76,26 @@ listed under **Changed** or **Removed**.
 - `initial_state=` on `simulate_current_clamp()` and `simulate_voltage_clamp()`
   starts a run from a `ClampState`, and `final_state()` reads that state from
   the end of a sweep.
+- `PassivePropertiesAnalysisResult`: the passive properties of a run with the
+  sweep they were measured on and its step current.
 
 ### Changed
 
+- **Breaking:** `analyze_passive_properties()` takes a current-clamp Step
+  `ClampRun` and an optional `sweep` instead of one sweep's time and voltage
+  arrays, step current and window. It reads the window, step currents and
+  membrane area from the run. Spikes after a hyperpolarizing step no longer
+  rule a sweep out, since the measurement uses only the baseline and the step;
+  spikes after a depolarizing step still do. Without `sweep`, it measures the
+  smallest nonzero step that can be measured, preferring a hyperpolarizing
+  step. It returns a
+  `PassivePropertiesAnalysisResult` with the sweep used, its current and the
+  `PassiveProperties`. Where it returned `None`, it raises `ValueError` saying
+  why no sweep can be measured: the run is not a current-clamp Step, has no
+  baseline before the step, has a step shorter than 2 ms, injects no current,
+  fires spontaneously before the step, or fires with every step. A `sweep`
+  that is a `bool` or not an integer raises `TypeError`.
+- `run_membrane_test()` returns `PassiveProperties`, never `None`.
 - **Breaking:** the voltage-clamp analyses take a `ClampRun` and read the step
   levels and the stimulus window from its protocol:
   - `analyze_iv(time, currents, voltage_steps, stim_start_ms, stim_end_ms)` is
