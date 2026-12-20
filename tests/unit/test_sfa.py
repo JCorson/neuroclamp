@@ -5,7 +5,7 @@ import dataclasses
 import pytest
 
 from neuroclamp.analysis.ap_metrics import APAnalysisResult
-from neuroclamp.analysis.sfa import SFAAnalysisResult, analyze_sfa, compute_sfa
+from neuroclamp.analysis.sfa import compute_sfa
 
 
 def _make_ap_result(isis: list[float]) -> APAnalysisResult:
@@ -108,36 +108,3 @@ def test_compute_sfa_default_label_empty() -> None:
     result = compute_sfa(ap)
     assert result is not None
     assert result.label == ""
-
-
-def test_analyze_sfa_filters_insufficient_sweeps() -> None:
-    """analyze_sfa excludes sweeps with fewer than two spikes."""
-    ap_no_spikes = _make_ap_result([])
-    ap_two_spikes = _make_ap_result([10.0])
-    ap_three_spikes = _make_ap_result([10.0, 12.0])
-
-    result = analyze_sfa([ap_no_spikes, ap_two_spikes, ap_three_spikes])
-    assert isinstance(result, SFAAnalysisResult)
-    assert len(result.curves) == 2
-
-
-def test_analyze_sfa_labels_preserved() -> None:
-    """analyze_sfa assigns the correct label to each curve."""
-    ap_a = _make_ap_result([10.0])
-    ap_b = _make_ap_result([8.0, 12.0])
-    result = analyze_sfa([ap_a, ap_b], labels=["sweep A", "sweep B"])
-    assert result.curves[0].label == "sweep A"
-    assert result.curves[1].label == "sweep B"
-
-
-def test_analyze_sfa_default_labels_empty() -> None:
-    """analyze_sfa uses empty string labels when no labels argument is provided."""
-    ap = _make_ap_result([10.0])
-    result = analyze_sfa([ap])
-    assert result.curves[0].label == ""
-
-
-def test_analyze_sfa_all_insufficient() -> None:
-    """analyze_sfa returns an empty curves list when no sweep has enough spikes."""
-    result = analyze_sfa([_make_ap_result([]), _make_ap_result([])])
-    assert result.curves == []

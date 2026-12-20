@@ -1,6 +1,7 @@
 """Unit tests for neuroclamp.analysis.iv_curve.
 
-Covers compute_iv_point and analyze_iv with synthetic data and edge cases.
+Covers compute_iv_point with synthetic traces and analyze_iv with hand-built
+runs.
 Integration tests against real HH simulations live in
 tests/integration/test_iv_curve_simulation.py.
 """
@@ -8,12 +9,14 @@ tests/integration/test_iv_curve_simulation.py.
 import numpy as np
 import pytest
 
+from neuroclamp import ClampProtocol, build_current_protocol, build_voltage_protocol
 from neuroclamp.analysis.iv_curve import (
     IVAnalysisResult,
     IVPoint,
     analyze_iv,
     compute_iv_point,
 )
+from tests._vc_runs import make_vc_run
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -149,43 +152,82 @@ def test_compute_iv_point_empty_window_returns_zeros():
 # ---------------------------------------------------------------------------
 
 
-def test_analyze_iv_returns_ivanalysisresult():
-    """analyze_iv returns an IVAnalysisResult instance."""
-    time = _make_time(30.0)
-    currents = [np.zeros_like(time), np.zeros_like(time)]
-    result = analyze_iv(time, currents, [-20.0, 20.0], 5.0, 25.0)
+def _step_protocol(
+    stimulus_duration: float = 20.0, **overrides: float
+) -> ClampProtocol:
+    """Build a voltage-step family from -40 to +20 mV in 20 mV steps.
+
+    Args:
+        stimulus_duration: Duration of each step in ms.
+        **overrides: Other builder parameters to change.
+
+    Returns:
+        The protocol record, whose stimulus window is (5, 5 + duration) ms.
+    """
+    params = {
+        "pre_stimulus_duration": 5.0,
+        "post_stimulus_duration": 5.0,
+        "min_stimulus": -40.0,
+        "max_stimulus": 20.0,
+        "stimulus_step": 20.0,
+    }
+    params.update(overrides)
+    return build_voltage_protocol("Step", stimulus_duration=stimulus_duration, **params)
+
+
+def _level_trace(time: np.ndarray, level: float) -> np.ndarray:
+    """Give a sweep a peak of ``level / 10`` and a steady state of ``level / 20``.
+
+    Args:
+        time: Time axis in ms.
+        level: The sweep's step voltage in mV.
+
+    Returns:
+        Current in µA/cm², zero outside the stimulus window (5, 25) ms.
+    """
+    return _current_trace(time, 5.0, 25.0, level / 10.0, level / 20.0)
+
+
+def test_analyze_iv_measures_each_sweep_at_its_step_level():
+    """Each sweep's current is reported at the protocol's level for it."""
+    run = make_vc_run(_step_protocol(), _level_trace)
+
+    result = analyze_iv(run)
+
     assert isinstance(result, IVAnalysisResult)
+    assert result.voltage_steps == pytest.approx([-40.0, -20.0, 0.0, 20.0])
+    assert result.peak_inward_currents == pytest.approx([-4.0, -2.0, 0.0, 1.0])
+    assert result.peak_outward_currents == pytest.approx([-2.0, -1.0, 0.0, 2.0])
+    assert result.steady_state_currents == pytest.approx([-2.0, -1.0, 0.0, 1.0])
 
 
-def test_analyze_iv_sorted_by_voltage():
-    """Results are sorted by ascending voltage regardless of input order."""
-    time = _make_time(30.0)
-    currents = [
-        _current_trace(time, 5.0, 25.0, -1.0, -0.5),
-        _current_trace(time, 5.0, 25.0, -3.0, -1.5),
-        _current_trace(time, 5.0, 25.0, -2.0, -1.0),
-    ]
-    voltage_steps = [20.0, -40.0, 0.0]  # Deliberately unsorted
-    result = analyze_iv(time, currents, voltage_steps, 5.0, 25.0)
-    assert result.voltage_steps == [-40.0, 0.0, 20.0]
+def test_analyze_iv_ignores_current_outside_the_stimulus_window():
+    """Current before the step and after it is not measured."""
 
+    def trace(time: np.ndarray, level: float) -> np.ndarray:
+        """Add large currents outside the (5, 25) ms window.
 
-def test_analyze_iv_correct_peak_per_voltage():
-    """Peak inward current is correctly associated with each voltage step."""
-    time = _make_time(30.0)
-    # Step at -40 mV: small inward; step at +20 mV: large inward
-    c_minus40 = _current_trace(time, 5.0, 25.0, -1.0, -0.5)
-    c_plus20 = _current_trace(time, 5.0, 25.0, -5.0, -1.0)
-    result = analyze_iv(time, [c_minus40, c_plus20], [-40.0, 20.0], 5.0, 25.0)
-    assert result.peak_inward_currents[0] == pytest.approx(-1.0)
-    assert result.peak_inward_currents[1] == pytest.approx(-5.0)
+        Args:
+            time: Time axis in ms.
+            level: The sweep's step voltage in mV.
+
+        Returns:
+            Current in µA/cm².
+        """
+        current = _level_trace(time, level)
+        current[time < 5.0] = -100.0
+        current[time >= 25.0] = 100.0
+        return current
+
+    result = analyze_iv(make_vc_run(_step_protocol(), trace))
+
+    assert result.peak_inward_currents == pytest.approx([-4.0, -2.0, 0.0, 1.0])
+    assert result.peak_outward_currents == pytest.approx([-2.0, -1.0, 0.0, 2.0])
 
 
 def test_analyze_iv_convenience_lists_match_points():
     """Convenience lists on IVAnalysisResult match the points list."""
-    time = _make_time(30.0)
-    currents = [_current_trace(time, 5.0, 25.0, v, v * 0.1) for v in [-3.0, -1.0, 2.0]]
-    result = analyze_iv(time, currents, [-20.0, 0.0, 40.0], 5.0, 25.0)
+    result = analyze_iv(make_vc_run(_step_protocol(), _level_trace))
     for i, point in enumerate(result.points):
         assert result.voltage_steps[i] == point.voltage_step
         assert result.peak_inward_currents[i] == point.peak_inward_current
@@ -193,11 +235,54 @@ def test_analyze_iv_convenience_lists_match_points():
         assert result.steady_state_currents[i] == point.steady_state_current
 
 
-def test_analyze_iv_single_sweep():
-    """analyze_iv handles a single-sweep input gracefully."""
-    time = _make_time(30.0)
-    current = _current_trace(time, 5.0, 25.0, -2.0, -0.5)
-    result = analyze_iv(time, [current], [0.0], 5.0, 25.0)
-    assert len(result.points) == 1
-    assert result.voltage_steps[0] == pytest.approx(0.0)
-    assert result.peak_inward_currents[0] == pytest.approx(-2.0)
+def test_analyze_iv_accepts_a_one_millisecond_step():
+    """A step of exactly the shortest measurable length is analyzed."""
+    result = analyze_iv(make_vc_run(_step_protocol(stimulus_duration=1.0)))
+
+    assert len(result.points) == 4
+
+
+@pytest.mark.parametrize(
+    ("protocol", "message"),
+    [
+        (
+            build_voltage_protocol(
+                "Inactivation",
+                min_stimulus=-100.0,
+                max_stimulus=-40.0,
+                stimulus_step=20.0,
+            ),
+            "not an Inactivation run.*Use analyze_inactivation",
+        ),
+        (
+            build_voltage_protocol("Ramp"),
+            "needs a Voltage Clamp Step run, not a Voltage Clamp Ramp run",
+        ),
+        (
+            build_current_protocol(
+                "Step", min_stimulus=0.0, max_stimulus=10.0, stimulus_step=5.0
+            ),
+            "needs a Voltage Clamp Step run, not a Current Clamp Step run",
+        ),
+        (
+            _step_protocol(min_stimulus=0.0, max_stimulus=0.0),
+            "needs at least 2 sweeps, but the run has 1",
+        ),
+        (
+            _step_protocol(stimulus_duration=0.5),
+            "needs a stimulus of at least 1 ms.*lasts 0.5 ms",
+        ),
+    ],
+    ids=["inactivation", "ramp", "current-clamp", "one-sweep", "short-step"],
+)
+def test_analyze_iv_rejects_a_run_it_cannot_measure(
+    protocol: ClampProtocol, message: str
+):
+    """A run of the wrong protocol, one sweep or a too-short step raises.
+
+    Args:
+        protocol: The protocol of the rejected run.
+        message: Pattern the error message must match.
+    """
+    with pytest.raises(ValueError, match=message):
+        analyze_iv(make_vc_run(protocol))

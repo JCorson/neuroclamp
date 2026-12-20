@@ -10,7 +10,12 @@ from neuroclamp.constants import (
     SQUID_GIANT_AXON,
     STEADY_STATE_INACTIVATION,
 )
-from tests.e2e.conftest import StateTree, run_flow
+from tests.e2e.conftest import (
+    StateTree,
+    patch_get_state,
+    run_flow,
+    simulate_and_apply,
+)
 
 
 async def test_iv_curve_preset_produces_multiple_sweeps(
@@ -54,6 +59,23 @@ async def test_iv_curve_preset_populates_gv_data(state_tree: StateTree) -> None:
     assert gv != {}
     assert "voltages" in gv
     assert "g_normalized" in gv
+
+
+async def test_blocked_sodium_channel_gives_no_gv_data(state_tree: StateTree) -> None:
+    """With its Na channel blocked, the squid axon has no Na⁺ channel for a G-V.
+
+    Its only other Na⁺ channel is the ungated leak, so no channel is chosen and
+    the I-V curve still runs without a G-V curve.
+    """
+    async with patch_get_state(state_tree):
+        [_ async for _ in state_tree.neuron.load_neuron_preset(SQUID_GIANT_AXON)]
+        [_ async for _ in state_tree.protocol.load_protocol_preset(IV_CURVE)]
+    state_tree.neuron.na_g_max = 0.0
+
+    simulate_and_apply(state_tree)
+
+    assert state_tree.analysis.iv_data != {}
+    assert state_tree.analysis.gv_data == {}
 
 
 async def test_na_channel_activation_preset_produces_multi_sweep(
@@ -148,14 +170,14 @@ async def test_steady_state_inactivation_preset_populates_inactivation_data(
     assert len(inact["prepulse_voltages"]) > 1
 
 
-async def test_steady_state_inactivation_preset_skips_gv_and_tau_v(
+async def test_steady_state_inactivation_preset_skips_iv_gv_and_tau_v(
     state_tree: StateTree,
 ) -> None:
-    """The Inactivation protocol does not populate g-V or τ-V data.
+    """The Inactivation protocol does not populate I-V, g-V or τ-V data.
 
-    Those analyses treat the swept command voltage as the test voltage, which
+    Those analyses treat the swept command voltage as the step voltage, which
     is false for the two-pulse protocol (the swept voltage is the conditioning
-    prepulse), so the sweep executor skips them.
+    prepulse), so they reject the run.
     """
     await run_flow(
         state_tree,
@@ -163,6 +185,7 @@ async def test_steady_state_inactivation_preset_skips_gv_and_tau_v(
         protocol_preset=STEADY_STATE_INACTIVATION,
     )
 
+    assert state_tree.analysis.iv_data == {}
     assert state_tree.analysis.gv_data == {}
     assert state_tree.analysis.tau_v_data == {}
 

@@ -38,6 +38,23 @@ listed under **Changed** or **Removed**.
   strings and `None`, ready for `json.dumps(..., allow_nan=False)`. NaN and
   infinite values become `None`. Keys are the field names; send
   `result_units()` beside the values for their units.
+- Spike analyses of a current-clamp `ClampRun`, which use the run's own time axis
+  and protocol timing and raise `ValueError` for a voltage-clamp run:
+  - `analyze_run_aps(run, sweeps=None)` returns a `RunAPAnalysisResult`: the
+    per-sweep AP analyses, the spike count and the mean threshold, peak, rise
+    time, half-width and AHP depth over all the spikes of the chosen sweeps (the
+    AHP mean over spikes with a measurable trough). `mean_isi` and `firing_rate`
+    are set only for a single sweep, since intervals pooled across sweeps at
+    different currents would mix firing rates.
+  - `analyze_run_sfa(run, sweep=None)` and `analyze_run_bursts(run, sweep=None)`
+    analyze one sweep, by default the one with the most spikes (the later sweep
+    on a tie, the last sweep when none fires), and return a
+    `RunSFAAnalysisResult` or `RunBurstAnalysisResult` that names the sweep.
+  - `detect_spontaneous_firing(run, sweeps=None)` returns a
+    `SpontaneousFiringResult`: the spikes before the stimulus window, which
+    can only show a pacemaker whose interval is shorter than the pre-stimulus
+    period. It raises `ValueError` when there is no pre-stimulus period or
+    current is injected before the stimulus.
 - The `neuroclamp_agent` package, installed with the `agent` extra: tool
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.
@@ -45,6 +62,10 @@ listed under **Changed** or **Removed**.
   start a current-clamp run at its resting potential, as the web app does.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol
   preset blocks, such as every non-Na⁺ channel for Na+ Channel Activation.
+- `gv_sodium_channel()`: the Na⁺ channel whose reversal potential a sodium
+  G-V uses. It is the gated, Nernst Na⁺ channel with the largest nonzero
+  `g_max` (the first listed on a tie), or `None` when there is none; the Na⁺
+  leak, Goldman channels such as Ih and blocked channels are never chosen.
 - `PROTOCOL_PRESET_DESCRIPTIONS`: what each protocol preset measures.
 - `NEURON_PARAMETER_RANGES`: the bounds and unit of each neuron parameter a
   user may set, as the web app's sliders use them.
@@ -74,6 +95,32 @@ listed under **Changed** or **Removed**.
   baseline before the step, has a step shorter than 2 ms, injects no current,
   fires spontaneously before the step, or fires with every step.
 - `run_membrane_test()` returns `PassiveProperties`, never `None`.
+- **Breaking:** the voltage-clamp analyses take a `ClampRun` and read the step
+  levels and the stimulus window from its protocol:
+  - `analyze_iv(time, currents, voltage_steps, stim_start_ms, stim_end_ms)` is
+    now `analyze_iv(run)`.
+  - `compute_gv(iv_result, reversal_potential, driving_force_threshold)` is now
+    `analyze_gv(run, reversal_potential=None, driving_force_threshold=5.0)`.
+    Without a `reversal_potential` it uses E_Na of the channel
+    `gv_sodium_channel()` chooses for the run's neuron, and raises
+    `ValueError` when there is none. `GVAnalysisResult.channel` names the
+    channel used, or is `None` when you gave the reversal potential.
+  - `compute_inactivation(iv_result)` is now `analyze_inactivation(run)`,
+    which measures the test pulse of an Inactivation run.
+  - `analyze_tau_v(time, currents, voltage_steps, stim_start_ms, stim_end_ms,
+    fit_inactivation=True)` is now `analyze_tau_v(run, fit_inactivation=True)`.
+
+  Each raises `ValueError` for a run of another protocol type (`analyze_iv`,
+  `analyze_gv` and `analyze_tau_v` need a voltage-clamp Step run, so an
+  Inactivation run is rejected), for fewer than two sweeps, and for a stimulus
+  shorter than 1 ms.
+- The web app no longer shows an I-V curve for a Steady-State Inactivation run,
+  where it plotted the test-pulse current against the prepulse voltage as if it
+  were a step's, and shows no I-V, G-V or τ-V data for a step shorter than
+  1 ms.
+- The web app chooses the G-V curve's Na⁺ channel with `gv_sodium_channel()`.
+  Every preset still uses its Na channel. A neuron whose gated Na⁺ channels
+  are all blocked now shows no G-V curve.
 - **Breaking:** the analysis result records in `neuroclamp.analysis` (for
   example `APAnalysisResult`, `SpikeMetrics`, `FIPoint` and
   `PassiveProperties`) are frozen, so assigning to a field raises
@@ -109,6 +156,9 @@ listed under **Changed** or **Removed**.
 
 ### Removed
 
+- **Breaking:** `analyze_sfa()` and `SFAAnalysisResult`. Use
+  `analyze_run_sfa(run)` for a run, or `compute_sfa()` on each
+  `APAnalysisResult`.
 - **Breaking:** the waveform generators `step_current()`, `ramp_current()`,
   `pulse_train()`, `sinusoidal_current()`, `chirp_current()`,
   `noise_current()`, `step_voltage()`, `ramp_voltage()` and

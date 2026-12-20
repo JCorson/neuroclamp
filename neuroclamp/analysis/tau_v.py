@@ -1,4 +1,4 @@
-"""τ-V analysis for voltage clamp multi-sweep simulations.
+"""τ-V analysis of voltage-clamp Step runs.
 
 Fits single- and (optionally) double-exponential models to the activation and
 inactivation phases of the current trace at each voltage step, extracting time
@@ -22,7 +22,9 @@ from collections.abc import Callable
 import numpy as np
 from scipy.optimize import curve_fit, least_squares
 
+from neuroclamp.analysis._run_checks import _require_step_run, _step_levels
 from neuroclamp.analysis._units import MS, MV, UA_PER_CM2, UA_PER_CM2_SQ
+from neuroclamp.runs import ClampRun
 
 logger = logging.getLogger(__name__)
 
@@ -856,55 +858,57 @@ def compute_tau_v_point(
 
 
 def analyze_tau_v(
-    time: np.ndarray,
-    currents: list[np.ndarray],
-    voltage_steps: list[float],
-    stim_start_ms: float,
-    stim_end_ms: float,
+    run: ClampRun,
     *,
     fit_inactivation: bool = True,
 ) -> TauVAnalysisResult:
-    """Compute τ-V from a multi-sweep voltage clamp simulation.
+    """Compute τ-V from a voltage-clamp Step run.
 
-    Calls :func:`compute_tau_v_point` for each sweep and assembles the points
-    sorted in ascending order of voltage step.  Failed individual fits do
-    not raise; they surface as ``None`` τ values on their respective
-    :class:`TauVPoint`.
+    Calls :func:`compute_tau_v_point` on each sweep's total current
+    (``"Itotal"``) in the protocol's stimulus window, at the sweep's step
+    level, and sorts the points by voltage.  Failed individual fits do not
+    raise; they surface as ``None`` τ values on their respective
+    :class:`TauVPoint`.  The run must hold voltage-clamp results;
+    :class:`~neuroclamp.ClampRun` does not check the clamp mode the results
+    came from.
 
     Caveat — total-current vs. isolated-channel kinetics:
-        When ``currents`` is the total membrane current (rather than an
-        isolated channel current obtained via, e.g. TTX subtraction), the
-        recovered τ values reflect the dominant channel at each voltage.
+        The recovered τ values reflect the dominant channel at each voltage.
         At strong depolarizations of an HH-style neuron the total current is
         dominated by the much larger sustained K⁺ outward current, which
         masks the brief inward Na⁺ inactivation; the τ_inactivation values
         at those voltages should not be interpreted as the isolated Na⁺
         inactivation time constant.  For unambiguous channel-specific
-        kinetics, run this analysis on a pharmacologically isolated current.
+        kinetics, run this analysis on a run with the other channels blocked,
+        such as the Na+ Channel Activation preset.
 
     Args:
-        time: Shared time axis in ms (same for all sweeps).
-        currents: List of total ionic current arrays (µA/cm²), one per sweep.
-        voltage_steps: Command voltage (mV) for each sweep, parallel to
-            ``currents``.
-        stim_start_ms: Start of the stimulus window in ms.
-        stim_end_ms: End of the stimulus window in ms.
+        run: A voltage-clamp Step run of at least two sweeps.
         fit_inactivation: When ``False``, skip every inactivation fit.
 
     Returns:
         A :class:`TauVAnalysisResult` with per-step τ values sorted by
         voltage.
+
+    Raises:
+        ValueError: If the run is not a voltage-clamp Step run (an
+            Inactivation run included), has fewer than two sweeps, or has a
+            stimulus shorter than 1 ms.
     """
+    _require_step_run(run, "A τ-V curve")
+    start, end = run.protocol.stimulus_window_ms
+    time = run.results["time"][0]
+    currents = run.results["Itotal"]
     points = [
         compute_tau_v_point(
             time,
-            current,
-            v,
-            stim_start_ms,
-            stim_end_ms,
+            currents[i],
+            level,
+            start,
+            end,
             fit_inactivation=fit_inactivation,
         )
-        for current, v in zip(currents, voltage_steps)
+        for i, level in enumerate(_step_levels(run))
     ]
     points.sort(key=lambda p: p.voltage_step)
     return TauVAnalysisResult(points=points)

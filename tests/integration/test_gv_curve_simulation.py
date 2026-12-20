@@ -5,25 +5,22 @@ and verifies that the derived G-V curve and Boltzmann fit are physiologically
 plausible.  Unit tests with synthetic data live in tests/unit/test_gv_curve.py.
 """
 
-import numpy as np
-
 import neuroclamp
-import neuroclamp.channels
-from neuroclamp.analysis.gv_curve import compute_gv
-from neuroclamp.analysis.iv_curve import analyze_iv
+from neuroclamp.analysis.gv_curve import analyze_gv
 
 
 def test_gv_curve_integration_hh_neuron(hh_model):
     """g-V curve from a real HH simulation has valid G/Gmax and Boltzmann fit.
 
-    Runs a voltage-clamp multi-sweep protocol, computes the I-V curve, then
-    derives the g-V curve.  Verifies that G/Gmax values lie in [0, 1] and
-    that the Boltzmann fit converges with a physiologically plausible V_half.
+    Runs a voltage-clamp multi-sweep protocol and derives the g-V curve with
+    the reversal potential of the neuron's Na channel.  Verifies that G/Gmax
+    values lie in [0, 1] and that the Boltzmann fit converges with a
+    physiologically plausible V_half.
     """
     pre_ms, stim_ms = 5.0, 30.0
     min_v, max_v, step_v = -80.0, 60.0, 10.0
 
-    protocol_2d = neuroclamp.build_voltage_protocol(
+    protocol = neuroclamp.build_voltage_protocol(
         "Step",
         sampling_frequency=40_000,
         pre_stimulus_duration=pre_ms,
@@ -33,24 +30,15 @@ def test_gv_curve_integration_hh_neuron(hh_model):
         min_stimulus=min_v,
         max_stimulus=max_v,
         stimulus_step=step_v,
-    ).stimulus
-    n_steps = round((max_v - min_v) / step_v) + 1
-    voltage_steps = list(np.linspace(min_v, max_v, n_steps))
-    protocols = [protocol_2d[i] for i in range(protocol_2d.shape[0])]
-
-    results = list(neuroclamp.simulate_voltage_clamp(hh_model, np.stack(protocols)))
-    time = results[0]["time"]
-    currents = [r["Itotal"] for r in results]
-    iv = analyze_iv(time, currents, voltage_steps, pre_ms, pre_ms + stim_ms)
-
-    na_channel = next(
-        ch
-        for ch in hh_model.channels
-        if isinstance(ch.reversal_spec, neuroclamp.channels.NernstSpec)
-        and ch.reversal_spec.species is neuroclamp.channels.IonSpecies.SODIUM
     )
-    e_na = na_channel.reversal_potential(hh_model)
-    result = compute_gv(iv, reversal_potential=e_na)
+
+    results = neuroclamp.simulate_voltage_clamp(hh_model, protocol.stimulus)
+    run = neuroclamp.ClampRun(neuron=hh_model, protocol=protocol, results=results)
+    result = analyze_gv(run)
+
+    assert result.channel == "Na"
+    na = next(ch for ch in hh_model.channels if ch.name == "Na")
+    assert result.reversal_potential == na.reversal_potential(hh_model)
 
     # Should have several valid points
     assert len(result.points) >= 3

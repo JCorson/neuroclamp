@@ -719,113 +719,56 @@ def _compute_cc_multi_sweep_analysis(
     return ap_metrics, ap_summary, fi_data, sfa_data, {}
 
 
-def _compute_iv_data(
-    sweeps: "list[Sweep]",
-    min_stimulus: float,
-    max_stimulus: float,
-    stimulus_step: float,
-    pre_stimulus_duration: float,
-    stimulus_duration: float,
-) -> "tuple[dict[str, Any], neuroclamp.IVAnalysisResult | None]":
-    """Compute I-V analysis data from multi-sweep voltage clamp results.
+def _compute_iv_data(run: "neuroclamp.ClampRun") -> "dict[str, Any]":
+    """Compute serialized I-V data from a voltage-clamp run.
 
-    Derives voltage step values from the protocol parameters, extracts total
-    current arrays from each sweep, and calls :func:`neuroclamp.analyze_iv`.
-    The serialized dict is suitable for use as a Reflex state variable; the
-    raw :class:`~neuroclamp.IVAnalysisResult` is also returned so callers can
-    derive further analyses (e.g. the g-V curve) without re-running the
-    simulation.
+    Calls :func:`neuroclamp.analyze_iv`, which takes the step levels and the
+    stimulus window from the run's protocol.
 
     Args:
-        sweeps: Ordered list of :class:`Sweep` objects from the simulation.
-        min_stimulus: Minimum voltage step command (mV).
-        max_stimulus: Maximum voltage step command (mV).
-        stimulus_step: Step size between voltage commands (mV).
-        pre_stimulus_duration: Duration before the step begins (ms).
-        stimulus_duration: Duration of the voltage step (ms).
+        run: The voltage-clamp run.
 
     Returns:
-        A 2-tuple ``(iv_data, iv_result)`` where *iv_data* is a dict with keys
-        ``voltages``, ``peak_inward_currents``, ``peak_outward_currents``, and
-        ``steady_state_currents`` (each a list of floats sorted by voltage) and
-        *iv_result* is the underlying :class:`~neuroclamp.IVAnalysisResult`.
-        Both are empty / ``None`` when fewer than two sweeps are provided or
-        when the sweep count does not match the number of voltage steps.
+        A dict with keys ``voltages``, ``peak_inward_currents``,
+        ``peak_outward_currents``, and ``steady_state_currents`` (each a list
+        of floats sorted by voltage), or an empty dict when the analysis
+        rejects the run: not a Step run, fewer than two sweeps, or a step
+        shorter than 1 ms.
     """
-    if len(sweeps) < 2:
-        return {}, None
-
-    n_steps = round((max_stimulus - min_stimulus) / stimulus_step) + 1
-    voltage_steps = list(np.linspace(min_stimulus, max_stimulus, n_steps))
-
-    if len(sweeps) != len(voltage_steps):
-        return {}, None
-
-    time_arr = sweeps[0].time
-    currents = [s.total_current for s in sweeps]
-
-    stim_start = pre_stimulus_duration
-    stim_end = pre_stimulus_duration + stimulus_duration
-
-    iv_result = neuroclamp.analyze_iv(
-        time_arr, currents, voltage_steps, stim_start, stim_end
-    )
-    iv_data: dict[str, Any] = {
+    try:
+        iv_result = neuroclamp.analyze_iv(run)
+    except ValueError as exc:
+        logger.info("I-V analysis skipped: %s", exc)
+        return {}
+    return {
         "voltages": iv_result.voltage_steps,
         "peak_inward_currents": iv_result.peak_inward_currents,
         "peak_outward_currents": iv_result.peak_outward_currents,
         "steady_state_currents": iv_result.steady_state_currents,
     }
-    return iv_data, iv_result
 
 
-def _compute_tau_v_data(
-    sweeps: "list[Sweep]",
-    min_stimulus: float,
-    max_stimulus: float,
-    stimulus_step: float,
-    pre_stimulus_duration: float,
-    stimulus_duration: float,
-) -> "dict[str, Any]":
-    """Compute serialized τ-V analysis data from multi-sweep voltage clamp results.
+def _compute_tau_v_data(run: "neuroclamp.ClampRun") -> "dict[str, Any]":
+    """Compute serialized τ-V data from a voltage-clamp run.
 
-    Derives voltage step values from the protocol parameters, extracts total
-    current arrays from each sweep, and calls :func:`neuroclamp.analyze_tau_v`.
-    The serialized dict is suitable for use as a Reflex state variable.
+    Calls :func:`neuroclamp.analyze_tau_v`, which takes the step levels and
+    the stimulus window from the run's protocol.
 
     Args:
-        sweeps: Ordered list of :class:`Sweep` objects from the simulation.
-        min_stimulus: Minimum voltage step command (mV).
-        max_stimulus: Maximum voltage step command (mV).
-        stimulus_step: Step size between voltage commands (mV).
-        pre_stimulus_duration: Duration before the step begins (ms).
-        stimulus_duration: Duration of the voltage step (ms).
+        run: The voltage-clamp run.
 
     Returns:
         A dict with keys ``voltages``, ``tau_activation``,
         ``tau_inactivation``, ``tau_inactivation_slow``, and
         ``has_double_exp`` (each a list of floats / nullable floats / bools
-        sorted by voltage), or an empty dict when fewer than two sweeps are
-        available or the sweep count does not match the voltage steps.
+        sorted by voltage), or an empty dict when the analysis rejects the run
+        or gives no points.
     """
-    if len(sweeps) < 2:
+    try:
+        tau_v_result = neuroclamp.analyze_tau_v(run)
+    except ValueError as exc:
+        logger.info("τ-V analysis skipped: %s", exc)
         return {}
-
-    n_steps = round((max_stimulus - min_stimulus) / stimulus_step) + 1
-    voltage_steps = list(np.linspace(min_stimulus, max_stimulus, n_steps))
-
-    if len(sweeps) != len(voltage_steps):
-        return {}
-
-    time_arr = sweeps[0].time
-    currents = [s.total_current for s in sweeps]
-
-    stim_start = pre_stimulus_duration
-    stim_end = pre_stimulus_duration + stimulus_duration
-
-    tau_v_result = neuroclamp.analyze_tau_v(
-        time_arr, currents, voltage_steps, stim_start, stim_end
-    )
 
     if not tau_v_result.points:
         return {}
@@ -839,29 +782,32 @@ def _compute_tau_v_data(
     }
 
 
-def _compute_gv_data(
-    iv_result: "neuroclamp.IVAnalysisResult",
-    reversal_potential: float,
-) -> "dict[str, Any]":
-    """Compute g-V analysis data from an I-V result and a reversal potential.
+def _compute_gv_data(run: "neuroclamp.ClampRun") -> "dict[str, Any]":
+    """Compute G-V analysis data from a voltage-clamp run.
 
-    Calls :func:`neuroclamp.compute_gv` to derive normalized conductance and fit
-    a Boltzmann sigmoid.  A dense voltage array (:data:`_BOLTZMANN_FIT_POINTS` points)
-    spanning the range of included steps is pre-computed so the plotting
-    function can draw a smooth fit curve without importing scipy.
+    Calls :func:`neuroclamp.analyze_gv`, which uses the reversal potential of
+    the Na⁺ channel :func:`neuroclamp.gv_sodium_channel` chooses, to derive
+    normalized conductance and fit a Boltzmann sigmoid.  A dense voltage
+    array (:data:`_BOLTZMANN_FIT_POINTS` points) spanning the range of
+    included steps is pre-computed so the plotting function can draw a smooth
+    fit curve without importing scipy.
 
     Args:
-        iv_result: Pre-computed I-V analysis result.
-        reversal_potential: Reversal potential for the dominant inward current
-            carrier (mV), used to compute driving force at each step.
+        run: The voltage-clamp run.
 
     Returns:
         A dict with keys ``voltages``, ``g_normalized``,
         ``reversal_potential``, ``boltzmann_converged``, ``v_half``, ``k``,
         ``fit_voltages``, and ``fit_g_normalized``.  Returns an empty dict when
-        no valid conductance points can be extracted.
+        the analysis rejects the run (including a neuron with no gated Na⁺
+        channel left unblocked) or no valid conductance points can be
+        extracted.
     """
-    gv_result = neuroclamp.compute_gv(iv_result, reversal_potential)
+    try:
+        gv_result = neuroclamp.analyze_gv(run)
+    except ValueError as exc:
+        logger.info("G-V analysis skipped: %s", exc)
+        return {}
     if not gv_result.points:
         return {}
 
@@ -887,12 +833,10 @@ def _compute_gv_data(
     }
 
 
-def _compute_inactivation_data(
-    iv_result: "neuroclamp.IVAnalysisResult",
-) -> "dict[str, Any]":
-    """Compute steady-state inactivation (h∞) data from an I-V result.
+def _compute_inactivation_data(run: "neuroclamp.ClampRun") -> "dict[str, Any]":
+    """Compute steady-state inactivation (h∞) data from a voltage-clamp run.
 
-    Calls :func:`neuroclamp.compute_inactivation` to derive normalized
+    Calls :func:`neuroclamp.analyze_inactivation` to derive normalized
     availability per conditioning prepulse and fit a decreasing Boltzmann
     sigmoid.  A dense prepulse-voltage array (:data:`_BOLTZMANN_FIT_POINTS` points)
     spanning the range of measured prepulses is pre-computed so the plotting
@@ -901,17 +845,20 @@ def _compute_inactivation_data(
     evaluated as ``boltzmann(V, v_half, -k)``.
 
     Args:
-        iv_result: Pre-computed I-V analysis result whose stimulus window is the
-            two-pulse protocol's fixed test pulse, with one point per
-            conditioning prepulse voltage.
+        run: The voltage-clamp run.
 
     Returns:
         A dict with keys ``prepulse_voltages``, ``h_normalized``,
         ``boltzmann_converged``, ``v_half``, ``k``, ``fit_voltages``, and
-        ``fit_h_normalized``.  Returns an empty dict when *iv_result* has no
-        points.
+        ``fit_h_normalized``.  Returns an empty dict when the analysis rejects
+        the run (not an Inactivation run, fewer than two sweeps, or a test
+        pulse shorter than 1 ms) or gives no points.
     """
-    result = neuroclamp.compute_inactivation(iv_result)
+    try:
+        result = neuroclamp.analyze_inactivation(run)
+    except ValueError as exc:
+        logger.info("Inactivation analysis skipped: %s", exc)
+        return {}
     if not result.points:
         return {}
 

@@ -20,11 +20,9 @@ import plotly.graph_objects as go
 import plotly.io as pio
 
 import neuroclamp
-import neuroclamp.channels
 from neuroclamp.constants import (
     CHIRP_PROTOCOL,
     CURRENT_CLAMP,
-    INACTIVATION_PROTOCOL,
     VOLTAGE_CLAMP,
 )
 from neuroclamp_ui import constants
@@ -154,6 +152,7 @@ class _PhaseTimes:
 
 def _compute_simulation(
     neuron: "neuroclamp.Neuron",
+    protocol: "neuroclamp.ClampProtocol",
     protocols: "list[tuple[np.ndarray, str]]",
     mode: str,
     stored_traces: "list[Sweep]",
@@ -180,8 +179,10 @@ def _compute_simulation(
 
     Args:
         neuron: Built neuron model.
+        protocol: The protocol record whose stimulus *protocols* holds, from
+            :meth:`~neuroclamp_ui.state.protocol.ProtocolState._build_protocol`.
         protocols: List of ``(stimulus_array, label)`` tuples from
-            :meth:`~neuroclamp_ui.state.protocol.ProtocolState._build_protocols`.
+            :meth:`~neuroclamp_ui.state.protocol.ProtocolState._labeled_sweeps`.
         mode: ``"Current Clamp"`` or ``"Voltage Clamp"``.
         stored_traces: Snapshot of current stored traces for figure building.
         show_hover: Whether hover tooltips are enabled.
@@ -207,6 +208,7 @@ def _compute_simulation(
     times = _PhaseTimes()
     result = _simulate_and_analyze(
         neuron,
+        protocol,
         protocols,
         mode,
         stored_traces,
@@ -313,6 +315,7 @@ def _build_analysis_figures(result: _SimResult) -> _AnalysisFigures:
 
 def _simulate_and_analyze(
     neuron: "neuroclamp.Neuron",
+    protocol: "neuroclamp.ClampProtocol",
     protocols: "list[tuple[np.ndarray, str]]",
     mode: str,
     stored_traces: "list[Sweep]",
@@ -332,8 +335,10 @@ def _simulate_and_analyze(
 
     Args:
         neuron: Built neuron model.
+        protocol: The protocol record whose stimulus *protocols* holds, from
+            :meth:`~neuroclamp_ui.state.protocol.ProtocolState._build_protocol`.
         protocols: List of ``(stimulus_array, label)`` tuples from
-            :meth:`~neuroclamp_ui.state.protocol.ProtocolState._build_protocols`.
+            :meth:`~neuroclamp_ui.state.protocol.ProtocolState._labeled_sweeps`.
         mode: ``"Current Clamp"`` or ``"Voltage Clamp"``.
         stored_traces: Snapshot of current stored traces for figure building.
         show_hover: Whether hover tooltips are enabled.
@@ -367,12 +372,12 @@ def _simulate_and_analyze(
 
     if len(protocols) > 1:
         new_sweeps: list[Sweep] = []
-        for sweep_result, (protocol, label) in zip(results, protocols, strict=True):
+        for sweep_result, (stimulus, label) in zip(results, protocols, strict=True):
             color_index = len(new_sweeps) % len(constants.SWEEP_COLORS)
             new_sweeps.append(
                 Sweep.from_result(
                     sweep_result,
-                    protocol,
+                    stimulus,
                     label,
                     constants.SWEEP_COLORS[color_index],
                     mode,
@@ -392,53 +397,20 @@ def _simulate_and_analyze(
         times.figure_ms = (time.perf_counter() - start) * 1000.0
 
         if mode == VOLTAGE_CLAMP:
-            iv_data, iv_result = _compute_iv_data(
-                new_sweeps,
-                min_stimulus,
-                max_stimulus,
-                stimulus_step,
-                pre_stimulus_duration,
-                stimulus_duration,
-            )
+            # A Step run gives I-V, G-V and τ-V data and an Inactivation run h∞
+            # data. The analyses still reject a run they cannot measure, such
+            # as one with a step shorter than 1 ms.
+            run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
+            iv_data: dict[str, Any] = {}
             gv_data: dict[str, Any] = {}
             tau_v_data: dict[str, Any] = {}
             inactivation_data: dict[str, Any] = {}
-            if protocol_type == INACTIVATION_PROTOCOL:
-                # For the two-pulse protocol the swept command voltage is the
-                # conditioning prepulse, not the test voltage, so the g-V and
-                # τ-V analyses (which assume the swept voltage *is* the test
-                # voltage) would be meaningless — skip them and run the
-                # steady-state inactivation (h∞) analysis instead.
-                if iv_result is not None:
-                    inactivation_data = _compute_inactivation_data(iv_result)
-            elif iv_result is not None:
-                # Pick the first *gated* Na⁺ channel — the leak channel "NaL"
-                # also has NernstSpec(SODIUM) but has no gating variables, so
-                # filtering on gating_variables avoids feeding E_NaL into the
-                # G-V analysis if a future preset listed NaL before Na.
-                na_channel = next(
-                    (
-                        ch
-                        for ch in neuron.channels
-                        if isinstance(ch.reversal_spec, neuroclamp.channels.NernstSpec)
-                        and ch.reversal_spec.species
-                        is neuroclamp.channels.IonSpecies.SODIUM
-                        and ch.gating_variables
-                    ),
-                    None,
-                )
-                if na_channel is not None:
-                    gv_data = _compute_gv_data(
-                        iv_result, na_channel.reversal_potential(neuron)
-                    )
-                tau_v_data = _compute_tau_v_data(
-                    new_sweeps,
-                    min_stimulus,
-                    max_stimulus,
-                    stimulus_step,
-                    pre_stimulus_duration,
-                    stimulus_duration,
-                )
+            if isinstance(protocol, neuroclamp.InactivationProtocol):
+                inactivation_data = _compute_inactivation_data(run)
+            elif isinstance(protocol, neuroclamp.VoltageStepProtocol):
+                iv_data = _compute_iv_data(run)
+                gv_data = _compute_gv_data(run)
+                tau_v_data = _compute_tau_v_data(run)
             ms_ca_metrics, ms_ca_summary = _compute_multi_sweep_ca_transient_data(
                 new_sweeps
             )

@@ -51,7 +51,12 @@ resonance frequency and Q factor.
 In voltage clamp the panel shows **I-V Analysis**:
 
 - An **I-V curve** (peak inward, peak outward, and steady-state current vs.
-  voltage).
-- A **g-V** activation curve with a Boltzmann fit.
+  voltage), for Step protocols.
+- A **g-V** activation curve with a Boltzmann fit, for Step protocols on a
+  neuron with an unblocked voltage-gated Na⁺ channel.
 - An **h∞** steady-state inactivation curve (for the Inactivation protocol).
-- a **τ-V** plot of activation/inactivation time constants where available.
+- a **τ-V** plot of activation/inactivation time constants where available,
+  for Step protocols.
+
+These analyses need a step of at least 1 ms, long enough for the current to
+reach a steady state; a shorter step shows none of them.

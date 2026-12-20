@@ -10,12 +10,13 @@ Modules:
     fi_curve: F-I curve construction from current clamp multi-sweep results.
     hyperpolarization: Sag and rebound analysis from hyperpolarization sweeps.
     impedance: Impedance-profile analysis from a chirp current-clamp run.
-    inactivation: Steady-state inactivation (h∞) curve from a two-pulse VC run.
-    iv_curve: I-V curve construction from voltage clamp multi-sweep results.
+    inactivation: Steady-state inactivation (h∞) curve of a VC Inactivation run.
+    iv_curve: I-V curve of a voltage-clamp Step run.
     membrane_test: Dedicated membrane test for passive property characterization.
     passive_properties: Passive membrane property extraction (R_in, τₘ, Cₘ).
+    run_spikes: Spike analyses of a current-clamp ClampRun.
     sfa: Spike-frequency adaptation curves and adaptation index.
-    tau_v: Activation/inactivation time-constant fits from voltage-clamp sweeps.
+    tau_v: Activation/inactivation time-constant fits of a voltage-clamp Step run.
 
 Every numeric field of a result record declares its unit as dataclass field
 metadata. :func:`to_jsonable` converts any result to JSON-ready builtins, and
@@ -53,8 +54,9 @@ from .gv_curve import (
     BoltzmannFit,
     GVAnalysisResult,
     GVPoint,
+    analyze_gv,
     boltzmann,
-    compute_gv,
+    gv_sodium_channel,
 )
 from .hyperpolarization import (
     HyperpolarizationAnalysisResult,
@@ -70,7 +72,7 @@ from .impedance import (
 from .inactivation import (
     InactivationAnalysisResult,
     InactivationPoint,
-    compute_inactivation,
+    analyze_inactivation,
 )
 from .iv_curve import IVAnalysisResult, IVPoint, analyze_iv, compute_iv_point
 from .membrane_test import (
@@ -89,7 +91,17 @@ from .passive_properties import (
     is_subthreshold,
     longest_subthreshold_run,
 )
-from .sfa import SFAAnalysisResult, SFACurve, analyze_sfa, compute_sfa
+from .run_spikes import (
+    RunAPAnalysisResult,
+    RunBurstAnalysisResult,
+    RunSFAAnalysisResult,
+    SpontaneousFiringResult,
+    analyze_run_aps,
+    analyze_run_bursts,
+    analyze_run_sfa,
+    detect_spontaneous_firing,
+)
+from .sfa import SFACurve, compute_sfa
 from .tau_v import (
     DoubleExponentialFit,
     ExponentialFit,
@@ -110,25 +122,29 @@ __all__ = [
     "analyze_calcium_transients",
     "analyze_calcium_transients_from_result",
     "analyze_fi",
+    "analyze_gv",
     "analyze_hyperpolarization",
     "analyze_impedance",
+    "analyze_inactivation",
     "analyze_iv",
     "analyze_passive_properties",
-    "analyze_sfa",
+    "analyze_run_aps",
+    "analyze_run_bursts",
+    "analyze_run_sfa",
     "analyze_tau_v",
     "boltzmann",
     "compute_dvdt",
     "compute_fi_point",
-    "compute_gv",
-    "compute_inactivation",
     "compute_iv_point",
     "compute_sag_point",
     "compute_sfa",
     "compute_tau_v_point",
     "density_to_absolute_c_m",
     "density_to_absolute_r_in",
+    "detect_spontaneous_firing",
     "double_exp_decay",
     "estimate_rheobase",
+    "gv_sodium_channel",
     "impedance_unavailable_reason",
     "is_subthreshold",
     "longest_subthreshold_run",
@@ -162,9 +178,12 @@ __all__ = [
     "MEMBRANE_TEST_STEP_MS",
     "PassiveProperties",
     "PassivePropertiesAnalysisResult",
-    "SFAAnalysisResult",
+    "RunAPAnalysisResult",
+    "RunBurstAnalysisResult",
+    "RunSFAAnalysisResult",
     "SFACurve",
     "SpikeMetrics",
+    "SpontaneousFiringResult",
     "TauVAnalysisResult",
     "TauVPoint",
 ]
