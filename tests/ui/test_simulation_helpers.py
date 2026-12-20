@@ -399,6 +399,14 @@ def test_compute_cc_multi_sweep_step_without_duration_has_no_fi_data() -> None:
     assert data.ap_summary["rheobase"] == "—"
 
 
+def test_compute_cc_multi_sweep_hyperpolarizing_step_without_duration() -> None:
+    """An all-negative family whose step has no duration has no sag data."""
+    protocol = make_cc_step_protocol(-0.4, -0.2, 0.1, stimulus_duration=0.0)
+    data = _compute_cc_multi_sweep_analysis(make_cc_run(protocol, [[], [], []]))
+    assert data.hyperpolarization_data == {}
+    assert data.fi_data == {}
+
+
 def test_compute_cc_multi_sweep_shows_rheobase_of_first_firing_step() -> None:
     """The rheobase is the weakest step that fires during the stimulus."""
     run = make_cc_run(make_cc_step_protocol(0.0, 2.0, 1.0), [[], [40.0], [30.0, 60.0]])

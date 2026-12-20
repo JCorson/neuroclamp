@@ -47,7 +47,7 @@ class _SpikeAnalysisData:
         ap_summary: The metrics-panel summary row; empty for a family with no
             spikes.
         fi_data: The F-I curve's columns; empty when the run is not a family
-            of steps with a positive step, or the analysis rejects it.
+            of steps, its steps are all negative, or the analysis rejects it.
         sfa_data: ``{"curves": [...]}`` with one serialized
             :class:`~neuroclamp.SFACurve` per sweep with two or more spikes;
             empty when there is none.
@@ -716,7 +716,7 @@ def _compute_cc_multi_sweep_analysis(
     if not isinstance(run.protocol, neuroclamp.CurrentStepProtocol):
         return _SpikeAnalysisData(ap_metrics, ap_summary, sfa_data=sfa_data)
 
-    if max(level for level in levels if level is not None) < 0.0:
+    if run.protocol.max_stimulus < 0.0:
         try:
             hyp_result = neuroclamp.analyze_hyperpolarization(run, ap_results=aps)
         except ValueError as exc:

@@ -8,7 +8,6 @@ import numpy as np
 from neuroclamp import (
     ClampProtocol,
     ClampRun,
-    Neuron,
     SimulationResult,
     build_current_protocol,
 )
@@ -46,7 +45,6 @@ def make_cc_step_protocol(
 def make_cc_run(
     protocol: ClampProtocol,
     spikes: Sequence[Sequence[float]],
-    neuron: Neuron | None = None,
 ) -> ClampRun:
     """Wrap a protocol in a run whose sweeps have triangular spikes.
 
@@ -57,7 +55,6 @@ def make_cc_run(
         protocol: The protocol the run is of.
         spikes: Peak times in ms of the spikes of each sweep, one entry per
             sweep of the protocol.
-        neuron: The neuron of the run; the squid giant axon when ``None``.
 
     Returns:
         A run with ``"time"``, ``"voltage"`` and ``"Itotal"`` result fields.
@@ -74,7 +71,7 @@ def make_cc_run(
             mask = np.abs(time - t_peak) < 1.0
             row["voltage"][mask] = -70.0 + (1.0 - np.abs(time[mask] - t_peak)) * 100.0
     return ClampRun(
-        neuron=make_squid_giant_axon() if neuron is None else neuron,
+        neuron=make_squid_giant_axon(),
         protocol=protocol,
         results=cast("SimulationResult", results),
     )

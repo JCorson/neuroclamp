@@ -1,4 +1,4 @@
-"""The UI's pooled spike summary agrees with ``analyze_run_aps``."""
+"""The UI's spike summary of a simulated F-I family shows the run's metrics."""
 
 import os
 
@@ -23,8 +23,8 @@ from neuroclamp_ui.state._analysis_format import (  # noqa: E402
 )
 
 
-def test_pooled_summary_matches_the_ui_summary() -> None:
-    """The UI's formatted summary and spike rows equal the run analysis's values."""
+def test_simulated_family_summary_formats_the_run_metrics() -> None:
+    """A simulated F-I family's summary and spike rows show its pooled metrics."""
     neuron = start_at_rest(NEURON_PRESETS[CORTICAL_PYRAMIDAL]())
     protocol = build_protocol_from_preset(FI_CURVE, CORTICAL_PYRAMIDAL)
     results = simulate_current_clamp(neuron, protocol.stimulus)
