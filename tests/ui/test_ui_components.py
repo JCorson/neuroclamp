@@ -346,3 +346,18 @@ def test_every_analysis_plot_hides_the_share_button():
     expected = str(rx.Var.create(PLOT_CONFIG))
     for plot in plots:
         assert str(plot.config) == expected
+
+
+def test_iv_tab_shows_for_every_kind_of_data_it_plots():
+    """The voltage-clamp tab renders for h∞ data alone, not only with I-V data.
+
+    An Inactivation run has no I-V curve, so the tab's outer condition must
+    also accept inactivation data or the h∞ plot is replaced by the
+    placeholder.
+    """
+    from neuroclamp_ui.components.metrics.fi_gv_panel import _iv_curve_tab
+
+    outer_condition = _iv_curve_tab().render()["children"][0]["cond_state"]
+
+    for name in ("has_iv_data", "has_inactivation_data", "has_ca_transient_metrics"):
+        assert name in outer_condition

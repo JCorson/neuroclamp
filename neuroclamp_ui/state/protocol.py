@@ -12,6 +12,7 @@ from neuroclamp.constants import (
     SIM_SAMPLING_FREQ,
 )
 from neuroclamp.presets import PROTOCOL_PRESETS, resolve_protocol_preset
+from neuroclamp.protocols import ClampProtocol, InactivationProtocol
 from neuroclamp.protocols.builders import build_current_protocol, build_voltage_protocol
 from neuroclamp_ui import constants
 from neuroclamp_ui.state._common import _make_float_setter, _set_float
@@ -370,45 +371,19 @@ class ProtocolState(rx.State):
     # ------------------------------------------------------------------ #
     # Protocol building                                                  #
     # ------------------------------------------------------------------ #
-    def _attach_step_labels(
-        self, arrays: "np.ndarray", fmt: str
-    ) -> "list[tuple[np.ndarray, str]]":
-        """Pair rows of a 2-D stimulus array with formatted step labels.
-
-        Re-derives the stimulus values from ``min_stimulus``, ``max_stimulus``,
-        and ``stimulus_step`` using the same formula as the builder, so the
-        labels always match the arrays.
-
-        Args:
-            arrays: 2-D stimulus array of shape ``(n_sweeps, n_samples)``
-                returned by a builder function.
-            fmt: Format string applied to each stimulus value (e.g.
-                ``"{:+.1f} µA/cm²"``).
+    def _build_protocol(self) -> "ClampProtocol":
+        """Build the protocol record from the current protocol state.
 
         Returns:
-            List of (array, label) pairs with one entry per sweep.
-        """
-        n_steps = (
-            round((self.max_stimulus - self.min_stimulus) / self.stimulus_step) + 1
-        )
-        values = np.linspace(self.min_stimulus, self.max_stimulus, n_steps)
-        return [(row, fmt.format(v)) for row, v in zip(arrays, values)]
+            The record of the selected protocol type, at the simulator's
+            sampling frequency.
 
-    def _build_protocols(self) -> "list[tuple[np.ndarray, str]]":
-        """Build stimulus arrays from current protocol state with sweep labels.
-
-        Labels are generated here in the UI layer: multi-sweep Step protocols
-        produce descriptive labels per sweep; all other protocols use an empty
-        string.
-
-        Returns:
-            List of (stimulus_array, sweep_label) pairs. Single-sweep protocols
-            return a one-element list with an empty label; multi-sweep protocols
-            (e.g. I-V Curve) return one entry per sweep with a descriptive label.
+        Raises:
+            ValueError: If the parameters cannot give a valid stimulus.
         """
         fs = SIM_SAMPLING_FREQ
         if self.clamp_mode == "Current Clamp":
-            arrays = build_current_protocol(
+            return build_current_protocol(
                 protocol_type=self.protocol_type,
                 sampling_frequency=fs,
                 pre_stimulus_duration=self.pre_stimulus_duration,
@@ -429,12 +404,9 @@ class ProtocolState(rx.State):
                 end_frequency=self.end_frequency,
                 mean_current=self.mean_current,
                 std_current=self.std_current,
-            ).stimulus
-            if arrays.shape[0] > 1:
-                return self._attach_step_labels(arrays, "{:+.1f} µA/cm²")
-            return [(arrays[0], "")]
+            )
         else:
-            arrays = build_voltage_protocol(
+            return build_voltage_protocol(
                 protocol_type=self.protocol_type,
                 sampling_frequency=fs,
                 pre_stimulus_duration=self.pre_stimulus_duration,
@@ -450,12 +422,34 @@ class ProtocolState(rx.State):
                 min_stimulus=self.min_stimulus,
                 max_stimulus=self.max_stimulus,
                 stimulus_step=self.stimulus_step,
-            ).stimulus
-            if arrays.shape[0] > 1:
-                label_fmt = (
-                    "{:+.0f} mV prepulse"
-                    if self.protocol_type == INACTIVATION_PROTOCOL
-                    else "{:+.0f} mV"
-                )
-                return self._attach_step_labels(arrays, label_fmt)
+            )
+
+    def _labeled_sweeps(
+        self, protocol: "ClampProtocol"
+    ) -> "list[tuple[np.ndarray, str]]":
+        """Pair each sweep of a protocol's stimulus with a label.
+
+        Labels are generated here in the UI layer: the sweeps of a multi-sweep
+        family are labeled with their step level, or prepulse voltage for the
+        Inactivation protocol; a single sweep, or a sweep without a level, has
+        an empty label.
+
+        Args:
+            protocol: The protocol record from :meth:`_build_protocol`.
+
+        Returns:
+            List of (stimulus_array, sweep_label) pairs, one per sweep.
+        """
+        arrays = protocol.stimulus
+        if arrays.shape[0] == 1:
             return [(arrays[0], "")]
+        if protocol.clamp_mode == CURRENT_CLAMP:
+            fmt = "{:+.1f} µA/cm²"
+        elif isinstance(protocol, InactivationProtocol):
+            fmt = "{:+.0f} mV prepulse"
+        else:
+            fmt = "{:+.0f} mV"
+        return [
+            (row, "" if level is None else fmt.format(level))
+            for row, level in zip(arrays, protocol.step_levels, strict=True)
+        ]

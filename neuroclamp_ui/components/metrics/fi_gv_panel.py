@@ -90,18 +90,19 @@ def _iv_curve_tab() -> rx.Component:
     Shows a Plotly I-V curve with peak inward, peak outward, and steady-state
     traces when voltage clamp multi-sweep data is available.  When g-V data is
     also available, a normalized conductance plot with Boltzmann fit is shown
-    below the I-V curve; when h∞ steady-state inactivation data is available
-    (the two-pulse Inactivation protocol), a normalized availability plot with
-    a decreasing Boltzmann fit is shown — in that case the I-V curve above it
-    is the same data before normalization.  When calcium dynamics were active,
-    the calcium transient summary is shown above the I-V curve.  Displays a
-    placeholder message when no data exists.
+    below the I-V curve.  When h∞ steady-state inactivation data is available
+    (the two-pulse Inactivation protocol, which has no I-V curve), a normalized
+    availability plot with a decreasing Boltzmann fit is shown.  When calcium
+    dynamics were active, the calcium transient summary is shown first.
+    Displays a placeholder message when no data exists.
 
     Returns:
         The full tab content as a flex column.
     """
     return rx.cond(
-        AnalysisState.has_iv_data | AnalysisState.has_ca_transient_metrics,
+        AnalysisState.has_iv_data
+        | AnalysisState.has_inactivation_data
+        | AnalysisState.has_ca_transient_metrics,
         rx.scroll_area(
             rx.flex(
                 rx.cond(

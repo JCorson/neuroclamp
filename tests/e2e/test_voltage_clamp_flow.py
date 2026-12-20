@@ -170,14 +170,14 @@ async def test_steady_state_inactivation_preset_populates_inactivation_data(
     assert len(inact["prepulse_voltages"]) > 1
 
 
-async def test_steady_state_inactivation_preset_skips_gv_and_tau_v(
+async def test_steady_state_inactivation_preset_skips_iv_gv_and_tau_v(
     state_tree: StateTree,
 ) -> None:
-    """The Inactivation protocol does not populate g-V or τ-V data.
+    """The Inactivation protocol does not populate I-V, g-V or τ-V data.
 
-    Those analyses treat the swept command voltage as the test voltage, which
+    Those analyses treat the swept command voltage as the step voltage, which
     is false for the two-pulse protocol (the swept voltage is the conditioning
-    prepulse), so the sweep executor skips them.
+    prepulse), so they reject the run.
     """
     await run_flow(
         state_tree,
@@ -185,6 +185,7 @@ async def test_steady_state_inactivation_preset_skips_gv_and_tau_v(
         protocol_preset=STEADY_STATE_INACTIVATION,
     )
 
+    assert state_tree.analysis.iv_data == {}
     assert state_tree.analysis.gv_data == {}
     assert state_tree.analysis.tau_v_data == {}
 

@@ -1197,11 +1197,11 @@ def test_figure_js_omits_hover_readout_for_single_sweep() -> None:
 
 
 # ---------------------------------------------------------------------------
-# _build_protocols label generation
+# _labeled_sweeps label generation
 # ---------------------------------------------------------------------------
 
 
-def test_build_protocols_single_sweep_current_clamp_has_empty_label() -> None:
+def test_labeled_sweeps_single_sweep_current_clamp_has_empty_label() -> None:
     """Single-sweep current clamp protocol returns an empty sweep label."""
     ps = _make_protocol_state()
     ps.clamp_mode = "Current Clamp"
@@ -1209,12 +1209,12 @@ def test_build_protocols_single_sweep_current_clamp_has_empty_label() -> None:
     ps.min_stimulus = 10.0
     ps.max_stimulus = 10.0
     ps.stimulus_step = 0.0
-    result = ps._build_protocols()
+    result = ps._labeled_sweeps(ps._build_protocol())
     assert len(result) == 1
     assert result[0][1] == ""
 
 
-def test_build_protocols_multi_sweep_current_clamp_labels_contain_unit() -> None:
+def test_labeled_sweeps_multi_sweep_current_clamp_labels_contain_unit() -> None:
     """Multi-sweep current clamp Step protocol labels include µA/cm² unit."""
     ps = _make_protocol_state()
     ps.clamp_mode = "Current Clamp"
@@ -1222,7 +1222,7 @@ def test_build_protocols_multi_sweep_current_clamp_labels_contain_unit() -> None
     ps.min_stimulus = 0.0
     ps.max_stimulus = 10.0
     ps.stimulus_step = 5.0
-    result = ps._build_protocols()
+    result = ps._labeled_sweeps(ps._build_protocol())
     # 0 to 10 in steps of 5 → [0, 5, 10] = 3 sweeps
     assert len(result) == 3
     for _arr, label in result:
@@ -1230,7 +1230,7 @@ def test_build_protocols_multi_sweep_current_clamp_labels_contain_unit() -> None
         assert "µA/cm²" in label
 
 
-def test_build_protocols_multi_sweep_current_clamp_label_values() -> None:
+def test_labeled_sweeps_multi_sweep_current_clamp_label_values() -> None:
     """Multi-sweep current clamp labels match the actual stimulus values."""
     ps = _make_protocol_state()
     ps.clamp_mode = "Current Clamp"
@@ -1238,12 +1238,12 @@ def test_build_protocols_multi_sweep_current_clamp_label_values() -> None:
     ps.min_stimulus = 0.0
     ps.max_stimulus = 10.0
     ps.stimulus_step = 5.0
-    result = ps._build_protocols()
+    result = ps._labeled_sweeps(ps._build_protocol())
     labels = [label for _arr, label in result]
     assert labels == ["+0.0 µA/cm²", "+5.0 µA/cm²", "+10.0 µA/cm²"]
 
 
-def test_build_protocols_single_sweep_voltage_clamp_has_empty_label() -> None:
+def test_labeled_sweeps_single_sweep_voltage_clamp_has_empty_label() -> None:
     """Single-sweep voltage clamp protocol returns an empty sweep label."""
     ps = _make_protocol_state()
     ps.clamp_mode = "Voltage Clamp"
@@ -1251,12 +1251,12 @@ def test_build_protocols_single_sweep_voltage_clamp_has_empty_label() -> None:
     ps.min_stimulus = -70.0
     ps.max_stimulus = -70.0
     ps.stimulus_step = 0.0
-    result = ps._build_protocols()
+    result = ps._labeled_sweeps(ps._build_protocol())
     assert len(result) == 1
     assert result[0][1] == ""
 
 
-def test_build_protocols_multi_sweep_voltage_clamp_labels_contain_unit() -> None:
+def test_labeled_sweeps_multi_sweep_voltage_clamp_labels_contain_unit() -> None:
     """Multi-sweep voltage clamp Step protocol labels include mV unit."""
     ps = _make_protocol_state()
     ps.clamp_mode = "Voltage Clamp"
@@ -1264,7 +1264,7 @@ def test_build_protocols_multi_sweep_voltage_clamp_labels_contain_unit() -> None
     ps.min_stimulus = -40.0
     ps.max_stimulus = 40.0
     ps.stimulus_step = 20.0
-    result = ps._build_protocols()
+    result = ps._labeled_sweeps(ps._build_protocol())
     # -40 to +40 in steps of 20 → 5 sweeps
     assert len(result) == 5
     for _arr, label in result:
@@ -1272,7 +1272,7 @@ def test_build_protocols_multi_sweep_voltage_clamp_labels_contain_unit() -> None
         assert "mV" in label
 
 
-def test_build_protocols_multi_sweep_voltage_clamp_label_values() -> None:
+def test_labeled_sweeps_multi_sweep_voltage_clamp_label_values() -> None:
     """Multi-sweep voltage clamp labels match the actual voltage step values."""
     ps = _make_protocol_state()
     ps.clamp_mode = "Voltage Clamp"
@@ -1280,10 +1280,23 @@ def test_build_protocols_multi_sweep_voltage_clamp_label_values() -> None:
     ps.min_stimulus = -40.0
     ps.max_stimulus = 40.0
     ps.stimulus_step = 40.0
-    result = ps._build_protocols()
+    result = ps._labeled_sweeps(ps._build_protocol())
     # -40 to +40 in steps of 40 → [-40, 0, +40] = 3 sweeps
     labels = [label for _arr, label in result]
     assert labels == ["-40 mV", "+0 mV", "+40 mV"]
+
+
+def test_labeled_sweeps_inactivation_labels_name_the_prepulse() -> None:
+    """Inactivation sweeps are labeled with their conditioning prepulse."""
+    ps = _make_protocol_state()
+    ps.clamp_mode = "Voltage Clamp"
+    ps.protocol_type = "Inactivation"
+    ps.min_stimulus = -100.0
+    ps.max_stimulus = -60.0
+    ps.stimulus_step = 20.0
+    result = ps._labeled_sweeps(ps._build_protocol())
+    labels = [label for _arr, label in result]
+    assert labels == ["-100 mV prepulse", "-80 mV prepulse", "-60 mV prepulse"]
 
 
 # ---------------------------------------------------------------------------

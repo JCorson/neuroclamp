@@ -20,7 +20,7 @@ def test_iv_curve_integration_hh_neuron(hh_model):
     """
     pre_ms, stim_ms, post_ms = 5.0, 30.0, 5.0
     min_v, max_v, step_v = -80.0, 60.0, 20.0
-    protocol_2d = neuroclamp.build_voltage_protocol(
+    protocol = neuroclamp.build_voltage_protocol(
         "Step",
         sampling_frequency=40_000,
         pre_stimulus_duration=pre_ms,
@@ -30,15 +30,13 @@ def test_iv_curve_integration_hh_neuron(hh_model):
         min_stimulus=min_v,
         max_stimulus=max_v,
         stimulus_step=step_v,
-    ).stimulus
+    )
     n_steps = round((max_v - min_v) / step_v) + 1
     voltage_steps = list(np.linspace(min_v, max_v, n_steps))
-    protocols = [protocol_2d[i] for i in range(protocol_2d.shape[0])]
 
-    results = list(neuroclamp.simulate_voltage_clamp(hh_model, np.stack(protocols)))
-    time = results[0]["time"]
-    currents = [r["Itotal"] for r in results]
-    iv = analyze_iv(time, currents, voltage_steps, pre_ms, pre_ms + stim_ms)
+    results = neuroclamp.simulate_voltage_clamp(hh_model, protocol.stimulus)
+    run = neuroclamp.ClampRun(neuron=hh_model, protocol=protocol, results=results)
+    iv = analyze_iv(run)
 
     # Should have one entry per voltage step, sorted
     assert len(iv.points) == len(voltage_steps)

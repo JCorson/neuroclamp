@@ -90,7 +90,7 @@ _STEP_RANGE_VC: list[tuple[str, str]] = [
 _HOLDING_VC: list[tuple[str, str]] = [("holding_voltage", "holding_voltage_mV")]
 
 #: Stimulus parameters (beyond the timing fields) that
-#: :meth:`ProtocolState._build_protocols` actually feeds each protocol, as
+#: :meth:`ProtocolState._build_protocol` actually feeds each protocol, as
 #: ``(ProtocolState field, export key)`` pairs with the unit in the key.
 _PROTOCOL_EXPORT_FIELDS: dict[tuple[str, str], list[tuple[str, str]]] = {
     (CURRENT_CLAMP, "Step"): _STEP_RANGE_CC,
@@ -796,7 +796,7 @@ class SimulationState(rx.State):
                     ptype = proto_st.protocol_type
                     neuron_st = await self.get_state(NeuronState)
                     neuron = neuron_st._build_neuron()
-                    stimulus = proto_st._build_protocols()[0][0]
+                    stimulus = proto_st._build_protocol().stimulus[0]
                     neuron_preset = neuron_st.active_neuron_type
                     protocol_preset = proto_st.active_protocol_preset
                     export_params = _protocol_export_params(proto_st)
@@ -939,7 +939,8 @@ class SimulationState(rx.State):
             mode = proto_st.clamp_mode
             ptype = proto_st.protocol_type
             try:
-                protocols = proto_st._build_protocols()
+                protocol = proto_st._build_protocol()
+                protocols = proto_st._labeled_sweeps(protocol)
             except ValueError as exc:
                 logger.exception("Simulation error: %s", exc)
                 self.error_message = str(exc)
@@ -969,6 +970,7 @@ class SimulationState(rx.State):
                 None,
                 _compute_simulation,
                 neuron,
+                protocol,
                 protocols,
                 mode,
                 stored_traces_snap,

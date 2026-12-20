@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from scipy.optimize import curve_fit
 
+from neuroclamp import ClampProtocol, build_voltage_protocol
 from neuroclamp.analysis.tau_v import (
     _MAXFEV,
     _TAU_FLOOR_MS,
@@ -28,6 +29,7 @@ from neuroclamp.analysis.tau_v import (
     single_exp_decay,
     single_exp_rise,
 )
+from tests._vc_runs import make_vc_run
 
 # ---------------------------------------------------------------------------
 # Model functions
@@ -721,41 +723,119 @@ def test_compute_tau_v_point_double_exp_rejected_when_marginal():
 # ---------------------------------------------------------------------------
 
 
-def test_analyze_tau_v_sorts_points_by_voltage():
-    """analyze_tau_v sorts its output ascending by voltage_step."""
-    t, i = _make_synth_sweep()
-    voltages = [40.0, -20.0, 0.0]
-    currents = [i, i, i]
-    result = analyze_tau_v(t, currents, voltages, 5.0, 105.0)
-    assert result.voltage_steps == [-20.0, 0.0, 40.0]
+def _tau_v_protocol(**overrides: float) -> ClampProtocol:
+    """Build a voltage-step family whose step window is (5, 105) ms.
+
+    Args:
+        **overrides: Builder parameters to change.
+
+    Returns:
+        The protocol record, with steps at -40 and -20 mV.
+    """
+    params = {
+        "pre_stimulus_duration": 5.0,
+        "stimulus_duration": 100.0,
+        "post_stimulus_duration": 5.0,
+        "min_stimulus": -40.0,
+        "max_stimulus": -20.0,
+        "stimulus_step": 20.0,
+    }
+    params.update(overrides)
+    return build_voltage_protocol("Step", **params)
+
+
+def _synth_trace(time: np.ndarray, level: float) -> np.ndarray:
+    """Sample :func:`_make_synth_sweep` on a run's time axis.
+
+    Args:
+        time: Time axis in ms.
+        level: The sweep's step voltage in mV; unused.
+
+    Returns:
+        Current in µA/cm² with τ_activation 0.5 ms and τ_inactivation 8 ms.
+    """
+    t, i = _make_synth_sweep(rise_tau=0.5, decay_tau=8.0, sample_freq_khz=40.0)
+    return np.interp(time, t, i)
+
+
+def test_analyze_tau_v_fits_each_sweep_at_its_step_level():
+    """Each sweep is fitted in the stimulus window and reported at its level."""
+    run = make_vc_run(_tau_v_protocol(), _synth_trace)
+
+    result = analyze_tau_v(run)
+
+    assert result.voltage_steps == pytest.approx([-40.0, -20.0])
+    assert result.tau_activation_values == pytest.approx([0.5, 0.5], rel=0.1)
+    assert result.tau_inactivation_values == pytest.approx([8.0, 8.0], rel=0.1)
 
 
 def test_analyze_tau_v_handles_mixed_success_and_failure():
-    """One sweep with failed activation does not affect successful sweeps."""
-    t_good, i_good = _make_synth_sweep(rise_tau=0.5, decay_tau=8.0)
-    # Sweep with a flat trace (no rise, no decay) → both taus None
-    t_bad = t_good
-    i_bad = np.full_like(t_bad, -2.0)
-    voltages = [-40.0, -20.0]
-    result = analyze_tau_v(t_good, [i_bad, i_good], voltages, 5.0, 105.0)
+    """One sweep with failed fits does not affect a successful sweep."""
+
+    def trace(time: np.ndarray, level: float) -> np.ndarray:
+        """Give the -40 mV sweep a flat current and the other a fittable one.
+
+        Args:
+            time: Time axis in ms.
+            level: The sweep's step voltage in mV.
+
+        Returns:
+            Current in µA/cm².
+        """
+        if level == -40.0:
+            return np.full_like(time, -2.0)
+        return _synth_trace(time, level)
+
+    result = analyze_tau_v(make_vc_run(_tau_v_protocol(), trace))
+
     points_by_v = {p.voltage_step: p for p in result.points}
     assert points_by_v[-20.0].tau_activation_ms is not None
     assert points_by_v[-40.0].tau_inactivation_ms is None
 
 
-def test_analyze_tau_v_empty_currents_returns_empty_result():
-    """analyze_tau_v with no sweeps returns an empty result without raising."""
-    t = np.linspace(0.0, 10.0, 101)
-    result = analyze_tau_v(t, [], [], 0.0, 10.0)
-    assert result.points == []
-    assert result.voltage_steps == []
+def test_analyze_tau_v_fit_inactivation_false_skips_decay_fits():
+    """Turning off the inactivation fits leaves only activation taus."""
+    run = make_vc_run(_tau_v_protocol(), _synth_trace)
+
+    result = analyze_tau_v(run, fit_inactivation=False)
+
+    assert result.tau_inactivation_values == [None, None]
+    assert all(tau is not None for tau in result.tau_activation_values)
 
 
 def test_tau_v_result_property_lists_match_points():
     """The convenience properties on TauVAnalysisResult agree with .points."""
-    t, i = _make_synth_sweep(rise_tau=0.5, decay_tau=8.0)
-    voltages = [-40.0, -20.0]
-    result = analyze_tau_v(t, [i, i], voltages, 5.0, 105.0)
+    result = analyze_tau_v(make_vc_run(_tau_v_protocol(), _synth_trace))
     assert len(result.tau_activation_values) == 2
     assert len(result.tau_inactivation_values) == 2
     assert len(result.tau_inactivation_slow_values) == 2
+
+
+@pytest.mark.parametrize(
+    ("protocol", "message"),
+    [
+        (
+            build_voltage_protocol(
+                "Inactivation",
+                min_stimulus=-100.0,
+                max_stimulus=-40.0,
+                stimulus_step=20.0,
+            ),
+            "not an Inactivation run",
+        ),
+        (_tau_v_protocol(min_stimulus=-20.0), "at least 2 sweeps"),
+        (_tau_v_protocol(stimulus_duration=0.5), "at least 1 ms"),
+    ],
+    ids=["inactivation", "one-sweep", "short-step"],
+)
+def test_analyze_tau_v_rejects_a_run_it_cannot_measure(
+    protocol: ClampProtocol, message: str
+):
+    """A run of the wrong protocol, one sweep or a too-short step raises.
+
+    Args:
+        protocol: The protocol of the rejected run.
+        message: Pattern the error message must match.
+    """
+    with pytest.raises(ValueError, match=message):
+        analyze_tau_v(make_vc_run(protocol))

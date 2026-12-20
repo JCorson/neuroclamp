@@ -18,10 +18,12 @@ import os
 import numpy as np
 import pytest
 
+from neuroclamp import build_voltage_protocol
 from neuroclamp.analysis.ap_metrics import APAnalysisResult, SpikeMetrics
 from neuroclamp.analysis.burst_metrics import BurstAnalysisResult
 from neuroclamp.analysis.calcium_transients import CalciumTransient
 from neuroclamp.constants import CURRENT_CLAMP, VOLTAGE_CLAMP
+from tests._vc_runs import make_vc_run
 
 # Reflex's metaclass and instance guards both require a testing environment.
 os.environ.setdefault("PYTEST_CURRENT_TEST", "test_simulation_helpers.py::setup")
@@ -31,9 +33,12 @@ from neuroclamp_ui.state._analysis_format import (  # noqa: E402
     _build_phase_plane_data,
     _compute_burst_data,
     _compute_cc_multi_sweep_analysis,
+    _compute_gv_data,
+    _compute_inactivation_data,
     _compute_iv_data,
     _compute_multi_sweep_burst_data,
     _compute_multi_sweep_ca_transient_data,
+    _compute_tau_v_data,
     _fmt_optional,
     _format_ca_transient_dict,
     _serialize_burst_summary,
@@ -167,9 +172,9 @@ def _make_vc_sweep(label: str = "0 mV") -> Sweep:
         label: Sweep label.
 
     Returns:
-        A populated :class:`Sweep` in ``VOLTAGE_CLAMP`` mode.  The total
-        current shape (zero pre, peak inward 10–25 ms, steady-state 25–60
-        ms) matches :func:`neuroclamp.analyze_iv`'s default sample windows.
+        A populated :class:`Sweep` in ``VOLTAGE_CLAMP`` mode, with zero
+        current before 10 ms, a peak inward current from 10 to 25 ms and a
+        steady state from 25 to 60 ms.
     """
     n = 200
     time = np.linspace(0.0, 100.0, n)
@@ -404,34 +409,47 @@ def test_compute_cc_multi_sweep_step_count_mismatch_returns_empty_fi() -> None:
 
 
 # ---------------------------------------------------------------------------
-# _compute_iv_data — guards
+# Voltage-clamp analysis data — runs the analyses reject
 # ---------------------------------------------------------------------------
 
 
-def test_compute_iv_data_returns_empty_for_single_sweep() -> None:
-    """Fewer than 2 sweeps cannot produce an I-V curve."""
-    iv_data, iv_result = _compute_iv_data(
-        [_make_vc_sweep()],
-        min_stimulus=0.0,
-        max_stimulus=10.0,
-        stimulus_step=10.0,
-        pre_stimulus_duration=10.0,
-        stimulus_duration=50.0,
-    )
-    assert iv_data == {}
-    assert iv_result is None
+def _flat_inward(time: np.ndarray, level: float) -> np.ndarray:
+    """Give every sweep a constant inward current.
+
+    Args:
+        time: Time axis in ms.
+        level: The sweep's level; unused.
+
+    Returns:
+        Current of -1 µA/cm² throughout.
+    """
+    return np.full_like(time, -1.0)
 
 
-def test_compute_iv_data_returns_empty_on_step_count_mismatch() -> None:
-    """When sweep count does not match the derived step count, return empty."""
-    sweeps = [_make_vc_sweep("a"), _make_vc_sweep("b")]
-    iv_data, iv_result = _compute_iv_data(
-        sweeps,
-        min_stimulus=0.0,
-        max_stimulus=30.0,  # 4 steps with step=10 — mismatches the 2 sweeps.
-        stimulus_step=10.0,
-        pre_stimulus_duration=10.0,
-        stimulus_duration=50.0,
+def test_inactivation_run_gives_only_inactivation_data() -> None:
+    """An Inactivation run gives h∞ data and no I-V, G-V or τ-V data."""
+    protocol = build_voltage_protocol(
+        "Inactivation", min_stimulus=-100.0, max_stimulus=-40.0, stimulus_step=20.0
     )
-    assert iv_data == {}
-    assert iv_result is None
+    run = make_vc_run(protocol, _flat_inward)
+
+    assert _compute_iv_data(run) == {}
+    assert _compute_gv_data(run) == {}
+    assert _compute_tau_v_data(run) == {}
+    assert _compute_inactivation_data(run) != {}
+
+
+def test_step_shorter_than_one_millisecond_gives_no_iv_data() -> None:
+    """A step too short to reach a steady state gives no I-V data."""
+    protocol = build_voltage_protocol(
+        "Step",
+        stimulus_duration=0.5,
+        min_stimulus=-40.0,
+        max_stimulus=0.0,
+        stimulus_step=20.0,
+    )
+    run = make_vc_run(protocol, _flat_inward)
+
+    assert _compute_iv_data(run) == {}
+    assert _compute_gv_data(run) == {}
+    assert _compute_tau_v_data(run) == {}
