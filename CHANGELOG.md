@@ -93,7 +93,8 @@ listed under **Changed** or **Removed**.
   `PassiveProperties`. Where it returned `None`, it raises `ValueError` saying
   why no sweep can be measured: the run is not a current-clamp Step, has no
   baseline before the step, has a step shorter than 2 ms, injects no current,
-  fires spontaneously before the step, or fires with every step.
+  fires spontaneously before the step, or fires with every step. A `sweep`
+  that is a `bool` or not an integer raises `TypeError`.
 - `run_membrane_test()` returns `PassiveProperties`, never `None`.
 - **Breaking:** the voltage-clamp analyses take a `ClampRun` and read the step
   levels and the stimulus window from its protocol:

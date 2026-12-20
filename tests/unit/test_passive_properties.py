@@ -437,7 +437,7 @@ def test_rejects_a_sweep_out_of_range(hh_model: Neuron, sweep: int) -> None:
         sweep: The out-of-range index.
     """
     run = _rc_run(hh_model, _step_protocol(-2.0, 2.0))
-    with pytest.raises(ValueError, match="out of range for a run of 5 sweeps"):
+    with pytest.raises(ValueError, match="outside the run's 5 sweep"):
         analyze_passive_properties(run, sweep)
 
 
@@ -449,6 +449,29 @@ def test_rejects_a_given_depolarizing_sweep_that_fires_after_its_step(
     run = _rc_run(hh_model, _step_protocol(-2.0, 2.0), spikes={3: [end + 1.0]})
     with pytest.raises(ValueError, match=r"Sweep 3 \(1 µA/cm²\) fires with its step"):
         analyze_passive_properties(run, 3)
+
+
+@pytest.mark.parametrize("sweep", [True, 1.0])
+def test_rejects_a_sweep_that_is_not_an_integer(
+    hh_model: Neuron, sweep: object
+) -> None:
+    """A ``bool`` or a float is not taken as a sweep index.
+
+    Args:
+        hh_model: Neuron recorded by the run.
+        sweep: The non-integer index.
+    """
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0))
+    with pytest.raises(TypeError, match="sweep index must be an integer"):
+        analyze_passive_properties(run, cast("int", sweep))
+
+
+def test_reports_a_numpy_sweep_index_as_a_plain_int(hh_model: Neuron) -> None:
+    """A NumPy integer is accepted and stored as a builtin ``int``."""
+    run = _rc_run(hh_model, _step_protocol(-2.0, 2.0))
+    result = analyze_passive_properties(run, np.int64(4))
+    assert type(result.sweep_index) is int
+    assert result.sweep_index == 4
 
 
 def test_rejects_a_given_sweep_without_current(hh_model: Neuron) -> None:

@@ -15,11 +15,12 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, SupportsIndex
 
 import numpy as np
 from scipy.optimize import curve_fit
 
+from neuroclamp.analysis._run_checks import _check_sweep
 from neuroclamp.analysis._units import (
     CM2,
     KOHM_CM2,
@@ -448,7 +449,7 @@ def _measure_passive_sweep(
 
 def analyze_passive_properties(
     run: ClampRun,
-    sweep: int | None = None,
+    sweep: SupportsIndex | None = None,
     *,
     max_fit_window_ms: float = _MAX_FIT_WINDOW_MS,
 ) -> PassivePropertiesAnalysisResult:
@@ -494,6 +495,7 @@ def analyze_passive_properties(
         The properties, with the sweep measured and its current.
 
     Raises:
+        TypeError: If ``sweep`` is a ``bool`` or not an integer.
         ValueError: If the run is not a current-clamp Step, has no baseline
             before the step, or has a step shorter than 2 ms; if every sweep
             injects no current, fires spontaneously before its step or fires
@@ -588,7 +590,7 @@ def _disqualifying_spikes(
 def _passive_sweep(
     run: ClampRun,
     levels: tuple[float, ...],
-    sweep: int | None,
+    sweep: SupportsIndex | None,
     start_ms: float,
     end_ms: float,
 ) -> int:
@@ -606,15 +608,13 @@ def _passive_sweep(
         (see :func:`_disqualifying_spikes`).
 
     Raises:
+        TypeError: If ``sweep`` is a ``bool`` or not an integer.
         ValueError: If ``sweep`` is out of range, injects no current or fires;
             or, when ``sweep`` is ``None``, if no sweep injects current or
             every sweep that does fires.
     """
     if sweep is not None:
-        if not 0 <= sweep < len(levels):
-            raise ValueError(
-                f"Sweep {sweep} is out of range for a run of {len(levels)} sweeps."
-            )
+        sweep = _check_sweep(run, sweep)
         if levels[sweep] == 0.0:
             raise ValueError(
                 f"Sweep {sweep} injects no current, so it has no passive response."

@@ -281,7 +281,8 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   its current (`current_step`) and the `PassiveProperties`, and raises
   `ValueError` saying why when no sweep can be measured: the run is not a
   current-clamp Step, has no baseline before the step or a step shorter than
-  2 ms, fires spontaneously before the step, or fires with every step.
+  2 ms, fires spontaneously before the step, or fires with every step. A
+  `sweep` that is a `bool` or not an integer raises `TypeError`.
   `run_membrane_test` measures the passive
   membrane alone, with the voltage-gated channels removed, so it works for a
   cell that fires spontaneously.
