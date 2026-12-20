@@ -55,6 +55,9 @@ listed under **Changed** or **Removed**.
     can only show a pacemaker whose interval is shorter than the pre-stimulus
     period. It raises `ValueError` when there is no pre-stimulus period or
     current is injected before the stimulus.
+- `RheobaseEstimate`: the rheobase with the steps that bracket it, the weakest
+  firing step and the strongest silent step below it, and whether the neuron
+  fires spontaneously.
 - The `neuroclamp_agent` package, installed with the `agent` extra: tool
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.
@@ -154,6 +157,30 @@ listed under **Changed** or **Removed**.
   Presets are unchanged: their durations are whole numbers of samples.
 - **Breaking:** a sweep shorter than one sampling interval, or a ramp or chirp whose
   start and end round to the same sample, raises `ValueError`.
+- **Breaking:** `analyze_fi()` and `analyze_hyperpolarization()` take a
+  current-clamp `ClampRun` of current steps instead of arrays, levels and a
+  window, which they read from the run's protocol. They can reuse the run's
+  spike analysis (`ap_results=analyze_run_aps(run)`), and raise `ValueError`
+  for a run that is not a Step protocol, has fewer than two sweeps or has a
+  step of 0 ms. `analyze_hyperpolarization()` measures only the negative steps,
+  raises `ValueError` when there are none, and its result's
+  `fires_spontaneously` says whether a sweep fires before its step, so that
+  rebound counts include the neuron's own spikes.
+- **Breaking:** `compute_fi_point()` takes the sweep's `APAnalysisResult` in
+  place of `time` and `voltage`, and `compute_sag_point()` takes it after
+  `voltage`. For a trace, pass `analyze_aps(time, voltage)`.
+- **Breaking:** `FIPoint` and `SagPoint` have a `pre_stimulus_spike_count`
+  field, the spikes that cross threshold before the stimulus window; in
+  `FIPoint` it follows `spike_count`.
+- **Breaking:** `estimate_rheobase()` returns a `RheobaseEstimate` instead of a
+  number. Its `rheobase` is the weakest firing step as before, or `None` when no
+  step fires or the neuron fires spontaneously: a sweep fires before its
+  stimulus, or a step of zero or negative current fires.
+- `compute_sag_point()` raises `ValueError` when the step, or the part of it
+  used for the steady-state voltage, holds no samples.
+- In the app, the rheobase of a neuron that fires spontaneously, such as the
+  Purkinje neuron, shows "—" instead of the weakest firing step, for a
+  single sweep as for a family of steps.
 
 ### Removed
 

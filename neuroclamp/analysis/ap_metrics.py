@@ -353,3 +353,20 @@ def _empty_result() -> APAnalysisResult:
         mean_isi=None,
         firing_rate=None,
     )
+
+
+def _count_spikes_before(ap_result: APAnalysisResult, time_ms: float) -> int:
+    """Count the spikes that cross threshold before a time.
+
+    This is the test for spontaneous firing: a spike whose threshold time is
+    before the start of the stimulus window cannot have been evoked by it.
+    A spike that crosses threshold exactly at ``time_ms`` is not counted.
+
+    Args:
+        ap_result: The spike analysis of one sweep.
+        time_ms: The time before which spikes are counted (ms).
+
+    Returns:
+        The number of spikes with ``threshold_time < time_ms``.
+    """
+    return sum(s.threshold_time < time_ms for s in ap_result.spikes)

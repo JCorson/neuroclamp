@@ -202,6 +202,7 @@ def to_jsonable(value: object) -> Any:
         >>> point = FIPoint(
         ...     current_step=10.0,
         ...     spike_count=3,
+        ...     pre_stimulus_spike_count=0,
         ...     mean_firing_rate=25.0,
         ...     initial_firing_rate=40.0,
         ...     steady_state_firing_rate=float("nan"),

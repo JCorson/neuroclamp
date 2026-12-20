@@ -7,8 +7,8 @@ Modules:
     burst_metrics: Burst detection and burst-metric extraction.
     calcium_transients: Calcium transient detection and decay-τ fitting.
     derivatives: General-purpose derivative utilities (e.g. dV/dt).
-    fi_curve: F-I curve construction from current clamp multi-sweep results.
-    hyperpolarization: Sag and rebound analysis from hyperpolarization sweeps.
+    fi_curve: F-I curve and rheobase of a family of current steps.
+    hyperpolarization: Sag and rebound of a family of hyperpolarizing steps.
     impedance: Impedance-profile analysis from a chirp current-clamp run.
     inactivation: Steady-state inactivation (h∞) curve of a VC Inactivation run.
     iv_curve: I-V curve of a voltage-clamp Step run.
@@ -46,6 +46,7 @@ from .derivatives import compute_dvdt
 from .fi_curve import (
     FIAnalysisResult,
     FIPoint,
+    RheobaseEstimate,
     analyze_fi,
     compute_fi_point,
     estimate_rheobase,
@@ -178,6 +179,7 @@ __all__ = [
     "MEMBRANE_TEST_STEP_MS",
     "PassiveProperties",
     "PassivePropertiesAnalysisResult",
+    "RheobaseEstimate",
     "RunAPAnalysisResult",
     "RunBurstAnalysisResult",
     "RunSFAAnalysisResult",

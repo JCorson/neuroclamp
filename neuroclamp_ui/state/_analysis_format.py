@@ -14,8 +14,6 @@ from typing import Any
 import numpy as np
 
 import neuroclamp
-from neuroclamp.analysis.fi_curve import _fi_point_from_ap_result
-from neuroclamp.analysis.hyperpolarization import _sag_point_from_ap_result
 from neuroclamp.constants import CURRENT_CLAMP
 from neuroclamp_ui.sweep import Sweep
 
@@ -37,6 +35,35 @@ def _fmt_optional(value: "float | None", fmt: str) -> str:
         A formatted string or ``"—"`` when value is None.
     """
     return f"{value:{fmt}}" if value is not None else "—"
+
+
+def _single_sweep_rheobase(
+    ap_result: "neuroclamp.APAnalysisResult",
+    current_step: float,
+    stim_start: float,
+    stim_end: float,
+) -> str:
+    """Format the rheobase readout of a single current-clamp sweep.
+
+    One sweep only bounds the rheobase from above: a sweep that fires puts it at
+    or below the sweep's step. A neuron that fires spontaneously has no
+    rheobase, judged as for a family by :func:`neuroclamp.estimate_rheobase`.
+
+    Args:
+        ap_result: The sweep's spike analysis.
+        current_step: The sweep's step amplitude (µA/cm²).
+        stim_start: Start of the stimulus window (ms).
+        stim_end: End of the stimulus window (ms).
+
+    Returns:
+        ``"≤ <step>"`` when the sweep fires, or an em-dash when it does not
+        fire or the neuron fires spontaneously.
+    """
+    point = neuroclamp.compute_fi_point(ap_result, current_step, stim_start, stim_end)
+    estimate = neuroclamp.estimate_rheobase(neuroclamp.FIAnalysisResult(points=[point]))
+    if ap_result.spike_count == 0 or estimate.fires_spontaneously:
+        return "—"
+    return f"≤ {current_step:.2f}"
 
 
 def _format_spike_dict(index: int, spike: "neuroclamp.SpikeMetrics") -> dict[str, Any]:
@@ -681,7 +708,7 @@ def _compute_cc_multi_sweep_analysis(
     if is_hyperpolarizing:
         time_arr = sweeps[0].time
         sag_points: list[neuroclamp.SagPoint] = [
-            _sag_point_from_ap_result(
+            neuroclamp.compute_sag_point(
                 time_arr,
                 s.voltage,
                 ap_result,
@@ -701,13 +728,13 @@ def _compute_cc_multi_sweep_analysis(
         return ap_metrics, ap_summary, {}, sfa_data, hyp_data
 
     fi_points: list[neuroclamp.FIPoint] = [
-        _fi_point_from_ap_result(ap_result, i_step, stim_start, stim_end)
+        neuroclamp.compute_fi_point(ap_result, i_step, stim_start, stim_end)
         for ap_result, i_step in zip(per_sweep_ap, current_steps)
     ]
 
     fi_points.sort(key=lambda p: p.current_step)
     fi_result = neuroclamp.FIAnalysisResult(points=fi_points)
-    rheobase = neuroclamp.estimate_rheobase(fi_result)
+    rheobase = neuroclamp.estimate_rheobase(fi_result).rheobase
     fi_data: dict[str, Any] = {
         "current_steps": fi_result.current_steps,
         "mean_firing_rates": fi_result.mean_firing_rates,

@@ -1,20 +1,30 @@
-"""F-I curve analysis for current clamp multi-sweep simulations.
+"""F-I curve analysis of a family of current steps.
 
-Provides functions to detect spikes and compute firing rates from each current
-step of a multi-sweep current clamp experiment and assemble the results into
-an :class:`FIAnalysisResult`.
+:func:`analyze_fi` scores every sweep of a current-clamp
+:class:`~neuroclamp.ClampRun` with :func:`compute_fi_point`, taking the stimulus
+window and step amplitudes from the run's protocol, and
+:func:`estimate_rheobase` brackets the rheobase from the result.
 
 Data classes:
     FIPoint: Per-step firing rate measurement record.
     FIAnalysisResult: Aggregated F-I analysis output.
+    RheobaseEstimate: The rheobase and the steps that bracket it.
 """
 
+from __future__ import annotations
+
 import dataclasses
+from typing import TYPE_CHECKING
 
 import numpy as np
 
+from neuroclamp.analysis._run_checks import _require_step_family
 from neuroclamp.analysis._units import HZ, UA_PER_CM2, UNITLESS
-from neuroclamp.analysis.ap_metrics import APAnalysisResult, analyze_aps
+from neuroclamp.analysis.ap_metrics import APAnalysisResult, _count_spikes_before
+from neuroclamp.analysis.run_spikes import RunAPAnalysisResult, _every_sweep_aps
+
+if TYPE_CHECKING:
+    from neuroclamp.runs import ClampRun
 
 
 @dataclasses.dataclass(frozen=True)
@@ -24,6 +34,9 @@ class FIPoint:
     Attributes:
         current_step: Injected current amplitude during the step (µA/cm²).
         spike_count: Number of spikes detected within the stimulus window.
+        pre_stimulus_spike_count: Number of spikes that cross threshold before
+            the stimulus window. With no current injected before the step,
+            and a run that starts at rest, these are spontaneous.
         mean_firing_rate: Mean firing rate in Hz (``1000 / mean_ISI``), or
             ``None`` when fewer than two spikes were detected.
         initial_firing_rate: Initial firing rate in Hz (``1000 / first_ISI``),
@@ -35,6 +48,7 @@ class FIPoint:
 
     current_step: float = dataclasses.field(metadata=UA_PER_CM2)
     spike_count: int = dataclasses.field(metadata=UNITLESS)
+    pre_stimulus_spike_count: int = dataclasses.field(metadata=UNITLESS)
     mean_firing_rate: float | None = dataclasses.field(metadata=HZ)
     initial_firing_rate: float | None = dataclasses.field(metadata=HZ)
     steady_state_firing_rate: float | None = dataclasses.field(metadata=HZ)
@@ -77,13 +91,43 @@ class FIAnalysisResult:
         return [p.steady_state_firing_rate for p in self.points]
 
 
-def _fi_point_from_ap_result(
+@dataclasses.dataclass(frozen=True)
+class RheobaseEstimate:
+    """The rheobase of an F-I family and the steps that bracket it.
+
+    For a neuron that does not fire spontaneously, the rheobase lies in
+    ``(highest_silent_step, lowest_firing_step]``. For one that does, the
+    steps are still reported, but a step may be silent only because it
+    hyperpolarized the neuron, so they bracket no threshold.
+
+    Attributes:
+        rheobase: The estimated rheobase (µA/cm²), equal to
+            ``lowest_firing_step``, or ``None`` when no step fires or the
+            neuron fires spontaneously.
+        lowest_firing_step: The weakest step with a spike in its stimulus
+            window (µA/cm²), or ``None`` when no step fires.
+        highest_silent_step: The strongest silent step below
+            ``lowest_firing_step`` (µA/cm²); when no step fires, the
+            strongest step tested. ``None`` when the weakest step tested
+            already fires, so the rheobase may lie below the tested range.
+        fires_spontaneously: ``True`` when the neuron fires with no injected
+            current: a sweep has a spike before its stimulus window, or a step
+            of zero or negative current fires.
+    """
+
+    rheobase: float | None = dataclasses.field(metadata=UA_PER_CM2)
+    lowest_firing_step: float | None = dataclasses.field(metadata=UA_PER_CM2)
+    highest_silent_step: float | None = dataclasses.field(metadata=UA_PER_CM2)
+    fires_spontaneously: bool
+
+
+def compute_fi_point(
     ap_result: APAnalysisResult,
     current_step: float,
     stim_start_ms: float,
     stim_end_ms: float,
 ) -> FIPoint:
-    """Build an FIPoint from a pre-computed APAnalysisResult.
+    """Compute F-I metrics for one current step from its detected spikes.
 
     Restricts the analysis to spikes whose threshold time falls within the
     stimulus window ``[stim_start_ms, stim_end_ms]`` and derives firing rates
@@ -94,27 +138,34 @@ def _fi_point_from_ap_result(
     - Steady-state firing rate: ``1000 / ISIs[-1]`` (last ISI)
 
     All three rates are ``None`` when fewer than two in-window spikes are
-    detected.
+    detected. Spikes whose threshold time is before ``stim_start_ms`` are
+    counted in ``pre_stimulus_spike_count``.
+
+    For a voltage trace, detect its spikes first:
+    ``compute_fi_point(analyze_aps(time, voltage), ...)``.
 
     Args:
-        ap_result: Pre-computed AP analysis result for this sweep.
+        ap_result: The spike analysis of the sweep, from
+            :func:`~neuroclamp.analysis.analyze_aps`.
         current_step: Injected current amplitude during the step (µA/cm²).
         stim_start_ms: Start of the stimulus window in ms.
         stim_end_ms: End of the stimulus window in ms.
 
     Returns:
-        An :class:`FIPoint` with spike count and firing rate measurements for
+        An :class:`FIPoint` with spike counts and firing rate measurements for
         this current step.
     """
     in_window = [
         s for s in ap_result.spikes if stim_start_ms <= s.threshold_time <= stim_end_ms
     ]
     spike_count = len(in_window)
+    pre_stimulus_spike_count = _count_spikes_before(ap_result, stim_start_ms)
 
     if spike_count < 2:
         return FIPoint(
             current_step=current_step,
             spike_count=spike_count,
+            pre_stimulus_spike_count=pre_stimulus_spike_count,
             mean_firing_rate=None,
             initial_firing_rate=None,
             steady_state_firing_rate=None,
@@ -126,87 +177,99 @@ def _fi_point_from_ap_result(
     return FIPoint(
         current_step=current_step,
         spike_count=spike_count,
+        pre_stimulus_spike_count=pre_stimulus_spike_count,
         mean_firing_rate=1000.0 / float(np.mean(isis)),
         initial_firing_rate=1000.0 / isis[0],
         steady_state_firing_rate=1000.0 / isis[-1],
     )
 
 
-def compute_fi_point(
-    time: np.ndarray,
-    voltage: np.ndarray,
-    current_step: float,
-    stim_start_ms: float,
-    stim_end_ms: float,
-) -> FIPoint:
-    """Compute F-I metrics for a single current step sweep.
+def estimate_rheobase(fi_result: FIAnalysisResult) -> RheobaseEstimate:
+    """Estimate the rheobase from F-I analysis results, with its bracket.
 
-    Detects spikes using :func:`~neuroclamp.analysis.ap_metrics.analyze_aps`
-    and delegates to :func:`_fi_point_from_ap_result` for the rate computation.
+    The rheobase is the minimum injected current that elicits at least one
+    action potential. It is identified as the lowest current step with a
+    non-zero spike count in the stimulus window; a single spike qualifies even
+    though it gives no ISI-derived firing rate. The true rheobase lies between
+    the highest silent step below it and that step, so the estimate is only as
+    precise as the spacing of the steps.
+
+    A neuron that fires spontaneously has no rheobase: it fires with no
+    injected current. It is reported as spontaneous when any sweep has a spike
+    before its stimulus window, or when a step of zero or negative current
+    fires. Start the run at rest (see :func:`~neuroclamp.start_at_rest`): a
+    run that starts away from rest can fire at onset, and that spike would
+    hide the rheobase.
+
+    Steps above the lowest firing step are ignored, so a curve that falls
+    silent again at strong currents (depolarization block) does not change the
+    estimate.
 
     Args:
-        time: Time axis array in ms.
-        voltage: Membrane voltage array in mV, same length as ``time``.
-        current_step: Injected current amplitude during the step (µA/cm²).
-        stim_start_ms: Start of the stimulus window in ms.
-        stim_end_ms: End of the stimulus window in ms.
+        fi_result: F-I analysis result. Points may be in any order.
 
     Returns:
-        An :class:`FIPoint` with spike count and firing rate measurements for
-        this current step.
+        A :class:`RheobaseEstimate`. Its ``rheobase`` is ``None`` when no step
+        fires or the neuron fires spontaneously; when no step fires,
+        ``highest_silent_step`` is the strongest step tested.
     """
-    return _fi_point_from_ap_result(
-        analyze_aps(time, voltage), current_step, stim_start_ms, stim_end_ms
+    points = sorted(fi_result.points, key=lambda p: p.current_step)
+    firing = [p.current_step for p in points if p.spike_count >= 1]
+    lowest_firing = firing[0] if firing else None
+    silent_below = [
+        p.current_step
+        for p in points
+        if p.spike_count == 0
+        and (lowest_firing is None or p.current_step < lowest_firing)
+    ]
+    highest_silent = silent_below[-1] if silent_below else None
+    fires_spontaneously = any(p.pre_stimulus_spike_count > 0 for p in points) or (
+        lowest_firing is not None and lowest_firing <= 0.0
+    )
+    return RheobaseEstimate(
+        rheobase=None if fires_spontaneously else lowest_firing,
+        lowest_firing_step=lowest_firing,
+        highest_silent_step=highest_silent,
+        fires_spontaneously=fires_spontaneously,
     )
 
 
-def estimate_rheobase(fi_result: FIAnalysisResult) -> float | None:
-    """Estimate the rheobase from F-I analysis results.
-
-    The rheobase is the minimum injected current that elicits at least one
-    action potential.  It is identified as the lowest current step with a
-    non-zero spike count.  A single spike qualifies as suprathreshold even
-    though it produces no ISI-derived firing rate.
-
-    Args:
-        fi_result: F-I analysis result.  Points may be in any order.
-
-    Returns:
-        The rheobase current in µA/cm² (the ``current_step`` of the first
-        :class:`FIPoint` with ``spike_count >= 1``), or ``None`` when no
-        sweep produced a spike.
-    """
-    spiking = [p.current_step for p in fi_result.points if p.spike_count >= 1]
-    return min(spiking) if spiking else None
-
-
 def analyze_fi(
-    time: np.ndarray,
-    voltages: list[np.ndarray],
-    current_steps: list[float],
-    stim_start_ms: float,
-    stim_end_ms: float,
+    run: ClampRun,
+    *,
+    ap_results: RunAPAnalysisResult | None = None,
 ) -> FIAnalysisResult:
-    """Compute F-I curve from a multi-sweep current clamp simulation.
+    """Compute the F-I curve of a family of current steps.
 
-    Calls :func:`compute_fi_point` for each sweep and assembles the results,
-    sorted in ascending order of current step.
+    The stimulus window and each sweep's step amplitude come from the run's
+    protocol, and :func:`compute_fi_point` scores each sweep. Pass the run's
+    spike analysis as ``ap_results`` to reuse it; to detect spikes with other
+    thresholds, pass ``analyze_run_aps(run, dvdt_threshold=...)``.
+
+    A family of only negative steps is accepted and gives a silent curve; use
+    :func:`~neuroclamp.analysis.analyze_hyperpolarization` for those.
 
     Args:
-        time: Shared time axis in ms (same for all sweeps).
-        voltages: List of membrane voltage arrays (mV), one per sweep.
-        current_steps: Injected current amplitude (µA/cm²) for each sweep,
-            parallel to ``voltages``.
-        stim_start_ms: Start of the stimulus window in ms.
-        stim_end_ms: End of the stimulus window in ms.
+        run: A current-clamp run of a Step protocol with at least two sweeps.
+        ap_results: The run's spike analysis from
+            :func:`~neuroclamp.analysis.analyze_run_aps` over every sweep, or
+            ``None`` to detect spikes with its default thresholds.
 
     Returns:
-        An :class:`FIAnalysisResult` with per-step measurements sorted by
-        current amplitude.
+        An :class:`FIAnalysisResult` with one point per sweep, sorted by
+        current amplitude. Pass it to :func:`estimate_rheobase` for the
+        rheobase.
+
+    Raises:
+        ValueError: If the run is not a current-clamp Step run, has fewer than
+            two sweeps or a step with no duration, or ``ap_results`` does not
+            cover every sweep of the run in order.
     """
+    levels = _require_step_family(run, "An F-I curve")
+    start, end = run.protocol.stimulus_window_ms
+    per_sweep = _every_sweep_aps(run, ap_results)
     points = [
-        compute_fi_point(time, voltage, i_step, stim_start_ms, stim_end_ms)
-        for voltage, i_step in zip(voltages, current_steps)
+        compute_fi_point(ap, level, start, end) for ap, level in zip(per_sweep, levels)
     ]
     points.sort(key=lambda p: p.current_step)
     return FIAnalysisResult(points=points)

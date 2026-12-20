@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, SupportsIndex, cast
 from neuroclamp.constants import CURRENT_CLAMP
 from neuroclamp.protocols.clamp_protocol import (
     ClampProtocol,
+    CurrentStepProtocol,
     InactivationProtocol,
     VoltageStepProtocol,
 )
@@ -203,3 +204,26 @@ def _step_levels(run: ClampRun) -> tuple[float, ...]:
         The level of each sweep, in sweep order.
     """
     return cast("tuple[float, ...]", run.protocol.step_levels)
+
+
+def _require_step_family(run: ClampRun, analysis: str) -> tuple[float, ...]:
+    """Check that a run is a family of current steps and return its levels.
+
+    Args:
+        run: The run to check.
+        analysis: The analysis, as the subject of the message (for example
+            ``"An F-I curve"``).
+
+    Returns:
+        The step amplitude of each sweep (µA/cm²), in sweep order.
+
+    Raises:
+        ValueError: If the run is not a current-clamp Step run, has fewer than
+            two sweeps, or its step has no duration.
+    """
+    _require_protocol(run, CurrentStepProtocol, analysis)
+    _require_sweeps(run, 2, analysis)
+    start, end = run.protocol.stimulus_window_ms
+    if end <= start:
+        raise ValueError(f"{analysis} needs a step, but the step has no duration.")
+    return _step_levels(run)

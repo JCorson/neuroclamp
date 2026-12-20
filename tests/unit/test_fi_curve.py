@@ -1,7 +1,7 @@
 """Unit tests for neuroclamp.analysis.fi_curve.
 
 Covers compute_fi_point, analyze_fi, and estimate_rheobase with synthetic
-voltage traces and edge cases.
+voltage traces, hand-built runs and edge cases.
 Integration tests against real HH simulations live in
 tests/integration/test_fi_curve_simulation.py.
 """
@@ -9,13 +9,23 @@ tests/integration/test_fi_curve_simulation.py.
 import numpy as np
 import pytest
 
+from neuroclamp import (
+    ClampProtocol,
+    Neuron,
+    analyze_run_aps,
+    build_current_protocol,
+    build_voltage_protocol,
+)
+from neuroclamp.analysis.ap_metrics import analyze_aps
 from neuroclamp.analysis.fi_curve import (
     FIAnalysisResult,
     FIPoint,
+    RheobaseEstimate,
     analyze_fi,
     compute_fi_point,
     estimate_rheobase,
 )
+from tests._runs import run_with_spikes
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -71,7 +81,9 @@ def _make_spike_voltage(
 
 
 def _make_fi_result(
-    spike_counts: list[int], current_steps: list[float]
+    spike_counts: list[int],
+    current_steps: list[float],
+    pre_stimulus_spike_counts: list[int] | None = None,
 ) -> FIAnalysisResult:
     """Build a synthetic FIAnalysisResult with given spike counts and current steps.
 
@@ -81,19 +93,26 @@ def _make_fi_result(
     Args:
         spike_counts: Number of spikes for each point, parallel to current_steps.
         current_steps: Injected current amplitude for each point (µA/cm²).
+        pre_stimulus_spike_counts: Spikes before the stimulus for each point;
+            zero for every point when ``None``.
 
     Returns:
         An :class:`FIAnalysisResult` with one :class:`FIPoint` per entry.
     """
+    if pre_stimulus_spike_counts is None:
+        pre_stimulus_spike_counts = [0] * len(spike_counts)
     points = [
         FIPoint(
             current_step=step,
             spike_count=count,
+            pre_stimulus_spike_count=early,
             mean_firing_rate=None,
             initial_firing_rate=None,
             steady_state_firing_rate=None,
         )
-        for step, count in zip(current_steps, spike_counts)
+        for step, count, early in zip(
+            current_steps, spike_counts, pre_stimulus_spike_counts
+        )
     ]
     return FIAnalysisResult(points=points)
 
@@ -107,7 +126,7 @@ def test_compute_fi_point_returns_fipoint_instance():
     """compute_fi_point returns an FIPoint dataclass instance."""
     time = _make_time(50.0)
     voltage = np.full_like(time, -65.0)
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 40.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 40.0)
     assert isinstance(point, FIPoint)
 
 
@@ -115,7 +134,7 @@ def test_compute_fi_point_current_step_stored():
     """The supplied current_step is stored on the returned FIPoint."""
     time = _make_time(30.0)
     voltage = np.full_like(time, -65.0)
-    point = compute_fi_point(time, voltage, 12.5, 5.0, 25.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 12.5, 5.0, 25.0)
     assert point.current_step == pytest.approx(12.5)
 
 
@@ -128,7 +147,7 @@ def test_compute_fi_point_no_spikes_zero_count():
     """A silent trace produces spike_count of 0."""
     time = _make_time(50.0)
     voltage = np.full_like(time, -65.0)
-    point = compute_fi_point(time, voltage, 0.0, 10.0, 40.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 0.0, 10.0, 40.0)
     assert point.spike_count == 0
 
 
@@ -136,7 +155,7 @@ def test_compute_fi_point_no_spikes_rates_none():
     """A silent trace has all firing rate fields set to None."""
     time = _make_time(50.0)
     voltage = np.full_like(time, -65.0)
-    point = compute_fi_point(time, voltage, 0.0, 10.0, 40.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 0.0, 10.0, 40.0)
     assert point.mean_firing_rate is None
     assert point.initial_firing_rate is None
     assert point.steady_state_firing_rate is None
@@ -151,7 +170,7 @@ def test_compute_fi_point_single_spike_count():
     """A trace with one in-window spike produces spike_count of 1."""
     time = _make_time(50.0)
     voltage = _make_spike_voltage(time, [20.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 40.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 40.0)
     assert point.spike_count == 1
 
 
@@ -159,7 +178,7 @@ def test_compute_fi_point_single_spike_rates_none():
     """A single in-window spike produces all firing rate fields as None."""
     time = _make_time(50.0)
     voltage = _make_spike_voltage(time, [20.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 40.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 40.0)
     assert point.mean_firing_rate is None
     assert point.initial_firing_rate is None
     assert point.steady_state_firing_rate is None
@@ -174,7 +193,7 @@ def test_compute_fi_point_two_spikes_count():
     """A trace with two in-window spikes produces spike_count of 2."""
     time = _make_time(100.0)
     voltage = _make_spike_voltage(time, [20.0, 40.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 80.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 80.0)
     assert point.spike_count == 2
 
 
@@ -183,7 +202,7 @@ def test_compute_fi_point_two_spikes_mean_rate():
     time = _make_time(100.0)
     # Peaks at 20 ms and 40 ms → ISI = 20 ms → rate = 50 Hz
     voltage = _make_spike_voltage(time, [20.0, 40.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 80.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 80.0)
     assert point.mean_firing_rate == pytest.approx(50.0, rel=0.05)
 
 
@@ -191,7 +210,7 @@ def test_compute_fi_point_two_spikes_initial_equals_steady():
     """With two spikes there is one ISI so initial and steady-state rates are equal."""
     time = _make_time(100.0)
     voltage = _make_spike_voltage(time, [20.0, 40.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 80.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 80.0)
     assert point.initial_firing_rate == pytest.approx(point.steady_state_firing_rate)
 
 
@@ -206,7 +225,7 @@ def test_compute_fi_point_three_spikes_initial_from_first_isi():
     # Peaks at 20, 30, 60 ms → ISIs = [10, 30] ms
     # Initial rate = 1000/10 = 100 Hz
     voltage = _make_spike_voltage(time, [20.0, 30.0, 60.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 120.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 120.0)
     assert point.initial_firing_rate == pytest.approx(100.0, rel=0.05)
 
 
@@ -215,7 +234,7 @@ def test_compute_fi_point_three_spikes_steady_from_last_isi():
     time = _make_time(150.0)
     # ISIs = [10, 30] ms → steady-state rate = 1000/30 ≈ 33.3 Hz
     voltage = _make_spike_voltage(time, [20.0, 30.0, 60.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 120.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 120.0)
     assert point.steady_state_firing_rate == pytest.approx(1000.0 / 30.0, rel=0.05)
 
 
@@ -229,9 +248,36 @@ def test_compute_fi_point_spike_outside_window_excluded():
     time = _make_time(100.0)
     # Spike at 5 ms is before stim_start=10; spike at 50 ms is inside window
     voltage = _make_spike_voltage(time, [5.0, 50.0])
-    point = compute_fi_point(time, voltage, 5.0, 10.0, 80.0)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 80.0)
     # Only the in-window spike at 50 ms counts
     assert point.spike_count == 1
+
+
+def test_compute_fi_point_counts_spikes_before_the_window():
+    """Spikes that cross threshold before the window are counted as pre-stimulus."""
+    time = _make_time(100.0)
+    voltage = _make_spike_voltage(time, [3.0, 7.0, 50.0, 90.0])
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 80.0)
+    assert point.pre_stimulus_spike_count == 2
+    assert point.spike_count == 1
+
+
+def test_compute_fi_point_spike_at_window_start_is_in_window():
+    """A spike crossing threshold exactly at the window start is evoked, not early."""
+    time = _make_time(100.0)
+    ap_result = analyze_aps(time, _make_spike_voltage(time, [30.0]))
+    threshold_time = ap_result.spikes[0].threshold_time
+    point = compute_fi_point(ap_result, 5.0, threshold_time, 80.0)
+    assert point.pre_stimulus_spike_count == 0
+    assert point.spike_count == 1
+
+
+def test_compute_fi_point_without_early_spikes_has_zero_pre_stimulus_count():
+    """A sweep that fires only during the window has no pre-stimulus spikes."""
+    time = _make_time(100.0)
+    voltage = _make_spike_voltage(time, [30.0, 60.0])
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 80.0)
+    assert point.pre_stimulus_spike_count == 0
 
 
 # ---------------------------------------------------------------------------
@@ -239,43 +285,125 @@ def test_compute_fi_point_spike_outside_window_excluded():
 # ---------------------------------------------------------------------------
 
 
-def test_analyze_fi_returns_fianalysisresult():
-    """analyze_fi returns an FIAnalysisResult instance."""
-    time = _make_time(50.0)
-    voltages = [np.full_like(time, -65.0), np.full_like(time, -65.0)]
-    result = analyze_fi(time, voltages, [0.0, 5.0], 10.0, 40.0)
-    assert isinstance(result, FIAnalysisResult)
+def _step_protocol(
+    min_stimulus: float = 0.0,
+    max_stimulus: float = 10.0,
+    stimulus_step: float = 5.0,
+    stimulus_duration: float = 50.0,
+) -> ClampProtocol:
+    """Build a current-step family with a stimulus from 10 ms.
+
+    Args:
+        min_stimulus: Step amplitude of the first sweep (µA/cm²).
+        max_stimulus: Step amplitude of the last sweep (µA/cm²).
+        stimulus_step: Spacing between amplitudes (µA/cm²).
+        stimulus_duration: Duration of the step (ms).
+
+    Returns:
+        The protocol, with 10 ms before the step and 10 ms after it.
+    """
+    return build_current_protocol(
+        "Step",
+        pre_stimulus_duration=10.0,
+        stimulus_duration=stimulus_duration,
+        post_stimulus_duration=10.0,
+        min_stimulus=min_stimulus,
+        max_stimulus=max_stimulus,
+        stimulus_step=stimulus_step,
+    )
 
 
-def test_analyze_fi_point_count_matches_sweeps():
-    """analyze_fi produces one FIPoint per sweep."""
-    time = _make_time(50.0)
-    n = 4
-    voltages = [np.full_like(time, -65.0)] * n
-    current_steps = [float(i) for i in range(n)]
-    result = analyze_fi(time, voltages, current_steps, 10.0, 40.0)
-    assert len(result.points) == n
+def test_analyze_fi_scores_each_sweep_at_its_step(hh_model: Neuron) -> None:
+    """Each sweep becomes a point at the protocol's step amplitude."""
+    run = run_with_spikes(hh_model, _step_protocol(), [[], [30.0], [20.0, 30.0, 40.0]])
+    result = analyze_fi(run)
+    assert result.current_steps == pytest.approx([0.0, 5.0, 10.0])
+    assert [p.spike_count for p in result.points] == [0, 1, 3]
+    assert result.points[2].mean_firing_rate == pytest.approx(100.0, rel=0.01)
 
 
-def test_analyze_fi_sorted_by_current():
-    """analyze_fi sorts points by ascending current step regardless of input order."""
-    time = _make_time(50.0)
-    voltages = [np.full_like(time, -65.0)] * 3
-    # Supply in reverse order
-    result = analyze_fi(time, voltages, [10.0, 5.0, 0.0], 10.0, 40.0)
-    steps = result.current_steps
-    assert steps == sorted(steps)
+def test_analyze_fi_takes_the_window_from_the_protocol(hh_model: Neuron) -> None:
+    """Spikes before or after the protocol's stimulus window are not in-window."""
+    run = run_with_spikes(hh_model, _step_protocol(), [[], [5.0, 30.0, 65.0], []])
+    point = analyze_fi(run).points[1]
+    assert point.spike_count == 1
+    assert point.pre_stimulus_spike_count == 1
 
 
-def test_analyze_fi_convenience_properties_length():
+def test_analyze_fi_reuses_the_given_spike_analysis(hh_model: Neuron) -> None:
+    """Spikes come from ap_results, not from the run's traces, when it is given."""
+    protocol = _step_protocol()
+    flat = run_with_spikes(hh_model, protocol)
+    spiking = run_with_spikes(hh_model, protocol, [[], [30.0], [20.0, 40.0]])
+    result = analyze_fi(flat, ap_results=analyze_run_aps(spiking))
+    assert [p.spike_count for p in result.points] == [0, 1, 2]
+    assert analyze_fi(flat, ap_results=analyze_run_aps(flat)) == analyze_fi(flat)
+
+
+def test_analyze_fi_rejects_spike_analysis_of_some_sweeps(
+    hh_model: Neuron,
+) -> None:
+    """ap_results must cover every sweep of the run in order."""
+    run = run_with_spikes(hh_model, _step_protocol())
+    with pytest.raises(ValueError, match="every sweep"):
+        analyze_fi(run, ap_results=analyze_run_aps(run, [0, 1]))
+    with pytest.raises(ValueError, match="every sweep"):
+        analyze_fi(run, ap_results=analyze_run_aps(run, [2, 1, 0]))
+
+
+def test_analyze_fi_rejects_a_single_sweep(hh_model: Neuron) -> None:
+    """A run of one step is not an F-I family."""
+    run = run_with_spikes(hh_model, _step_protocol(5.0, 5.0, 0.0))
+    with pytest.raises(ValueError, match="at least 2 sweeps"):
+        analyze_fi(run)
+
+
+def test_analyze_fi_rejects_a_step_with_no_duration(hh_model: Neuron) -> None:
+    """A protocol whose step lasts 0 ms has no stimulus window to score."""
+    run = run_with_spikes(hh_model, _step_protocol(stimulus_duration=0.0))
+    with pytest.raises(ValueError, match="no duration"):
+        analyze_fi(run)
+
+
+def test_analyze_fi_rejects_a_ramp(hh_model: Neuron) -> None:
+    """A run that is not a family of current steps raises."""
+    ramp = build_current_protocol(
+        "Ramp",
+        pre_stimulus_duration=10.0,
+        stimulus_duration=50.0,
+        post_stimulus_duration=10.0,
+        start_current=0.0,
+        end_current=10.0,
+    )
+    with pytest.raises(
+        ValueError, match="Current Clamp Step run, not a Current Clamp Ramp run"
+    ):
+        analyze_fi(run_with_spikes(hh_model, ramp))
+
+
+def test_analyze_fi_rejects_voltage_clamp(hh_model: Neuron) -> None:
+    """A voltage-clamp step family raises."""
+    protocol = build_voltage_protocol(
+        "Step",
+        pre_stimulus_duration=10.0,
+        stimulus_duration=50.0,
+        post_stimulus_duration=10.0,
+        min_stimulus=-60.0,
+        max_stimulus=0.0,
+        stimulus_step=30.0,
+    )
+    with pytest.raises(
+        ValueError, match="Current Clamp Step run, not a Voltage Clamp Step"
+    ):
+        analyze_fi(run_with_spikes(hh_model, protocol))
+
+
+def test_analyze_fi_convenience_properties_length(hh_model: Neuron) -> None:
     """Convenience list properties have length equal to the number of points."""
-    time = _make_time(50.0)
-    n = 3
-    voltages = [np.full_like(time, -65.0)] * n
-    result = analyze_fi(time, voltages, [0.0, 5.0, 10.0], 10.0, 40.0)
-    assert len(result.mean_firing_rates) == n
-    assert len(result.initial_firing_rates) == n
-    assert len(result.steady_state_firing_rates) == n
+    result = analyze_fi(run_with_spikes(hh_model, _step_protocol()))
+    assert len(result.mean_firing_rates) == 3
+    assert len(result.initial_firing_rates) == 3
+    assert len(result.steady_state_firing_rates) == 3
 
 
 # ---------------------------------------------------------------------------
@@ -283,26 +411,35 @@ def test_analyze_fi_convenience_properties_length():
 # ---------------------------------------------------------------------------
 
 
-def test_estimate_rheobase_returns_first_spiking_step():
-    """estimate_rheobase returns the current step of the first spiking point.
-
-    With two silent steps followed by one spiking step, the rheobase equals
-    the current step of that first spiking point.
-    """
+def test_estimate_rheobase_brackets_the_first_spiking_step():
+    """The rheobase is the first spiking step, bracketed by the silent step below."""
     fi = _make_fi_result(spike_counts=[0, 0, 3], current_steps=[5.0, 10.0, 15.0])
-    assert estimate_rheobase(fi) == pytest.approx(15.0)
+    estimate = estimate_rheobase(fi)
+    assert estimate == RheobaseEstimate(
+        rheobase=15.0,
+        lowest_firing_step=15.0,
+        highest_silent_step=10.0,
+        fires_spontaneously=False,
+    )
 
 
-def test_estimate_rheobase_all_silent_returns_none():
-    """estimate_rheobase returns None when no sweep produced a spike."""
+def test_estimate_rheobase_all_silent_has_no_rheobase():
+    """With no spiking step the rheobase is None and the bracket starts at the top."""
     fi = _make_fi_result(spike_counts=[0, 0, 0], current_steps=[1.0, 2.0, 3.0])
-    assert estimate_rheobase(fi) is None
+    estimate = estimate_rheobase(fi)
+    assert estimate.rheobase is None
+    assert estimate.lowest_firing_step is None
+    assert estimate.highest_silent_step == pytest.approx(3.0)
+    assert estimate.fires_spontaneously is False
 
 
-def test_estimate_rheobase_all_spiking_returns_lowest():
-    """estimate_rheobase returns the lowest current step when all sweeps spike."""
+def test_estimate_rheobase_all_spiking_has_no_silent_step():
+    """When the weakest step fires, the rheobase is at or below it."""
     fi = _make_fi_result(spike_counts=[2, 4, 6], current_steps=[5.0, 10.0, 20.0])
-    assert estimate_rheobase(fi) == pytest.approx(5.0)
+    estimate = estimate_rheobase(fi)
+    assert estimate.rheobase == pytest.approx(5.0)
+    assert estimate.highest_silent_step is None
+    assert estimate.fires_spontaneously is False
 
 
 def test_estimate_rheobase_single_spike_sufficient():
@@ -312,11 +449,75 @@ def test_estimate_rheobase_single_spike_sufficient():
     constitutes rheobase-level excitation.
     """
     fi = _make_fi_result(spike_counts=[0, 1, 5], current_steps=[5.0, 10.0, 15.0])
-    result = estimate_rheobase(fi)
-    assert result == pytest.approx(10.0)
+    estimate = estimate_rheobase(fi)
+    assert estimate.rheobase == pytest.approx(10.0)
+    assert estimate.highest_silent_step == pytest.approx(5.0)
 
 
-def test_estimate_rheobase_empty_points_returns_none():
-    """estimate_rheobase returns None for an FIAnalysisResult with no points."""
-    fi = FIAnalysisResult(points=[])
-    assert estimate_rheobase(fi) is None
+def test_estimate_rheobase_empty_points_has_nothing():
+    """An FIAnalysisResult with no points has no rheobase and no bracket."""
+    estimate = estimate_rheobase(FIAnalysisResult(points=[]))
+    assert estimate == RheobaseEstimate(
+        rheobase=None,
+        lowest_firing_step=None,
+        highest_silent_step=None,
+        fires_spontaneously=False,
+    )
+
+
+def test_estimate_rheobase_accepts_points_in_any_order():
+    """Points are sorted by current before the bracket is found."""
+    fi = _make_fi_result(spike_counts=[3, 0, 0], current_steps=[15.0, 10.0, 5.0])
+    estimate = estimate_rheobase(fi)
+    assert estimate.rheobase == pytest.approx(15.0)
+    assert estimate.highest_silent_step == pytest.approx(10.0)
+
+
+def test_estimate_rheobase_ignores_silent_steps_above_the_first_firing_step():
+    """A step silenced by depolarization block does not move the bracket."""
+    fi = _make_fi_result(spike_counts=[0, 2, 5, 0], current_steps=[0.0, 4.0, 8.0, 12.0])
+    estimate = estimate_rheobase(fi)
+    assert estimate.rheobase == pytest.approx(4.0)
+    assert estimate.highest_silent_step == pytest.approx(0.0)
+
+
+def test_estimate_rheobase_spikes_before_stimulus_mean_spontaneous():
+    """Spikes before the stimulus mark the neuron as spontaneous, with no rheobase."""
+    fi = _make_fi_result(
+        spike_counts=[0, 2, 5],
+        current_steps=[0.0, 5.0, 10.0],
+        pre_stimulus_spike_counts=[1, 0, 0],
+    )
+    estimate = estimate_rheobase(fi)
+    assert estimate.fires_spontaneously is True
+    assert estimate.rheobase is None
+    assert estimate.lowest_firing_step == pytest.approx(5.0)
+    assert estimate.highest_silent_step == pytest.approx(0.0)
+
+
+def test_estimate_rheobase_firing_at_zero_current_is_spontaneous():
+    """A neuron that fires during a 0 µA/cm² step has no rheobase."""
+    fi = _make_fi_result(spike_counts=[3, 5], current_steps=[0.0, 5.0])
+    estimate = estimate_rheobase(fi)
+    assert estimate.fires_spontaneously is True
+    assert estimate.rheobase is None
+    assert estimate.lowest_firing_step == pytest.approx(0.0)
+    assert estimate.highest_silent_step is None
+
+
+def test_estimate_rheobase_firing_at_negative_current_is_spontaneous():
+    """Firing during a hyperpolarizing step means the neuron fires on its own."""
+    fi = _make_fi_result(spike_counts=[1, 0, 4], current_steps=[-5.0, 0.0, 5.0])
+    estimate = estimate_rheobase(fi)
+    assert estimate.fires_spontaneously is True
+    assert estimate.rheobase is None
+    assert estimate.lowest_firing_step == pytest.approx(-5.0)
+
+
+def test_estimate_rheobase_silent_negative_steps_bracket_from_below():
+    """Silent hyperpolarizing steps count as silent steps below the rheobase."""
+    fi = _make_fi_result(spike_counts=[0, 0, 4], current_steps=[-5.0, -2.5, 5.0])
+    estimate = estimate_rheobase(fi)
+    assert estimate.rheobase == pytest.approx(5.0)
+    assert estimate.highest_silent_step == pytest.approx(-2.5)
+    assert estimate.fires_spontaneously is False

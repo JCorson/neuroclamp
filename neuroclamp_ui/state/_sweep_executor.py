@@ -55,6 +55,7 @@ from neuroclamp_ui.state._analysis_format import (
     _fmt_optional,
     _format_spike_dict,
     _serialize_sfa_curve,
+    _single_sweep_rheobase,
 )
 from neuroclamp_ui.sweep import Sweep
 
@@ -513,8 +514,11 @@ def _simulate_and_analyze(
                     if sfa_curve is not None
                     else "—"
                 ),
-                "rheobase": (
-                    f"≤ {min_stimulus:.2f}" if ap_result.spike_count >= 1 else "—"
+                "rheobase": _single_sweep_rheobase(
+                    ap_result,
+                    min_stimulus,
+                    pre_stimulus_duration,
+                    pre_stimulus_duration + stimulus_duration,
                 ),
             },
             ca_transient_metrics=ca_metrics,
