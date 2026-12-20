@@ -272,25 +272,6 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   measure input resistance, capacitance, and membrane time constant, returning
   `PassiveProperties`.
 
-`analyze_iv`, `analyze_gv`, `analyze_inactivation` and `analyze_tau_v` take the
-windows and step levels from the run, so no durations are passed. They raise
-`ValueError` for a run of another protocol type (an Inactivation run passed to
-the Step analyses included, since its swept voltage is the prepulse), for fewer
-than two sweeps, and for a stimulus shorter than 1 ms, too short to reach a
-steady state. A `ClampRun` does not record the clamp mode its results came
-from, so pass a run simulated with `simulate_voltage_clamp`:
-
-```python
-neuron = neuroclamp.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
-protocol = neuroclamp.build_protocol_from_preset(
-    "I-V Curve", "Squid Giant Axon (Classic HH)"
-)
-results = neuroclamp.simulate_voltage_clamp(neuron, protocol.stimulus)
-run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
-iv = neuroclamp.analyze_iv(run)
-gv = neuroclamp.analyze_gv(run)
-```
-
 ### Analyzing a run
 
 Four functions analyze the spikes of a current-clamp `ClampRun`. They use the
@@ -333,6 +314,27 @@ All four raise `ValueError` for a voltage-clamp run, and for a sweep index that
 is outside the run, repeated or empty; a sweep index that is not an integer
 raises `TypeError`, as does a bare index passed as `sweeps` (pass `[2]` for one
 sweep).
+
+#### Voltage-clamp runs
+
+`analyze_iv`, `analyze_gv`, `analyze_inactivation` and `analyze_tau_v` take the
+windows and step levels from the run, so no durations are passed. They raise
+`ValueError` for a run of another protocol type (an Inactivation run passed to
+the Step analyses included, since its swept voltage is the prepulse), for fewer
+than two sweeps, and for a stimulus shorter than 1 ms, too short to reach a
+steady state. A `ClampRun` does not record the clamp mode its results came
+from, so pass a run simulated with `simulate_voltage_clamp`:
+
+```python
+neuron = neuroclamp.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
+protocol = neuroclamp.build_protocol_from_preset(
+    "I-V Curve", "Squid Giant Axon (Classic HH)"
+)
+results = neuroclamp.simulate_voltage_clamp(neuron, protocol.stimulus)
+run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
+iv = neuroclamp.analyze_iv(run)
+gv = neuroclamp.analyze_gv(run)
+```
 
 A minimal current-clamp-then-analyze example is in the
 [overview](index.md#a-first-simulation-in-code). For full signatures and the
