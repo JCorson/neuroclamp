@@ -494,7 +494,8 @@ def _compute_impedance_data(run: "neuroclamp.ClampRun") -> dict[str, Any]:
     reported.
 
     Args:
-        run: A single-sweep run of a :class:`~neuroclamp.ChirpProtocol`.
+        run: A current-clamp run; only a single-sweep run of a
+            :class:`~neuroclamp.ChirpProtocol` gives impedance data.
 
     Returns:
         An empty dict when the run is not of a chirp protocol.  On success, a
@@ -515,16 +516,14 @@ def _compute_impedance_data(run: "neuroclamp.ClampRun") -> dict[str, Any]:
     voltage_arr = np.asarray(run.results["voltage"][0], dtype=float)
     current_arr = np.asarray(protocol.stimulus[0], dtype=float)
     stim_start_ms, stim_end_ms = protocol.stimulus_window_ms
-    start_frequency = protocol.start_frequency
-    end_frequency = protocol.end_frequency
     profile = neuroclamp.analyze_impedance(
         time_arr,
         voltage_arr,
         current_arr,
         stim_start_ms,
         stim_end_ms,
-        start_frequency,
-        end_frequency,
+        protocol.start_frequency,
+        protocol.end_frequency,
         area_cm2=run.neuron.area_cm2,
     )
     if profile is None:
@@ -538,8 +537,8 @@ def _compute_impedance_data(run: "neuroclamp.ClampRun") -> dict[str, Any]:
                 current_arr,
                 stim_start_ms,
                 stim_end_ms,
-                start_frequency,
-                end_frequency,
+                protocol.start_frequency,
+                protocol.end_frequency,
             )
             or "the chirp produced too little usable signal in the swept band."
         )
