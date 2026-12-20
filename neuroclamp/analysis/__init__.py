@@ -47,7 +47,7 @@ from .fi_curve import (
     FIAnalysisResult,
     FIPoint,
     RheobaseEstimate,
-    analyze_run_fi,
+    analyze_fi,
     compute_fi_point,
     estimate_rheobase,
 )
@@ -62,7 +62,7 @@ from .gv_curve import (
 from .hyperpolarization import (
     HyperpolarizationAnalysisResult,
     SagPoint,
-    analyze_run_hyperpolarization,
+    analyze_hyperpolarization,
     compute_sag_point,
 )
 from .impedance import (
@@ -122,9 +122,9 @@ __all__ = [
     "analyze_bursts_from_result",
     "analyze_calcium_transients",
     "analyze_calcium_transients_from_result",
+    "analyze_fi",
     "analyze_gv",
-    "analyze_run_fi",
-    "analyze_run_hyperpolarization",
+    "analyze_hyperpolarization",
     "analyze_impedance",
     "analyze_inactivation",
     "analyze_iv",

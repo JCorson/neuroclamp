@@ -24,7 +24,7 @@ import pytest
 import neuroclamp
 from neuroclamp.analysis.hyperpolarization import (
     HyperpolarizationAnalysisResult,
-    analyze_run_hyperpolarization,
+    analyze_hyperpolarization,
 )
 from neuroclamp.constants import (
     CA1_PYRAMIDAL,
@@ -56,7 +56,7 @@ def _run_hyperpolarization_sweeps(
     )
     results = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus)
     run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
-    return analyze_run_hyperpolarization(run)
+    return analyze_hyperpolarization(run)
 
 
 @pytest.fixture(scope="module")

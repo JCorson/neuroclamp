@@ -13,9 +13,9 @@ from neuroclamp import (
     FIAnalysisResult,
     HyperpolarizationAnalysisResult,
     analyze_aps,
+    analyze_fi,
+    analyze_hyperpolarization,
     analyze_run_aps,
-    analyze_run_fi,
-    analyze_run_hyperpolarization,
     build_protocol_from_preset,
     compute_fi_point,
     compute_sag_point,
@@ -127,10 +127,10 @@ def test_run_fi_matches_the_rebuilt_window_and_levels(
         )
     )
 
-    result = analyze_run_fi(run)
+    result = analyze_fi(run)
 
     assert to_jsonable(result) == to_jsonable(reference)
-    assert analyze_run_fi(run, ap_results=analyze_run_aps(run)) == result
+    assert analyze_fi(run, ap_results=analyze_run_aps(run)) == result
 
 
 @pytest.mark.parametrize("neuron_preset", _REGULAR_PRESETS)
@@ -144,7 +144,7 @@ def test_run_fi_brackets_the_rheobase(
         fi_runs: The simulated F-I runs.
     """
     run = fi_runs[neuron_preset]
-    estimate = estimate_rheobase(analyze_run_fi(run))
+    estimate = estimate_rheobase(analyze_fi(run))
 
     levels = [level for level in run.protocol.step_levels if level is not None]
     assert estimate.fires_spontaneously is False
@@ -163,7 +163,7 @@ def test_purkinje_has_no_rheobase_because_it_fires_spontaneously(
     Args:
         fi_runs: The simulated F-I runs.
     """
-    fi = analyze_run_fi(fi_runs[PURKINJE])
+    fi = analyze_fi(fi_runs[PURKINJE])
     estimate = estimate_rheobase(fi)
 
     assert estimate.fires_spontaneously is True
@@ -203,11 +203,11 @@ def test_run_hyperpolarization_matches_the_rebuilt_window_and_levels(
         )
     )
 
-    result = analyze_run_hyperpolarization(run)
+    result = analyze_hyperpolarization(run)
 
     assert to_jsonable(result) == to_jsonable(reference)
     assert result.fires_spontaneously is False
-    assert analyze_run_hyperpolarization(run, ap_results=analyze_run_aps(run)) == result
+    assert analyze_hyperpolarization(run, ap_results=analyze_run_aps(run)) == result
 
 
 def test_purkinje_hyperpolarization_reports_spontaneous_firing(
@@ -218,5 +218,5 @@ def test_purkinje_hyperpolarization_reports_spontaneous_firing(
     Args:
         hyperpolarization_runs: The simulated hyperpolarization runs.
     """
-    result = analyze_run_hyperpolarization(hyperpolarization_runs[PURKINJE])
+    result = analyze_hyperpolarization(hyperpolarization_runs[PURKINJE])
     assert result.fires_spontaneously is True

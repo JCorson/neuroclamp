@@ -1,6 +1,6 @@
 """Unit tests for neuroclamp.analysis.fi_curve.
 
-Covers compute_fi_point, analyze_run_fi, and estimate_rheobase with synthetic
+Covers compute_fi_point, analyze_fi, and estimate_rheobase with synthetic
 voltage traces, hand-built runs and edge cases.
 Integration tests against real HH simulations live in
 tests/integration/test_fi_curve_simulation.py.
@@ -21,7 +21,7 @@ from neuroclamp.analysis.fi_curve import (
     FIAnalysisResult,
     FIPoint,
     RheobaseEstimate,
-    analyze_run_fi,
+    analyze_fi,
     compute_fi_point,
     estimate_rheobase,
 )
@@ -281,7 +281,7 @@ def test_compute_fi_point_without_early_spikes_has_zero_pre_stimulus_count():
 
 
 # ---------------------------------------------------------------------------
-# analyze_run_fi
+# analyze_fi
 # ---------------------------------------------------------------------------
 
 
@@ -313,61 +313,59 @@ def _step_protocol(
     )
 
 
-def test_analyze_run_fi_scores_each_sweep_at_its_step(hh_model: Neuron) -> None:
+def test_analyze_fi_scores_each_sweep_at_its_step(hh_model: Neuron) -> None:
     """Each sweep becomes a point at the protocol's step amplitude."""
     run = run_with_spikes(hh_model, _step_protocol(), [[], [30.0], [20.0, 30.0, 40.0]])
-    result = analyze_run_fi(run)
+    result = analyze_fi(run)
     assert result.current_steps == pytest.approx([0.0, 5.0, 10.0])
     assert [p.spike_count for p in result.points] == [0, 1, 3]
     assert result.points[2].mean_firing_rate == pytest.approx(100.0, rel=0.01)
 
 
-def test_analyze_run_fi_takes_the_window_from_the_protocol(hh_model: Neuron) -> None:
+def test_analyze_fi_takes_the_window_from_the_protocol(hh_model: Neuron) -> None:
     """Spikes before or after the protocol's stimulus window are not in-window."""
     run = run_with_spikes(hh_model, _step_protocol(), [[], [5.0, 30.0, 65.0], []])
-    point = analyze_run_fi(run).points[1]
+    point = analyze_fi(run).points[1]
     assert point.spike_count == 1
     assert point.pre_stimulus_spike_count == 1
 
 
-def test_analyze_run_fi_reuses_the_given_spike_analysis(hh_model: Neuron) -> None:
+def test_analyze_fi_reuses_the_given_spike_analysis(hh_model: Neuron) -> None:
     """Spikes come from ap_results, not from the run's traces, when it is given."""
     protocol = _step_protocol()
     flat = run_with_spikes(hh_model, protocol)
     spiking = run_with_spikes(hh_model, protocol, [[], [30.0], [20.0, 40.0]])
-    result = analyze_run_fi(flat, ap_results=analyze_run_aps(spiking))
+    result = analyze_fi(flat, ap_results=analyze_run_aps(spiking))
     assert [p.spike_count for p in result.points] == [0, 1, 2]
-    assert analyze_run_fi(flat, ap_results=analyze_run_aps(flat)) == analyze_run_fi(
-        flat
-    )
+    assert analyze_fi(flat, ap_results=analyze_run_aps(flat)) == analyze_fi(flat)
 
 
-def test_analyze_run_fi_rejects_spike_analysis_of_some_sweeps(
+def test_analyze_fi_rejects_spike_analysis_of_some_sweeps(
     hh_model: Neuron,
 ) -> None:
     """ap_results must cover every sweep of the run in order."""
     run = run_with_spikes(hh_model, _step_protocol())
     with pytest.raises(ValueError, match="every sweep"):
-        analyze_run_fi(run, ap_results=analyze_run_aps(run, [0, 1]))
+        analyze_fi(run, ap_results=analyze_run_aps(run, [0, 1]))
     with pytest.raises(ValueError, match="every sweep"):
-        analyze_run_fi(run, ap_results=analyze_run_aps(run, [2, 1, 0]))
+        analyze_fi(run, ap_results=analyze_run_aps(run, [2, 1, 0]))
 
 
-def test_analyze_run_fi_rejects_a_single_sweep(hh_model: Neuron) -> None:
+def test_analyze_fi_rejects_a_single_sweep(hh_model: Neuron) -> None:
     """A run of one step is not an F-I family."""
     run = run_with_spikes(hh_model, _step_protocol(5.0, 5.0, 0.0))
     with pytest.raises(ValueError, match="at least 2 sweeps"):
-        analyze_run_fi(run)
+        analyze_fi(run)
 
 
-def test_analyze_run_fi_rejects_a_step_with_no_duration(hh_model: Neuron) -> None:
+def test_analyze_fi_rejects_a_step_with_no_duration(hh_model: Neuron) -> None:
     """A protocol whose step lasts 0 ms has no stimulus window to score."""
     run = run_with_spikes(hh_model, _step_protocol(stimulus_duration=0.0))
     with pytest.raises(ValueError, match="no duration"):
-        analyze_run_fi(run)
+        analyze_fi(run)
 
 
-def test_analyze_run_fi_rejects_a_ramp(hh_model: Neuron) -> None:
+def test_analyze_fi_rejects_a_ramp(hh_model: Neuron) -> None:
     """A run that is not a family of current steps raises."""
     ramp = build_current_protocol(
         "Ramp",
@@ -380,10 +378,10 @@ def test_analyze_run_fi_rejects_a_ramp(hh_model: Neuron) -> None:
     with pytest.raises(
         ValueError, match="Current Clamp Step run, not a Current Clamp Ramp run"
     ):
-        analyze_run_fi(run_with_spikes(hh_model, ramp))
+        analyze_fi(run_with_spikes(hh_model, ramp))
 
 
-def test_analyze_run_fi_rejects_voltage_clamp(hh_model: Neuron) -> None:
+def test_analyze_fi_rejects_voltage_clamp(hh_model: Neuron) -> None:
     """A voltage-clamp step family raises."""
     protocol = build_voltage_protocol(
         "Step",
@@ -397,12 +395,12 @@ def test_analyze_run_fi_rejects_voltage_clamp(hh_model: Neuron) -> None:
     with pytest.raises(
         ValueError, match="Current Clamp Step run, not a Voltage Clamp Step"
     ):
-        analyze_run_fi(run_with_spikes(hh_model, protocol))
+        analyze_fi(run_with_spikes(hh_model, protocol))
 
 
-def test_analyze_run_fi_convenience_properties_length(hh_model: Neuron) -> None:
+def test_analyze_fi_convenience_properties_length(hh_model: Neuron) -> None:
     """Convenience list properties have length equal to the number of points."""
-    result = analyze_run_fi(run_with_spikes(hh_model, _step_protocol()))
+    result = analyze_fi(run_with_spikes(hh_model, _step_protocol()))
     assert len(result.mean_firing_rates) == 3
     assert len(result.initial_firing_rates) == 3
     assert len(result.steady_state_firing_rates) == 3

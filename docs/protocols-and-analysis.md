@@ -213,7 +213,7 @@ The result objects are frozen dataclasses: assigning to a field raises, and
 - **Action potentials** — `analyze_aps(time, voltage)` returns an
   `APAnalysisResult` (`spike_count`, `firing_rate`, per-spike `SpikeMetrics`,
   inter-spike intervals, mean peak/threshold/half-width/AHP).
-- **F-I curves** — `analyze_run_fi` builds a firing-rate-vs-current curve from
+- **F-I curves** — `analyze_fi` builds a firing-rate-vs-current curve from
   a run (see [Analyzing a run](#analyzing-a-run)); `estimate_rheobase` brackets
   the firing threshold; `compute_fi_point` scores one sweep from its
   `APAnalysisResult`, for example
@@ -259,7 +259,7 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   reflects changing influx, such as Ca²⁺ channels inactivating, not
   removal. A τ longer than `max_decay_window_ms` (500 ms by default) is not
   reported.
-- **Sag and rebound** — `analyze_run_hyperpolarization` (for a run) and
+- **Sag and rebound** — `analyze_hyperpolarization` (for a run) and
   `compute_sag_point(time, voltage, ap_result, ...)` (for one sweep) quantify
   Ih-driven sag and post-inhibitory rebound.
 - **Impedance** — `analyze_impedance` computes an impedance profile from a chirp
@@ -300,9 +300,9 @@ aps = neuroclamp.analyze_run_aps(run)  # every sweep
 sfa = neuroclamp.analyze_run_sfa(run)  # the most-spiking sweep
 bursts = neuroclamp.analyze_run_bursts(run, 2)  # sweep 2
 spont = neuroclamp.detect_spontaneous_firing(run)
-fi = neuroclamp.analyze_run_fi(run, ap_results=aps)  # reuses the spikes
+fi = neuroclamp.analyze_fi(run, ap_results=aps)  # reuses the spikes
 rheobase = neuroclamp.estimate_rheobase(fi)
-sag = neuroclamp.analyze_run_hyperpolarization(hyperpolarizing_run)
+sag = neuroclamp.analyze_hyperpolarization(hyperpolarizing_run)
 ```
 
 - `analyze_run_aps(run, sweeps=None)` detects spikes in each chosen sweep
@@ -331,7 +331,7 @@ sag = neuroclamp.analyze_run_hyperpolarization(hyperpolarizing_run)
   pre-stimulus period is empty or when a checked sweep injects current before the
   stimulus, such as a ramp that starts at a nonzero current.
 
-- `analyze_run_fi(run, *, ap_results=None)` scores every sweep of a family of
+- `analyze_fi(run, *, ap_results=None)` scores every sweep of a family of
   current steps and returns an `FIAnalysisResult`, one `FIPoint` per step sorted
   by current. Each point counts the spikes whose threshold time falls in the
   stimulus window, and, as `pre_stimulus_spike_count`, those before it.
@@ -343,16 +343,16 @@ sag = neuroclamp.analyze_run_hyperpolarization(hyperpolarizing_run)
   when no step fires or the neuron fires spontaneously, since such a neuron
   fires with no injected current. When no step fires, `highest_silent_step` is
   the strongest step tested; when the weakest step already fires, it is `None`.
-- `analyze_run_hyperpolarization(run, *, ap_results=None, rebound_window_ms=50.0)`
+- `analyze_hyperpolarization(run, *, ap_results=None, rebound_window_ms=50.0)`
   measures sag and rebound in each negative step of a family of current steps
   (sweeps at zero or positive current are left out) and returns a
   `HyperpolarizationAnalysisResult`, most negative step first. Its
   `fires_spontaneously` property is set when a sweep fires before its step,
   since rebound counts then include the neuron's own spikes.
 
-`analyze_run_fi` and `analyze_run_hyperpolarization` raise `ValueError` for a run
+`analyze_fi` and `analyze_hyperpolarization` raise `ValueError` for a run
 that is not a Step protocol, has fewer than two sweeps or a step of 0 ms, and
-`analyze_run_hyperpolarization` also for a run with no negative step. Both
+`analyze_hyperpolarization` also for a run with no negative step. Both
 detect spikes in every sweep unless given `ap_results`, the run's
 `analyze_run_aps(run)` over every sweep in order; pass
 `analyze_run_aps(run, dvdt_threshold=...)` to use other detection thresholds.

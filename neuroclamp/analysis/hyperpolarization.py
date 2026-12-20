@@ -1,6 +1,6 @@
 """Sag and rebound analysis of a family of hyperpolarizing current steps.
 
-:func:`analyze_run_hyperpolarization` measures voltage sag (Ih-driven
+:func:`analyze_hyperpolarization` measures voltage sag (Ih-driven
 depolarizing drift during a negative current step) and counts rebound spikes at
 step offset in each negative step of a current-clamp :class:`~neuroclamp.ClampRun`,
 using :func:`compute_sag_point` for each sweep.
@@ -195,7 +195,7 @@ def compute_sag_point(
     )
 
 
-def analyze_run_hyperpolarization(
+def analyze_hyperpolarization(
     run: ClampRun,
     *,
     ap_results: RunAPAnalysisResult | None = None,
@@ -232,7 +232,7 @@ def analyze_run_hyperpolarization(
     levels = _require_step_family(run, "A hyperpolarization analysis")
     if not any(level < 0.0 for level in levels):
         raise ValueError(
-            "analyze_run_hyperpolarization needs at least one negative step, but "
+            "analyze_hyperpolarization needs at least one negative step, but "
             f"the run's steps are {levels} µA/cm²."
         )
     start, end = run.protocol.stimulus_window_ms

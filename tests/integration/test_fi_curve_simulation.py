@@ -31,7 +31,7 @@ def _run_fi_sweeps(hh_model):
     )
     results = neuroclamp.simulate_current_clamp(hh_model, protocol.stimulus)
     run = neuroclamp.ClampRun(neuron=hh_model, protocol=protocol, results=results)
-    return neuroclamp.analyze_run_fi(run)
+    return neuroclamp.analyze_fi(run)
 
 
 def test_fi_curve_integration_hh(hh_model):

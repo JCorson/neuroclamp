@@ -12,7 +12,7 @@ from neuroclamp.analysis.ap_metrics import analyze_aps
 from neuroclamp.analysis.hyperpolarization import (
     HyperpolarizationAnalysisResult,
     SagPoint,
-    analyze_run_hyperpolarization,
+    analyze_hyperpolarization,
     compute_sag_point,
 )
 from tests._runs import run_with_spikes
@@ -312,7 +312,7 @@ def test_compute_sag_point_sag_amplitude_is_non_negative() -> None:
 
 
 # ---------------------------------------------------------------------------
-# analyze_run_hyperpolarization
+# analyze_hyperpolarization
 # ---------------------------------------------------------------------------
 
 
@@ -357,13 +357,13 @@ def _sag_voltages(protocol: ClampProtocol) -> list[np.ndarray]:
     ]
 
 
-def test_analyze_run_hyperpolarization_matches_each_sweep(hh_model: Neuron) -> None:
+def test_analyze_hyperpolarization_matches_each_sweep(hh_model: Neuron) -> None:
     """Each point is the sweep's sag point at the protocol's step and window."""
     protocol = _hyp_protocol()
     voltages = _sag_voltages(protocol)
     run = run_with_spikes(hh_model, protocol, voltages=voltages)
 
-    result = analyze_run_hyperpolarization(run)
+    result = analyze_hyperpolarization(run)
 
     time = protocol.time_ms
     expected = [
@@ -375,51 +375,51 @@ def test_analyze_run_hyperpolarization_matches_each_sweep(hh_model: Neuron) -> N
     assert result.sag_amplitudes[0] > result.sag_amplitudes[-1] > 0.0
 
 
-def test_analyze_run_hyperpolarization_skips_non_negative_steps(
+def test_analyze_hyperpolarization_skips_non_negative_steps(
     hh_model: Neuron,
 ) -> None:
     """Sweeps with a zero or positive step are left out."""
     run = run_with_spikes(hh_model, _hyp_protocol(-5.0, 5.0, 5.0))
-    result = analyze_run_hyperpolarization(run)
+    result = analyze_hyperpolarization(run)
     assert result.current_steps == pytest.approx([-5.0])
 
 
-def test_analyze_run_hyperpolarization_needs_a_negative_step(
+def test_analyze_hyperpolarization_needs_a_negative_step(
     hh_model: Neuron,
 ) -> None:
     """A family with no negative step raises."""
     run = run_with_spikes(hh_model, _hyp_protocol(0.0, 4.0, 2.0))
     with pytest.raises(ValueError, match="negative step"):
-        analyze_run_hyperpolarization(run)
+        analyze_hyperpolarization(run)
 
 
-def test_analyze_run_hyperpolarization_rejects_a_single_sweep(
+def test_analyze_hyperpolarization_rejects_a_single_sweep(
     hh_model: Neuron,
 ) -> None:
     """A run of one step is not a family."""
     run = run_with_spikes(hh_model, _hyp_protocol(-5.0, -5.0, 0.0))
     with pytest.raises(ValueError, match="at least 2 sweeps"):
-        analyze_run_hyperpolarization(run)
+        analyze_hyperpolarization(run)
 
 
-def test_analyze_run_hyperpolarization_passes_the_rebound_window(
+def test_analyze_hyperpolarization_passes_the_rebound_window(
     hh_model: Neuron,
 ) -> None:
     """A spike 30 ms after the step is a rebound spike only in a long enough window."""
     run = run_with_spikes(hh_model, _hyp_protocol(), [[280.0], [], []])
-    assert analyze_run_hyperpolarization(run).points[0].rebound_spike_count == 1
-    short = analyze_run_hyperpolarization(run, rebound_window_ms=10.0)
+    assert analyze_hyperpolarization(run).points[0].rebound_spike_count == 1
+    short = analyze_hyperpolarization(run, rebound_window_ms=10.0)
     assert short.points[0].rebound_spike_count == 0
 
 
-def test_analyze_run_hyperpolarization_reuses_the_given_spike_analysis(
+def test_analyze_hyperpolarization_reuses_the_given_spike_analysis(
     hh_model: Neuron,
 ) -> None:
     """Spikes come from ap_results, not from the run's traces, when it is given."""
     protocol = _hyp_protocol()
     flat = run_with_spikes(hh_model, protocol)
     spiking = run_with_spikes(hh_model, protocol, [[20.0], [260.0, 280.0], []])
-    result = analyze_run_hyperpolarization(flat, ap_results=analyze_run_aps(spiking))
+    result = analyze_hyperpolarization(flat, ap_results=analyze_run_aps(spiking))
     assert result.rebound_spike_counts == [0, 2, 0]
     assert [p.pre_stimulus_spike_count for p in result.points] == [1, 0, 0]
     assert result.fires_spontaneously is True

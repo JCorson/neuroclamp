@@ -1,6 +1,6 @@
 """F-I curve analysis of a family of current steps.
 
-:func:`analyze_run_fi` scores every sweep of a current-clamp
+:func:`analyze_fi` scores every sweep of a current-clamp
 :class:`~neuroclamp.ClampRun` with :func:`compute_fi_point`, taking the stimulus
 window and step amplitudes from the run's protocol, and
 :func:`estimate_rheobase` brackets the rheobase from the result.
@@ -234,7 +234,7 @@ def estimate_rheobase(fi_result: FIAnalysisResult) -> RheobaseEstimate:
     )
 
 
-def analyze_run_fi(
+def analyze_fi(
     run: ClampRun,
     *,
     ap_results: RunAPAnalysisResult | None = None,
@@ -247,7 +247,7 @@ def analyze_run_fi(
     thresholds, pass ``analyze_run_aps(run, dvdt_threshold=...)``.
 
     A family of only negative steps is accepted and gives a silent curve; use
-    :func:`~neuroclamp.analysis.analyze_run_hyperpolarization` for those.
+    :func:`~neuroclamp.analysis.analyze_hyperpolarization` for those.
 
     Args:
         run: A current-clamp run of a Step protocol with at least two sweeps.
