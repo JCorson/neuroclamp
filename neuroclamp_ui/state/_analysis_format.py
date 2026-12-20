@@ -324,10 +324,9 @@ def _serialize_burst_summary(
 
 
 def _compute_burst_data(
-    ap_result: "neuroclamp.APAnalysisResult",
-    time_arr: np.ndarray,
+    run: "neuroclamp.ClampRun",
 ) -> "tuple[list[dict[str, Any]], dict[str, Any]]":
-    """Compute serialized burst-analysis from a single-sweep AP result.
+    """Compute serialized burst analysis from a single-sweep current-clamp run.
 
     Returns ``([], {})`` when the spike train is too short to support any
     burst analysis (fewer than 2 spikes); otherwise always emits the
@@ -335,88 +334,63 @@ def _compute_burst_data(
     bursts were detected.
 
     Args:
-        ap_result: AP analysis from :func:`neuroclamp.analyze_aps_from_result`.
-        time_arr: The recording's time array (ms); used to compute the
-            window length for the duty cycle.
+        run: A current-clamp run with one sweep; the whole sweep is the
+            window for the duty cycle.
 
     Returns:
         A 2-tuple ``(metrics, summary)`` where ``metrics`` is a list of
         per-burst display dicts (empty when no bursts were detected) and
         ``summary`` is the aggregate summary dict.
     """
-    if ap_result.spike_count < 2:
+    result = neuroclamp.analyze_run_bursts(run, sweep=0)
+    if result.spike_count < 2:
         return [], {}
-
-    total_duration_ms = float(time_arr[-1] - time_arr[0]) if len(time_arr) > 1 else 0.0
-    analysis = neuroclamp.analyze_bursts(
-        ap_result,
-        total_duration_ms=total_duration_ms,
-        _trace_end_time_ms=float(time_arr[-1]),
-    )
-    metrics = [_format_burst_dict(i, b) for i, b in enumerate(analysis.bursts)]
-    summary = _serialize_burst_summary(analysis)
-    return metrics, summary
+    metrics = [_format_burst_dict(i, b) for i, b in enumerate(result.analysis.bursts)]
+    return metrics, _serialize_burst_summary(result.analysis)
 
 
 def _compute_multi_sweep_burst_data(
-    sweeps: "list[Sweep]",
+    run: "neuroclamp.ClampRun",
 ) -> "tuple[list[dict[str, Any]], dict[str, Any]]":
-    """Pool burst analysis across the current-clamp sweeps of a multi-sweep run.
+    """Pool burst analysis across the sweeps of a multi-sweep current-clamp run.
 
-    Each current-clamp sweep is analyzed in isolation; the resulting bursts
-    are pooled with a 1-based ``sweep_index`` so the UI table can identify
-    the source sweep.  Aggregate metrics are computed by pooling across all
-    bursts (intra-burst frequency, spikes/burst) or all per-sweep IBIs
-    (inter-burst interval), so each metric is a true mean over its
-    underlying observations rather than a mean of per-sweep means.
-    ``duty_cycle`` is total burst time divided by total CC-sweep duration.
+    Each sweep is analyzed in isolation with
+    :func:`neuroclamp.analyze_run_bursts`; the resulting bursts are pooled
+    with a 1-based ``sweep_index`` so the UI table can identify the source
+    sweep.  Aggregate metrics are computed by pooling across all bursts
+    (intra-burst frequency, spikes/burst) or all per-sweep IBIs (inter-burst
+    interval), so each metric is a true mean over its underlying observations
+    rather than a mean of per-sweep means.  ``duty_cycle`` is total burst time
+    divided by the total duration of all sweeps.
 
     The ``isi_threshold_ms`` shown in the summary is the median across
     analyzed sweeps; the ``threshold_method`` is a single label when every
     sweep agreed (``"auto-histogram"`` / ``"default-fixed"``) or
     ``"mixed: <a> N/M, <b> K/M"`` when sweeps used different methods.
 
-    Sweeps are assumed to be in chronological order in the input list; the
-    pooled per-burst table preserves that order so the UI shows bursts in
-    the same sequence the user produced them.
+    The pooled per-burst table keeps the sweeps in protocol order.
 
     Args:
-        sweeps: Chronologically ordered list of :class:`Sweep` objects.
-            Voltage-clamp sweeps are ignored — burst analysis is meaningful
-            only for current-clamp recordings.
+        run: A current-clamp run with two or more sweeps.
 
     Returns:
         A 2-tuple ``(metrics, summary)`` of pre-formatted display dicts.
-        Both are empty when no current-clamp sweep produced ≥2 spikes.
+        Both are empty when no sweep produced ≥2 spikes.
     """
     pooled: list[tuple[int, neuroclamp.BurstMetrics]] = []
     per_sweep_results: list[tuple[int, neuroclamp.BurstAnalysisResult]] = []
-    total_window_ms = 0.0
+    # Every sweep contributes to the duty-cycle denominator, not just sweeps
+    # that fire enough spikes to run the burst analyzer.  Otherwise a 10-sweep
+    # run where 2 fire would report a duty cycle as a fraction of those 2
+    # sweeps' duration, overstating the active-burst time.
+    total_window_ms = run.protocol.n_sweeps * run.protocol.duration_ms
 
-    for sweep_idx, sweep in enumerate(sweeps):
-        if sweep.clamp_mode != CURRENT_CLAMP:
+    for sweep_idx in range(run.protocol.n_sweeps):
+        result = neuroclamp.analyze_run_bursts(run, sweep=sweep_idx)
+        if result.spike_count < 2:
             continue
-        time_arr = sweep.time
-        sweep_duration_ms = (
-            float(time_arr[-1] - time_arr[0]) if len(time_arr) > 1 else 0.0
-        )
-        # Every CC sweep contributes to the duty-cycle denominator, not just
-        # sweeps that fire enough spikes to run the burst analyzer.  Otherwise
-        # a 10-sweep run where 2 fire would report a duty cycle as a fraction
-        # of those 2 sweeps' duration, overstating the active-burst time.
-        total_window_ms += sweep_duration_ms
-
-        voltage_arr = sweep.voltage
-        ap_result = neuroclamp.analyze_aps(time_arr, voltage_arr)
-        if ap_result.spike_count < 2:
-            continue
-        analysis = neuroclamp.analyze_bursts(
-            ap_result,
-            total_duration_ms=sweep_duration_ms,
-            _trace_end_time_ms=float(time_arr[-1]),
-        )
-        per_sweep_results.append((sweep_idx, analysis))
-        pooled.extend((sweep_idx, b) for b in analysis.bursts)
+        per_sweep_results.append((sweep_idx, result.analysis))
+        pooled.extend((sweep_idx, b) for b in result.analysis.bursts)
 
     if not per_sweep_results:
         return [], {}

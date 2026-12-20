@@ -269,8 +269,8 @@ def test_serialize_burst_summary_always_emits_threshold_and_method() -> None:
 
 def test_compute_burst_data_returns_empty_for_short_train() -> None:
     """Fewer than 2 spikes yields ``([], {})`` so the UI can hide the panel."""
-    ap_result = _make_ap_result([_make_spike()])
-    metrics, summary = _compute_burst_data(ap_result, np.linspace(0.0, 100.0, 10))
+    run = make_cc_run(make_cc_step_protocol(2.0, 2.0, 0.0), [[50.0]])
+    metrics, summary = _compute_burst_data(run)
     assert metrics == []
     assert summary == {}
 
@@ -278,30 +278,37 @@ def test_compute_burst_data_returns_empty_for_short_train() -> None:
 def test_compute_burst_data_emits_summary_even_without_bursts() -> None:
     """≥2 spikes always emits a summary so the UI can show the threshold.
 
-    Spikes are spaced 200 ms apart — well outside the tight-cluster
+    Spikes are spaced 80 ms apart — well outside the tight-cluster
     intra-burst cap — so the grouper assigns no bursts.  The summary still
     has to surface the threshold and method that were applied.
     """
-    spikes = [
-        dataclasses.replace(_make_spike(index=i), peak_time=200.0 * i) for i in range(3)
-    ]
-    ap_result = _make_ap_result(spikes)
-    metrics, summary = _compute_burst_data(ap_result, np.linspace(0.0, 500.0, 200))
+    run = make_cc_run(make_cc_step_protocol(2.0, 2.0, 0.0), [[20.0, 100.0, 180.0]])
+    metrics, summary = _compute_burst_data(run)
     assert metrics == []
+    assert summary["burst_count"] == "0"
     assert summary["threshold_method"]
     assert summary["isi_threshold_ms"]
 
 
 # ---------------------------------------------------------------------------
-# _compute_multi_sweep_burst_data — VC filter + duty-cycle denominator
+# _compute_multi_sweep_burst_data — pooling and duty-cycle denominator
 # ---------------------------------------------------------------------------
 
+_BURST = [20.0, 22.0, 24.0, 26.0, 28.0]
 
-def test_compute_multi_sweep_burst_data_ignores_vc_sweeps() -> None:
-    """Voltage-clamp sweeps contribute neither to bursts nor the denominator."""
-    metrics, summary = _compute_multi_sweep_burst_data([_make_vc_sweep()])
-    assert metrics == []
-    assert summary == {}
+
+def test_compute_multi_sweep_burst_data_numbers_sweeps_from_one() -> None:
+    """Pooled bursts carry the 1-based index of the sweep they came from."""
+    run = make_cc_run(make_cc_step_protocol(0.0, 1.0, 1.0), [[], _BURST])
+    metrics, summary = _compute_multi_sweep_burst_data(run)
+    assert [m["sweep_index"] for m in metrics] == [2]
+    assert summary["burst_count"] == "1"
+
+
+def test_compute_multi_sweep_burst_data_without_spikes_is_empty() -> None:
+    """A family in which no sweep fires twice gives no burst data."""
+    run = make_cc_run(make_cc_step_protocol(0.0, 1.0, 1.0), [[], [50.0]])
+    assert _compute_multi_sweep_burst_data(run) == ([], {})
 
 
 def test_compute_multi_sweep_burst_data_duty_cycle_includes_silent_sweeps() -> None:
@@ -310,20 +317,16 @@ def test_compute_multi_sweep_burst_data_duty_cycle_includes_silent_sweeps() -> N
     A silent sweep contributes zero burst time but its full window length
     must enlarge the denominator — otherwise a 10-sweep run where 2 fire
     would report duty cycle as a fraction of those 2 sweeps' duration,
-    overstating the active-burst time.  This invariant is documented in
-    ``_analysis_format.py``.
+    overstating the active-burst time.
     """
-    burst_sweep = _make_cc_sweep(spikes_at=[20.0, 22.0, 24.0, 26.0, 28.0])
-    silent_sweep = _make_cc_sweep(spikes_at=None)
-    _, pair_summary = _compute_multi_sweep_burst_data([burst_sweep, silent_sweep])
-    _, only_summary = _compute_multi_sweep_burst_data([burst_sweep])
-    if (
-        pair_summary
-        and only_summary
-        and pair_summary["duty_cycle"] != "—"
-        and only_summary["duty_cycle"] != "—"
-    ):
-        assert float(pair_summary["duty_cycle"]) < float(only_summary["duty_cycle"])
+    pair = make_cc_run(make_cc_step_protocol(0.0, 1.0, 1.0), [_BURST, []])
+    both = make_cc_run(make_cc_step_protocol(0.0, 1.0, 1.0), [_BURST, _BURST])
+    _, pair_summary = _compute_multi_sweep_burst_data(pair)
+    _, both_summary = _compute_multi_sweep_burst_data(both)
+    assert float(pair_summary["duty_cycle"]) > 0.0
+    assert float(pair_summary["duty_cycle"]) == pytest.approx(
+        float(both_summary["duty_cycle"]) / 2, abs=1e-3
+    )
 
 
 # ---------------------------------------------------------------------------
