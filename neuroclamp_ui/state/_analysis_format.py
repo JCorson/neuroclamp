@@ -483,56 +483,40 @@ def _build_phase_plane_data(sweeps: "list[Sweep]") -> dict[str, Any]:
     return {"sweeps": eligible} if eligible else {}
 
 
-def _compute_impedance_data(
-    sweep: "Sweep",
-    pre_stimulus_duration: float,
-    stimulus_duration: float,
-    start_frequency: float,
-    end_frequency: float,
-    area_cm2: "float | None",
-) -> dict[str, Any]:
-    """Serialize a chirp current-clamp sweep into impedance data for AnalysisState.
+def _compute_impedance_data(run: "neuroclamp.ClampRun") -> dict[str, Any]:
+    """Serialize a chirp current-clamp run into impedance data for AnalysisState.
 
     Computes the FFT-based membrane impedance over the chirp's swept band via
-    :func:`neuroclamp.analyze_impedance`, restricting the analysis to the chirp
-    window ``[pre_stimulus_duration, pre_stimulus_duration + stimulus_duration]``
-    (or to the whole recording when ``stimulus_duration`` is zero, matching the
-    chirp builder).  Absolute MΩ values are used when the neuron declares a
-    surface area, otherwise the per-area kΩ·cm² spectrum is reported.
+    :func:`neuroclamp.analyze_impedance`, restricting the analysis to the
+    protocol's stimulus window (which runs to the end of the sweep when the
+    chirp's duration is zero).  Absolute MΩ values are used when the neuron
+    declares a surface area, otherwise the per-area kΩ·cm² spectrum is
+    reported.
 
     Args:
-        sweep: The single current-clamp sweep produced by a chirp protocol;
-            its ``stimulus`` field holds the injected current (µA/cm²).
-        pre_stimulus_duration: Pre-stimulus padding before the chirp (ms).
-        stimulus_duration: Duration of the chirp stimulus (ms); zero means the
-            chirp fills the recording from ``pre_stimulus_duration`` onward.
-        start_frequency: Chirp sweep start frequency in Hz.
-        end_frequency: Chirp sweep end frequency in Hz.
-        area_cm2: Membrane surface area in cm², or ``None`` when undeclared.
+        run: A single-sweep run of a :class:`~neuroclamp.ChirpProtocol`.
 
     Returns:
-        On success, a dict with keys ``frequencies``, ``magnitude``, ``phase``
-        (lists), ``resonance_frequency``, ``quality_factor`` (pre-formatted
-        strings, ``"—"`` when there is no resonance), ``peak_impedance`` (the
+        An empty dict when the run is not of a chirp protocol.  On success, a
+        dict with keys ``frequencies``, ``magnitude``, ``phase`` (lists),
+        ``resonance_frequency``, ``quality_factor`` (pre-formatted strings,
+        ``"—"`` when there is no resonance), ``peak_impedance`` (the
         band-maximum ``|Z|`` as a pre-formatted string — always populated; for
         a resonant cell this is ``|Z(f_R)|``, otherwise the ≈ DC / input
         impedance), and ``units`` — plus a ``caption`` string when the profile
         was recovered from a spike-free sub-window rather than the full chirp
         window.  On failure, a dict with a single ``unavailable_reason`` key
-        carrying a human-readable sentence.  Returns an empty dict only when the
-        sweep itself is too short to attempt analysis.
+        carrying a human-readable sentence.
     """
-    time_arr = np.asarray(sweep.time, dtype=float)
-    if len(time_arr) < 2:
+    protocol = run.protocol
+    if not isinstance(protocol, neuroclamp.ChirpProtocol):
         return {}
-    voltage_arr = np.asarray(sweep.voltage, dtype=float)
-    current_arr = np.asarray(sweep.stimulus, dtype=float)
-    stim_start_ms = float(pre_stimulus_duration)
-    stim_end_ms = (
-        float(pre_stimulus_duration + stimulus_duration)
-        if stimulus_duration > 0.0
-        else float(time_arr[-1])
-    )
+    time_arr = np.asarray(run.results["time"][0], dtype=float)
+    voltage_arr = np.asarray(run.results["voltage"][0], dtype=float)
+    current_arr = np.asarray(protocol.stimulus[0], dtype=float)
+    stim_start_ms, stim_end_ms = protocol.stimulus_window_ms
+    start_frequency = protocol.start_frequency
+    end_frequency = protocol.end_frequency
     profile = neuroclamp.analyze_impedance(
         time_arr,
         voltage_arr,
@@ -541,7 +525,7 @@ def _compute_impedance_data(
         stim_end_ms,
         start_frequency,
         end_frequency,
-        area_cm2=area_cm2,
+        area_cm2=run.neuron.area_cm2,
     )
     if profile is None:
         # impedance_unavailable_reason covers the cheap pre-FFT failures; if it

@@ -36,6 +36,7 @@ from neuroclamp_ui.state._analysis_format import (  # noqa: E402
     _compute_cc_multi_sweep_analysis,
     _compute_cc_single_sweep_analysis,
     _compute_gv_data,
+    _compute_impedance_data,
     _compute_inactivation_data,
     _compute_iv_data,
     _compute_multi_sweep_burst_data,
@@ -392,6 +393,12 @@ def test_build_phase_plane_data_returns_empty_when_no_eligible() -> None:
     cause the panel to render an empty plot instead of being hidden.
     """
     assert _build_phase_plane_data([_make_vc_sweep()]) == {}
+
+
+def test_compute_impedance_data_is_empty_for_a_run_without_a_chirp() -> None:
+    """Only a chirp run has an impedance profile; other runs give no data."""
+    run = make_cc_run(make_cc_step_protocol(2.0, 2.0, 0.0), [[]])
+    assert _compute_impedance_data(run) == {}
 
 
 # ---------------------------------------------------------------------------

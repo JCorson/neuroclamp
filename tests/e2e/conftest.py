@@ -101,22 +101,12 @@ def simulate_and_apply(tree: StateTree) -> _SimResult:
     """
     neuron = tree.neuron._build_neuron()
     protocol = tree.protocol._build_protocol()
-    mode = tree.protocol.clamp_mode
     result = _compute_simulation(
         neuron=neuron,
         protocol=protocol,
         protocols=tree.protocol._labeled_sweeps(protocol),
-        mode=mode,
         stored_traces=list(tree.sim._stored_traces),
         show_hover=tree.sim.show_hover,
-        min_stimulus=tree.protocol.min_stimulus,
-        max_stimulus=tree.protocol.max_stimulus,
-        stimulus_step=tree.protocol.stimulus_step,
-        pre_stimulus_duration=tree.protocol.pre_stimulus_duration,
-        stimulus_duration=tree.protocol.stimulus_duration,
-        protocol_type=tree.protocol.protocol_type,
-        start_frequency=tree.protocol.start_frequency,
-        end_frequency=tree.protocol.end_frequency,
     )
     tree.sim._do_apply_simulation(result, tree.analysis)
     return result

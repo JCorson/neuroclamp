@@ -946,19 +946,12 @@ class SimulationState(rx.State):
                 self.error_message = str(exc)
                 self.is_running = False
                 return
-            # Snapshot scalar protocol params so the executor call is thread-safe.
+            # Snapshot the inputs so the executor call is thread-safe.
             stored_traces_snap = list(self._stored_traces)
             show_hover_snap = self.show_hover
             neuron_preset = neuron_st.active_neuron_type
             protocol_preset = proto_st.active_protocol_preset
             export_params = _protocol_export_params(proto_st)
-            min_stimulus = proto_st.min_stimulus
-            max_stimulus = proto_st.max_stimulus
-            stimulus_step = proto_st.stimulus_step
-            pre_stimulus_duration = proto_st.pre_stimulus_duration
-            stimulus_duration = proto_st.stimulus_duration
-            start_frequency = proto_st.start_frequency
-            end_frequency = proto_st.end_frequency
 
         logger.info("Simulation started: mode=%s, protocol=%s", mode, ptype)
 
@@ -972,17 +965,8 @@ class SimulationState(rx.State):
                 neuron,
                 protocol,
                 protocols,
-                mode,
                 stored_traces_snap,
                 show_hover_snap,
-                min_stimulus,
-                max_stimulus,
-                stimulus_step,
-                pre_stimulus_duration,
-                stimulus_duration,
-                ptype,
-                start_frequency,
-                end_frequency,
             )
         except ValueError as exc:
             logger.exception("Simulation error: %s", exc)
