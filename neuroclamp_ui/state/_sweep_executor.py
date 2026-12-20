@@ -21,7 +21,6 @@ import plotly.io as pio
 
 import neuroclamp
 from neuroclamp.constants import (
-    CHIRP_PROTOCOL,
     CURRENT_CLAMP,
     VOLTAGE_CLAMP,
 )
@@ -152,17 +151,8 @@ def _compute_simulation(
     neuron: "neuroclamp.Neuron",
     protocol: "neuroclamp.ClampProtocol",
     protocols: "list[tuple[np.ndarray, str]]",
-    mode: str,
     stored_traces: "list[Sweep]",
     show_hover: bool,
-    min_stimulus: float,
-    max_stimulus: float,
-    stimulus_step: float,
-    pre_stimulus_duration: float,
-    stimulus_duration: float,
-    protocol_type: str = "",
-    start_frequency: float = 0.0,
-    end_frequency: float = 0.0,
 ) -> _SimResult:
     """Run the simulation synchronously and compute all analysis.
 
@@ -171,9 +161,9 @@ def _compute_simulation(
     protocol parameters so the caller can propagate the error to
     :attr:`~SimulationState.error_message`.
 
-    The result also records how long the simulation, the figure and the whole
-    call took, so the caller can report where the
-    time went.
+    The clamp mode, the analysis windows and the step levels all come from
+    *protocol*.  The result also records how long the simulation, the figure
+    and the whole call took, so the caller can report where the time went.
 
     Args:
         neuron: Built neuron model.
@@ -181,21 +171,8 @@ def _compute_simulation(
             :meth:`~neuroclamp_ui.state.protocol.ProtocolState._build_protocol`.
         protocols: List of ``(stimulus_array, label)`` tuples from
             :meth:`~neuroclamp_ui.state.protocol.ProtocolState._labeled_sweeps`.
-        mode: ``"Current Clamp"`` or ``"Voltage Clamp"``.
         stored_traces: Snapshot of current stored traces for figure building.
         show_hover: Whether hover tooltips are enabled.
-        min_stimulus: Minimum stimulus value for analysis range.
-        max_stimulus: Maximum stimulus value for analysis range.
-        stimulus_step: Stimulus step size for analysis range.
-        pre_stimulus_duration: Pre-stimulus duration (ms) for analysis windows.
-        stimulus_duration: Stimulus duration (ms) for analysis windows.
-        protocol_type: Protocol-type name (e.g. ``"Step"``,
-            :data:`~neuroclamp.constants.CHIRP_PROTOCOL`).  Used to decide which
-            protocol-specific analyses to run.
-        start_frequency: Chirp sweep start frequency (Hz); only used for the
-            chirp protocol.
-        end_frequency: Chirp sweep end frequency (Hz); only used for the chirp
-            protocol.
 
     Returns:
         A :class:`_SimResult` containing sweeps, figure token, all analysis
@@ -205,21 +182,7 @@ def _compute_simulation(
     start = time.perf_counter()
     times = _PhaseTimes()
     result = _simulate_and_analyze(
-        neuron,
-        protocol,
-        protocols,
-        mode,
-        stored_traces,
-        show_hover,
-        min_stimulus,
-        max_stimulus,
-        stimulus_step,
-        pre_stimulus_duration,
-        stimulus_duration,
-        protocol_type,
-        start_frequency,
-        end_frequency,
-        times=times,
+        neuron, protocol, protocols, stored_traces, show_hover, times=times
     )
     figure_start = time.perf_counter()
     analysis_figures = _build_analysis_figures(result)
@@ -315,17 +278,8 @@ def _simulate_and_analyze(
     neuron: "neuroclamp.Neuron",
     protocol: "neuroclamp.ClampProtocol",
     protocols: "list[tuple[np.ndarray, str]]",
-    mode: str,
     stored_traces: "list[Sweep]",
     show_hover: bool,
-    min_stimulus: float,
-    max_stimulus: float,
-    stimulus_step: float,
-    pre_stimulus_duration: float,
-    stimulus_duration: float,
-    protocol_type: str = "",
-    start_frequency: float = 0.0,
-    end_frequency: float = 0.0,
     *,
     times: _PhaseTimes,
 ) -> _SimResult:
@@ -337,21 +291,8 @@ def _simulate_and_analyze(
             :meth:`~neuroclamp_ui.state.protocol.ProtocolState._build_protocol`.
         protocols: List of ``(stimulus_array, label)`` tuples from
             :meth:`~neuroclamp_ui.state.protocol.ProtocolState._labeled_sweeps`.
-        mode: ``"Current Clamp"`` or ``"Voltage Clamp"``.
         stored_traces: Snapshot of current stored traces for figure building.
         show_hover: Whether hover tooltips are enabled.
-        min_stimulus: Minimum stimulus value for analysis range.
-        max_stimulus: Maximum stimulus value for analysis range.
-        stimulus_step: Stimulus step size for analysis range.
-        pre_stimulus_duration: Pre-stimulus duration (ms) for analysis windows.
-        stimulus_duration: Stimulus duration (ms) for analysis windows.
-        protocol_type: Protocol-type name (e.g. ``"Step"``,
-            :data:`~neuroclamp.constants.CHIRP_PROTOCOL`).  Used to decide which
-            protocol-specific analyses to run.
-        start_frequency: Chirp sweep start frequency (Hz); only used for the
-            chirp protocol.
-        end_frequency: Chirp sweep end frequency (Hz); only used for the chirp
-            protocol.
         times: Filled in with the time spent simulating and building the
             figure.
 
@@ -359,6 +300,7 @@ def _simulate_and_analyze(
         A :class:`_SimResult` containing sweeps, figure token, and all
         analysis data, without timings.
     """
+    mode = protocol.clamp_mode
     simulate = (
         neuroclamp.simulate_current_clamp
         if mode == CURRENT_CLAMP
@@ -467,18 +409,7 @@ def _simulate_and_analyze(
         burst_metrics, burst_summary = _compute_burst_data(run)
         # The chirp protocol is always a single-sweep current clamp, so the
         # impedance analysis only needs to be wired into this branch.
-        impedance_data = (
-            _compute_impedance_data(
-                sweep,
-                pre_stimulus_duration,
-                stimulus_duration,
-                start_frequency,
-                end_frequency,
-                neuron.area_cm2,
-            )
-            if protocol_type == CHIRP_PROTOCOL
-            else {}
-        )
+        impedance_data = _compute_impedance_data(run)
         return _SimResult(
             sweeps=[sweep],
             sim_token=sim_token,

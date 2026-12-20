@@ -14,15 +14,22 @@ consuming the same dicts.
 
 import dataclasses
 import os
+from typing import cast
 
 import numpy as np
 import pytest
 
-from neuroclamp import ClampRun, build_current_protocol, build_voltage_protocol
+from neuroclamp import (
+    ClampRun,
+    SimulationResult,
+    build_current_protocol,
+    build_voltage_protocol,
+)
 from neuroclamp.analysis.ap_metrics import APAnalysisResult, SpikeMetrics
 from neuroclamp.analysis.burst_metrics import BurstAnalysisResult
 from neuroclamp.analysis.calcium_transients import CalciumTransient
 from neuroclamp.constants import CURRENT_CLAMP, VOLTAGE_CLAMP
+from neuroclamp.presets import make_squid_giant_axon
 from tests._cc_runs import make_cc_run, make_cc_step_protocol
 from tests._vc_runs import make_vc_run
 
@@ -36,6 +43,7 @@ from neuroclamp_ui.state._analysis_format import (  # noqa: E402
     _compute_cc_multi_sweep_analysis,
     _compute_cc_single_sweep_analysis,
     _compute_gv_data,
+    _compute_impedance_data,
     _compute_inactivation_data,
     _compute_iv_data,
     _compute_multi_sweep_burst_data,
@@ -392,6 +400,43 @@ def test_build_phase_plane_data_returns_empty_when_no_eligible() -> None:
     cause the panel to render an empty plot instead of being hidden.
     """
     assert _build_phase_plane_data([_make_vc_sweep()]) == {}
+
+
+def test_compute_impedance_data_of_a_chirp_filling_the_sweep() -> None:
+    """A 0 ms chirp is analyzed from its start to the end of the sweep.
+
+    The membrane is a pure 10 kΩ·cm² resistor, so the profile is flat at
+    that value with no resonance.
+    """
+    chirp = build_current_protocol(
+        "Chirp",
+        pre_stimulus_duration=100.0,
+        stimulus_duration=0.0,
+        post_stimulus_duration=2000.0,
+        amplitude=0.5,
+        start_frequency=1.0,
+        end_frequency=20.0,
+    )
+    time = chirp.time_ms
+    results = np.zeros((1, len(time)), dtype=[("time", "f8"), ("voltage", "f8")])
+    results["time"] = time
+    results["voltage"] = -65.0 + 10.0 * chirp.stimulus
+    run = ClampRun(
+        neuron=make_squid_giant_axon(),
+        protocol=chirp,
+        results=cast("SimulationResult", results),
+    )
+    data = _compute_impedance_data(run)
+    assert "unavailable_reason" not in data
+    assert data["units"] == "kΩ·cm²"
+    assert data["magnitude"] == pytest.approx([10.0] * len(data["magnitude"]), rel=0.05)
+    assert data["resonance_frequency"] == "—"
+
+
+def test_compute_impedance_data_is_empty_for_a_run_without_a_chirp() -> None:
+    """Only a chirp run has an impedance profile; other runs give no data."""
+    run = make_cc_run(make_cc_step_protocol(2.0, 2.0, 0.0), [[]])
+    assert _compute_impedance_data(run) == {}
 
 
 # ---------------------------------------------------------------------------
