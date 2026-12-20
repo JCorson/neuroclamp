@@ -1,4 +1,4 @@
-"""The UI's pooled spike summary agrees with ``analyze_run_aps``."""
+"""The UI's spike summary of a simulated F-I family shows the run's metrics."""
 
 import os
 
@@ -11,7 +11,7 @@ from neuroclamp import (
     simulate_current_clamp,
     start_at_rest,
 )
-from neuroclamp.constants import CORTICAL_PYRAMIDAL, CURRENT_CLAMP, FI_CURVE
+from neuroclamp.constants import CORTICAL_PYRAMIDAL, FI_CURVE
 from neuroclamp.presets import NEURON_PRESETS
 
 # Reflex's metaclass and instance guards both require a testing environment.
@@ -21,30 +21,17 @@ pytest.importorskip("reflex")
 from neuroclamp_ui.state._analysis_format import (  # noqa: E402
     _compute_cc_multi_sweep_analysis,
 )
-from neuroclamp_ui.sweep import Sweep  # noqa: E402
 
 
-def test_pooled_summary_matches_the_ui_summary() -> None:
-    """The UI's formatted summary and spike rows equal the run analysis's values."""
+def test_simulated_family_summary_formats_the_run_metrics() -> None:
+    """A simulated F-I family's summary and spike rows show its pooled metrics."""
     neuron = start_at_rest(NEURON_PRESETS[CORTICAL_PYRAMIDAL]())
     protocol = build_protocol_from_preset(FI_CURVE, CORTICAL_PYRAMIDAL)
     results = simulate_current_clamp(neuron, protocol.stimulus)
     run = ClampRun(neuron=neuron, protocol=protocol, results=results)
 
-    sweeps = [
-        Sweep.from_result(results[i], protocol.stimulus[i], f"{i}", "", CURRENT_CLAMP)
-        for i in range(protocol.n_sweeps)
-    ]
-    levels = [level for level in protocol.step_levels if level is not None]
-    ap_metrics, ap_summary, _, _, _ = _compute_cc_multi_sweep_analysis(
-        sweeps,
-        min_stimulus=min(levels),
-        max_stimulus=max(levels),
-        stimulus_step=levels[1] - levels[0],
-        pre_stimulus_duration=protocol.stimulus_window_ms[0],
-        stimulus_duration=protocol.stimulus_window_ms[1]
-        - protocol.stimulus_window_ms[0],
-    )
+    data = _compute_cc_multi_sweep_analysis(run)
+    ap_metrics, ap_summary = data.ap_metrics, data.ap_summary
 
     result = analyze_run_aps(run)
     assert result.spike_count > 0

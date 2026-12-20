@@ -8,6 +8,7 @@ extracted here so the sweep executor and ``SimulationState`` itself can
 remain focused on flow control rather than display formatting.
 """
 
+import dataclasses
 import logging
 from typing import Any
 
@@ -37,31 +38,56 @@ def _fmt_optional(value: "float | None", fmt: str) -> str:
     return f"{value:{fmt}}" if value is not None else "—"
 
 
+@dataclasses.dataclass(frozen=True)
+class _SpikeAnalysisData:
+    """The spike analyses of a current-clamp run, as display dicts.
+
+    Attributes:
+        ap_metrics: One display dict per spike, from :func:`_format_spike_dict`.
+        ap_summary: The metrics-panel summary row; empty for a family with no
+            spikes.
+        fi_data: The F-I curve's columns; empty when the run is not a family
+            of steps, its steps are all negative, or the analysis rejects it.
+        sfa_data: ``{"curves": [...]}`` with one serialized
+            :class:`~neuroclamp.SFACurve` per sweep with two or more spikes;
+            empty when there is none.
+        hyperpolarization_data: The sag and rebound columns of a family of
+            only negative steps; empty otherwise.
+    """
+
+    ap_metrics: list[dict[str, Any]]
+    ap_summary: dict[str, Any]
+    fi_data: dict[str, Any] = dataclasses.field(default_factory=dict)
+    sfa_data: dict[str, Any] = dataclasses.field(default_factory=dict)
+    hyperpolarization_data: dict[str, Any] = dataclasses.field(default_factory=dict)
+
+
 def _single_sweep_rheobase(
+    run: "neuroclamp.ClampRun",
     ap_result: "neuroclamp.APAnalysisResult",
-    current_step: float,
-    stim_start: float,
-    stim_end: float,
 ) -> str:
-    """Format the rheobase readout of a single current-clamp sweep.
+    """Format the rheobase readout of a single-sweep current-clamp run.
 
     One sweep only bounds the rheobase from above: a sweep that fires puts it at
     or below the sweep's step. A neuron that fires spontaneously has no
     rheobase, judged as for a family by :func:`neuroclamp.estimate_rheobase`.
+    A waveform with no step level, such as a ramp, bounds no rheobase.
 
     Args:
+        run: The single-sweep run.
         ap_result: The sweep's spike analysis.
-        current_step: The sweep's step amplitude (µA/cm²).
-        stim_start: Start of the stimulus window (ms).
-        stim_end: End of the stimulus window (ms).
 
     Returns:
-        ``"≤ <step>"`` when the sweep fires, or an em-dash when it does not
-        fire or the neuron fires spontaneously.
+        ``"≤ <step>"`` when a step sweep fires, or an em-dash when the sweep
+        has no step level, does not fire, or the neuron fires spontaneously.
     """
+    current_step = run.protocol.step_levels[0]
+    if current_step is None or ap_result.spike_count == 0:
+        return "—"
+    stim_start, stim_end = run.protocol.stimulus_window_ms
     point = neuroclamp.compute_fi_point(ap_result, current_step, stim_start, stim_end)
     estimate = neuroclamp.estimate_rheobase(neuroclamp.FIAnalysisResult(points=[point]))
-    if ap_result.spike_count == 0 or estimate.fires_spontaneously:
+    if estimate.fires_spontaneously:
         return "—"
     return f"≤ {current_step:.2f}"
 
@@ -453,24 +479,6 @@ def _compute_multi_sweep_burst_data(
     return metrics, summary
 
 
-def _serialize_sfa_curve(curve: "neuroclamp.SFACurve") -> dict[str, Any]:
-    """Serialize a single :class:`~neuroclamp.SFACurve` to a plain dict.
-
-    Args:
-        curve: The SFA curve to serialize.
-
-    Returns:
-        A dict with ``spike_indices``, ``instantaneous_frequencies``,
-        ``adaptation_index``, and ``label`` keys suitable for UI state transfer.
-    """
-    return {
-        "spike_indices": curve.spike_indices,
-        "instantaneous_frequencies": curve.instantaneous_frequencies,
-        "adaptation_index": curve.adaptation_index,
-        "label": curve.label,
-    }
-
-
 def _build_phase_plane_data(sweeps: "list[Sweep]") -> dict[str, Any]:
     """Collect the current-clamp sweeps' traces for the phase-plane figure.
 
@@ -603,147 +611,149 @@ def _compute_impedance_data(
     return result
 
 
-def _compute_cc_multi_sweep_analysis(
-    sweeps: "list[Sweep]",
-    min_stimulus: float,
-    max_stimulus: float,
-    stimulus_step: float,
-    pre_stimulus_duration: float,
-    stimulus_duration: float,
-) -> "tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]":  # noqa: E501
-    """Compute AP metrics, F-I, SFA, and hyperpolarization data from multi-sweep CC.
-
-    Runs spike detection once per sweep and derives all outputs from those
-    results, avoiding redundant :func:`analyze_aps` calls.
-
-    When all current steps are negative (``max_stimulus <= 0``),
-    hyperpolarization sag and rebound analysis is returned in place of F-I data
-    (which is not meaningful for negative currents).
+def _sfa_data(curves: "list[neuroclamp.SFACurve | None]") -> dict[str, Any]:
+    """Serialize the SFA curves of a run for AnalysisState.
 
     Args:
-        sweeps: Ordered list of :class:`Sweep` objects from the simulation.
-        min_stimulus: Minimum injected current step (µA/cm²).
-        max_stimulus: Maximum injected current step (µA/cm²).
-        stimulus_step: Step size between current commands (µA/cm²).
-        pre_stimulus_duration: Duration before the step begins (ms).
-        stimulus_duration: Duration of the current step (ms).
+        curves: One curve per sweep, ``None`` for a sweep with fewer than two
+            spikes.
 
     Returns:
-        A 5-tuple ``(ap_metrics, ap_summary, fi_data, sfa_data, hyp_data)``
-        where ``ap_metrics`` is a list of per-spike dicts (pooled and
-        renumbered across all sweeps), ``ap_summary`` is an aggregate dict,
-        ``fi_data`` is a serialized :class:`~neuroclamp.FIAnalysisResult` dict
-        (empty when all steps are negative), ``sfa_data`` is a serialized SFA
-        dict with one curve per sweep that had at least two spikes, and
-        ``hyp_data`` is a serialized
-        :class:`~neuroclamp.HyperpolarizationAnalysisResult` dict (empty when
-        any step is positive).  ``ap_metrics`` and ``ap_summary`` are empty
-        when no spikes are detected.
+        ``{"curves": [...]}`` with each curve converted by
+        :func:`neuroclamp.to_jsonable`, or an empty dict when no sweep has a
+        curve.
     """
-    n_steps = round((max_stimulus - min_stimulus) / stimulus_step) + 1
-    current_steps = list(np.linspace(min_stimulus, max_stimulus, n_steps))
+    serialized = [neuroclamp.to_jsonable(c) for c in curves if c is not None]
+    return {"curves": serialized} if serialized else {}
 
-    time_arr = sweeps[0].time
-    stim_start = pre_stimulus_duration
-    stim_end = pre_stimulus_duration + stimulus_duration
 
-    # Run analyze_aps once per sweep; reuse results for both AP metrics and F-I.
-    per_sweep_ap = [neuroclamp.analyze_aps(time_arr, s.voltage) for s in sweeps]
+def _compute_cc_single_sweep_analysis(
+    run: "neuroclamp.ClampRun",
+) -> _SpikeAnalysisData:
+    """Compute AP metrics and SFA data from a single-sweep current-clamp run.
 
-    # --- AP metrics (pooled across all sweeps) ---
-    all_spikes = [spike for ap in per_sweep_ap for spike in ap.spikes]
+    The summary always carries every key, with em-dashes for the metrics a
+    silent sweep cannot give, so the metrics panel shows a full row.
 
-    if all_spikes:
-        ap_metrics: list[dict[str, Any]] = [
-            _format_spike_dict(i, s) for i, s in enumerate(all_spikes)
-        ]
-        thresh_vals = [s.threshold_voltage for s in all_spikes]
-        peak_vals = [s.peak_voltage for s in all_spikes]
-        rise_vals = [s.rise_time for s in all_spikes]
-        hw_vals = [s.half_width for s in all_spikes]
-        ahp_vals = [s.ahp_depth for s in all_spikes if s.ahp_depth is not None]
-        ap_summary: dict[str, Any] = {
-            "spike_count": str(len(all_spikes)),
-            "mean_threshold_voltage": f"{float(np.mean(thresh_vals)):.1f}",
-            "mean_peak_voltage": f"{float(np.mean(peak_vals)):.1f}",
-            "mean_rise_time": f"{float(np.mean(rise_vals)):.2f}",
-            "mean_half_width": f"{float(np.mean(hw_vals)):.2f}",
-            "mean_ahp_depth": (f"{float(np.mean(ahp_vals)):.1f}" if ahp_vals else "—"),
-            # mean_isi and firing_rate omitted: shown per-sweep in the F-I curve.
+    Args:
+        run: A current-clamp run with one sweep.
+
+    Returns:
+        The run's spike analyses, with no F-I or hyperpolarization data.
+    """
+    ap_result = neuroclamp.analyze_run_aps(run).per_sweep[0]
+    sfa_curve = neuroclamp.compute_sfa(ap_result)
+    return _SpikeAnalysisData(
+        ap_metrics=[_format_spike_dict(s.index, s) for s in ap_result.spikes],
+        ap_summary={
+            "spike_count": str(ap_result.spike_count),
+            "mean_threshold_voltage": _fmt_optional(
+                ap_result.mean_threshold_voltage, ".1f"
+            ),
+            "mean_peak_voltage": _fmt_optional(ap_result.mean_peak_voltage, ".1f"),
+            "mean_rise_time": _fmt_optional(ap_result.mean_rise_time, ".2f"),
+            "mean_half_width": _fmt_optional(ap_result.mean_half_width, ".2f"),
+            "mean_ahp_depth": _fmt_optional(ap_result.mean_ahp_depth, ".1f"),
+            "mean_isi": _fmt_optional(ap_result.mean_isi, ".1f"),
+            "firing_rate": _fmt_optional(ap_result.firing_rate, ".1f"),
+            "adaptation_index": (
+                f"{sfa_curve.adaptation_index:.2f}" if sfa_curve is not None else "—"
+            ),
+            "rheobase": _single_sweep_rheobase(run, ap_result),
+        },
+        sfa_data=_sfa_data([sfa_curve]),
+    )
+
+
+def _compute_cc_multi_sweep_analysis(
+    run: "neuroclamp.ClampRun",
+) -> _SpikeAnalysisData:
+    """Compute AP metrics, F-I, SFA, and hyperpolarization data from a CC family.
+
+    Spikes are detected once per sweep with :func:`neuroclamp.analyze_run_aps`,
+    and the F-I, SFA and hyperpolarization analyses reuse that detection.  The
+    step levels and the stimulus window come from the run's protocol.
+
+    When every step is negative, the sag and rebound analysis of
+    :func:`neuroclamp.analyze_hyperpolarization` is given in place of the F-I
+    curve, which is not meaningful for negative currents.  An analysis that
+    rejects the run, such as one whose step has no duration, leaves its data
+    empty and the rheobase an em-dash.
+
+    Args:
+        run: A current-clamp run with two or more sweeps.
+
+    Returns:
+        The run's spike analyses.  Spike rows are pooled and renumbered across
+        all sweeps; ``ap_metrics`` and ``ap_summary`` are empty when no sweep
+        has a spike.  The summary has no ``mean_isi`` or ``firing_rate``,
+        which the F-I curve shows per step.
+    """
+    aps = neuroclamp.analyze_run_aps(run)
+    all_spikes = [spike for ap in aps.per_sweep for spike in ap.spikes]
+    ap_metrics = [_format_spike_dict(i, s) for i, s in enumerate(all_spikes)]
+    ap_summary: dict[str, Any] = {}
+    if aps.spike_count > 0:
+        ap_summary = {
+            "spike_count": str(aps.spike_count),
+            "mean_threshold_voltage": _fmt_optional(aps.mean_threshold_voltage, ".1f"),
+            "mean_peak_voltage": _fmt_optional(aps.mean_peak_voltage, ".1f"),
+            "mean_rise_time": _fmt_optional(aps.mean_rise_time, ".2f"),
+            "mean_half_width": _fmt_optional(aps.mean_half_width, ".2f"),
+            "mean_ahp_depth": _fmt_optional(aps.mean_ahp_depth, ".1f"),
         }
-    else:
-        ap_metrics = []
-        ap_summary = {}
 
-    # --- SFA data (one curve per sweep with >= 2 spikes) ---
-    sfa_curves = [
-        neuroclamp.compute_sfa(ap_result, label=f"{i_step:.1f} µA/cm²")
-        for ap_result, i_step in zip(per_sweep_ap, current_steps)
-    ]
-    sfa_data: dict[str, Any] = {
-        "curves": [_serialize_sfa_curve(c) for c in sfa_curves if c is not None]
-    }
-    if not sfa_data["curves"]:
-        sfa_data = {}
+    levels = run.protocol.step_levels
+    sfa_data = _sfa_data(
+        [
+            neuroclamp.compute_sfa(
+                ap, label="" if level is None else f"{level:.1f} µA/cm²"
+            )
+            for ap, level in zip(aps.per_sweep, levels, strict=True)
+        ]
+    )
 
-    # Detect whether all steps are hyperpolarizing (negative).  When true,
-    # F-I analysis is skipped in favor of sag/rebound analysis.
-    is_hyperpolarizing = max_stimulus < 0.0
+    if not isinstance(run.protocol, neuroclamp.CurrentStepProtocol):
+        return _SpikeAnalysisData(ap_metrics, ap_summary, sfa_data=sfa_data)
 
-    # --- F-I / hyperpolarization data ---
-    if len(sweeps) != len(current_steps):
-        logger.warning(
-            "Multi-sweep analysis skipped: %d sweeps but %d current steps derived "
-            "from protocol (min=%.3g, max=%.3g, step=%.3g)",
-            len(sweeps),
-            len(current_steps),
-            min_stimulus,
-            max_stimulus,
-            stimulus_step,
+    if run.protocol.max_stimulus < 0.0:
+        try:
+            hyp_result = neuroclamp.analyze_hyperpolarization(run, ap_results=aps)
+        except ValueError as exc:
+            logger.info("Hyperpolarization analysis skipped: %s", exc)
+            return _SpikeAnalysisData(ap_metrics, ap_summary, sfa_data=sfa_data)
+        return _SpikeAnalysisData(
+            ap_metrics,
+            ap_summary,
+            sfa_data=sfa_data,
+            hyperpolarization_data={
+                "current_steps": hyp_result.current_steps,
+                "sag_amplitudes": hyp_result.sag_amplitudes,
+                "rebound_spike_counts": hyp_result.rebound_spike_counts,
+            },
         )
+
+    try:
+        fi_result = neuroclamp.analyze_fi(run, ap_results=aps)
+    except ValueError as exc:
+        logger.info("F-I analysis skipped: %s", exc)
         if ap_summary:
             ap_summary["rheobase"] = "—"
-        return ap_metrics, ap_summary, {}, sfa_data, {}
-
-    if is_hyperpolarizing:
-        time_arr = sweeps[0].time
-        sag_points: list[neuroclamp.SagPoint] = [
-            neuroclamp.compute_sag_point(
-                time_arr,
-                s.voltage,
-                ap_result,
-                i_step,
-                stim_start,
-                stim_end,
-            )
-            for s, ap_result, i_step in zip(sweeps, per_sweep_ap, current_steps)
-        ]
-        sag_points.sort(key=lambda p: p.current_step)
-        hyp_result = neuroclamp.HyperpolarizationAnalysisResult(points=sag_points)
-        hyp_data: dict[str, Any] = {
-            "current_steps": hyp_result.current_steps,
-            "sag_amplitudes": hyp_result.sag_amplitudes,
-            "rebound_spike_counts": hyp_result.rebound_spike_counts,
-        }
-        return ap_metrics, ap_summary, {}, sfa_data, hyp_data
-
-    fi_points: list[neuroclamp.FIPoint] = [
-        neuroclamp.compute_fi_point(ap_result, i_step, stim_start, stim_end)
-        for ap_result, i_step in zip(per_sweep_ap, current_steps)
-    ]
-
-    fi_points.sort(key=lambda p: p.current_step)
-    fi_result = neuroclamp.FIAnalysisResult(points=fi_points)
+        return _SpikeAnalysisData(ap_metrics, ap_summary, sfa_data=sfa_data)
     rheobase = neuroclamp.estimate_rheobase(fi_result).rheobase
-    fi_data: dict[str, Any] = {
-        "current_steps": fi_result.current_steps,
-        "mean_firing_rates": fi_result.mean_firing_rates,
-        "initial_firing_rates": fi_result.initial_firing_rates,
-        "steady_state_firing_rates": fi_result.steady_state_firing_rates,
-    }
     if ap_summary:
-        ap_summary["rheobase"] = f"{rheobase:.2f}" if rheobase is not None else "—"
-    return ap_metrics, ap_summary, fi_data, sfa_data, {}
+        ap_summary["rheobase"] = _fmt_optional(rheobase, ".2f")
+    return _SpikeAnalysisData(
+        ap_metrics,
+        ap_summary,
+        fi_data={
+            "current_steps": fi_result.current_steps,
+            "mean_firing_rates": fi_result.mean_firing_rates,
+            "initial_firing_rates": fi_result.initial_firing_rates,
+            "steady_state_firing_rates": fi_result.steady_state_firing_rates,
+        },
+        sfa_data=sfa_data,
+    )
 
 
 def _compute_iv_data(run: "neuroclamp.ClampRun") -> "dict[str, Any]":

@@ -202,3 +202,35 @@ async def test_apply_simulation_clears_previous_analysis(
 
     # Stale value must be gone (fresh analysis written from the new run).
     assert state_tree.analysis.ap_summary.get("spike_count") != "99"
+
+
+async def test_single_step_that_fires_bounds_the_rheobase(
+    state_tree: StateTree,
+) -> None:
+    """A single firing step shows the rheobase as at or below its step."""
+    await run_flow(
+        state_tree,
+        neuron_preset=SQUID_GIANT_AXON,
+        protocol_preset=ACTION_POTENTIAL,
+    )
+
+    assert state_tree.analysis.ap_summary["rheobase"] == "≤ 10.00"
+
+
+async def test_single_ramp_that_fires_shows_no_rheobase(
+    state_tree: StateTree,
+) -> None:
+    """A ramp has no step level, so a firing ramp shows no rheobase."""
+    await run_flow(
+        state_tree,
+        neuron_preset=SQUID_GIANT_AXON,
+        protocol_preset=ACTION_POTENTIAL,
+    )
+    state_tree.protocol.protocol_type = "Ramp"
+    state_tree.protocol.stimulus_duration = 100.0
+    state_tree.protocol.start_current = 0.0
+    state_tree.protocol.end_current = 20.0
+    simulate_and_apply(state_tree)
+
+    assert int(state_tree.analysis.ap_summary["spike_count"]) > 0
+    assert state_tree.analysis.ap_summary["rheobase"] == "—"
