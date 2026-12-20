@@ -4,6 +4,9 @@ Computes normalized peak conductance (G/G_max) at each voltage step from an
 existing :class:`~neuroclamp.analysis.iv_curve.IVAnalysisResult` and fits a
 two-parameter Boltzmann sigmoid to characterize voltage-dependent activation.
 
+The sodium channel whose reversal potential the analysis uses is chosen by
+:func:`gv_sodium_channel`.
+
 Data classes:
     GVPoint: Per-step conductance record.
     BoltzmannFit: Fitted Boltzmann parameters.
@@ -17,6 +20,9 @@ import logging
 
 import numpy as np
 from scipy.optimize import curve_fit
+
+from neuroclamp.channels import IonChannel, carries_sodium
+from neuroclamp.neuron import Neuron
 
 from ._units import MS_PER_CM2, MV, UNITLESS
 from .iv_curve import IVAnalysisResult
@@ -121,6 +127,44 @@ def boltzmann(
         or a float when *V* is a scalar.
     """
     return 1.0 / (1.0 + np.exp(-(V - v_half) / k))
+
+
+def gv_sodium_channel(neuron: Neuron) -> IonChannel | None:
+    """Choose the Na⁺ channel whose reversal potential a sodium G-V uses.
+
+    A channel is a candidate when all of these hold:
+
+    - it carries Na⁺ through a Nernst reversal (:func:`carries_sodium`), so
+      Goldman mixed-cation channels such as Ih are excluded;
+    - it has gating variables, so the ungated Na⁺ leak (NaL), which has no
+      voltage-dependent activation to measure, is excluded;
+    - its ``g_max`` is above zero, so a blocked channel (``g_max == 0``, as
+      after TTX or a protocol's channel block) carries no current and is
+      excluded.
+
+    The candidate with the largest ``g_max`` is chosen, so the choice does not
+    depend on channel order; of equal ``g_max`` values, the first in
+    ``neuron.channels`` wins. With the transient Na⁺ channel blocked, the
+    choice falls to a remaining persistent or resurgent Na⁺ channel.
+
+    Every Nernst Na⁺ channel of a neuron shares E_Na, which depends only on the
+    neuron's Na⁺ concentrations and temperature. The choice therefore decides
+    whether a sodium G-V exists and which channel it is reported for, never
+    the reversal potential: use ``channel.reversal_potential(neuron)``.
+
+    Args:
+        neuron: The neuron whose channels are examined.
+
+    Returns:
+        The chosen channel, or ``None`` when the neuron has no gated Na⁺
+        channel with a nonzero conductance.
+    """
+    candidates = [
+        ch
+        for ch in neuron.channels
+        if carries_sodium(ch) and ch.gating_variables and ch.g_max > 0
+    ]
+    return max(candidates, key=lambda ch: ch.g_max, default=None)
 
 
 def compute_gv(

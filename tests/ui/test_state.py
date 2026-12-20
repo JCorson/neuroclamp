@@ -25,6 +25,7 @@ os.environ.setdefault("PYTEST_CURRENT_TEST", "test_state.py::setup")
 pytest.importorskip("reflex")
 
 from neuroclamp import NEURON_PRESETS, find_coupled_equilibrium  # noqa: E402
+from neuroclamp.channels import carries_sodium  # noqa: E402
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CA1_PYRAMIDAL,
@@ -41,7 +42,6 @@ from neuroclamp.constants import (
     THALAMIC_RELAY,
     TRN,
 )
-from neuroclamp.presets import carries_sodium  # noqa: E402
 from neuroclamp_ui import constants  # noqa: E402
 from neuroclamp_ui.log_handler import UILogRecord  # noqa: E402
 from neuroclamp_ui.presets import (  # noqa: E402

@@ -56,6 +56,7 @@ from .gv_curve import (
     GVPoint,
     boltzmann,
     compute_gv,
+    gv_sodium_channel,
 )
 from .hyperpolarization import (
     HyperpolarizationAnalysisResult,
@@ -142,6 +143,7 @@ __all__ = [
     "detect_spontaneous_firing",
     "double_exp_decay",
     "estimate_rheobase",
+    "gv_sodium_channel",
     "impedance_unavailable_reason",
     "is_subthreshold",
     "longest_subthreshold_run",
