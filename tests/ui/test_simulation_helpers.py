@@ -311,6 +311,24 @@ def test_compute_multi_sweep_burst_data_without_spikes_is_empty() -> None:
     assert _compute_multi_sweep_burst_data(run) == ([], {})
 
 
+def test_compute_multi_sweep_burst_data_labels_mixed_threshold_methods() -> None:
+    """Sweeps that set their ISI threshold differently get a "mixed" label.
+
+    Seven 3-spike bursts every 25 ms give an ISI histogram the threshold is
+    estimated from, while one short burst falls back to the fixed threshold.
+    The shown threshold is the median of the two, and the inter-burst
+    intervals are measured within the first sweep only.
+    """
+    train = [5.0 + 25.0 * k + 3.0 * j for k in range(7) for j in range(3)]
+    run = make_cc_run(make_cc_step_protocol(0.0, 1.0, 1.0), [train, [20.0, 22.0, 24.0]])
+    _, summary = _compute_multi_sweep_burst_data(run)
+    assert summary["threshold_method"] == (
+        "mixed: auto-histogram 1/2, default-fixed 1/2"
+    )
+    assert summary["burst_count"] == "8"
+    assert summary["mean_inter_burst_interval"] == "19.0"
+
+
 def test_compute_multi_sweep_burst_data_duty_cycle_includes_silent_sweeps() -> None:
     """Sweeps with <2 spikes still count toward the duty-cycle denominator.
 

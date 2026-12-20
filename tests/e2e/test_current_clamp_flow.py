@@ -12,6 +12,7 @@ from neuroclamp.constants import (
     CORTICAL_PYRAMIDAL,
     DOPAMINERGIC,
     FAST_SPIKING_INTERNEURON,
+    FI_CURVE,
     FREQUENCY_RESPONSE,
     PURKINJE,
     REPETITIVE_FIRING,
@@ -234,3 +235,21 @@ async def test_single_ramp_that_fires_shows_no_rheobase(
 
     assert int(state_tree.analysis.ap_summary["spike_count"]) > 0
     assert state_tree.analysis.ap_summary["rheobase"] == "—"
+
+
+async def test_thalamic_relay_family_pools_bursts_by_sweep(
+    state_tree: StateTree,
+) -> None:
+    """An F-I family of a bursting neuron lists bursts by 1-based sweep number."""
+    result = await run_flow(
+        state_tree,
+        neuron_preset=THALAMIC_RELAY,
+        protocol_preset=FI_CURVE,
+    )
+
+    sweep_numbers = {m["sweep_index"] for m in state_tree.analysis.burst_metrics}
+    assert sweep_numbers
+    assert sweep_numbers <= set(range(1, len(result.sweeps) + 1))
+    assert state_tree.analysis.burst_summary["burst_count"] == str(
+        len(state_tree.analysis.burst_metrics)
+    )
