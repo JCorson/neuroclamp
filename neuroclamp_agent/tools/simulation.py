@@ -88,7 +88,9 @@ def _builder_defaults(clamp_mode: str) -> dict[str, float]:
     }
 
 
-def _simulate(clamp_mode: str, neuron: Neuron, protocol: ClampProtocol) -> ClampRun:
+def _simulate(
+    clamp_mode: str, neuron: Neuron, protocol: ClampProtocol
+) -> SimulationResult:
     """Run every sweep of a protocol.
 
     Args:
@@ -97,12 +99,11 @@ def _simulate(clamp_mode: str, neuron: Neuron, protocol: ClampProtocol) -> Clamp
         protocol: The protocol whose stimulus is simulated.
 
     Returns:
-        The run, with one result per sweep.
+        One result per sweep, of shape ``(n_sweeps, n_samples)``.
     """
     current = clamp_mode == CURRENT_CLAMP
     simulate = simulate_current_clamp if current else simulate_voltage_clamp
-    results = simulate(neuron, protocol.stimulus)
-    return ClampRun(neuron=neuron, protocol=protocol, results=results)
+    return simulate(neuron, protocol.stimulus)
 
 
 def _summarize_sweep(
@@ -300,9 +301,10 @@ def _run(
         neuron = start_at_rest(neuron)
 
     try:
-        run = _simulate(clamp_mode, neuron, protocol)
+        results = _simulate(clamp_mode, neuron, protocol)
     except (TypeError, ValueError) as exc:
         return ToolError("simulation_failed", str(exc))
+    run = ClampRun(neuron=neuron, protocol=protocol, results=results)
 
     if clamp_mode == CURRENT_CLAMP and not np.all(
         np.abs(run.results["voltage"]) < VOLTAGE_BOUND_MV
