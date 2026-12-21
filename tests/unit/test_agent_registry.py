@@ -70,7 +70,11 @@ def test_registry_drops_oldest_run_beyond_max_runs() -> None:
 
 
 def test_registry_drops_oldest_runs_beyond_max_bytes() -> None:
-    """Old runs are dropped to fit the byte budget, but the newest is kept."""
+    """Several old runs are dropped at once to fit the byte budget.
+
+    The two small runs fit together; the large one leaves room for neither,
+    and is kept although it alone is over the budget.
+    """
     registry = RunRegistry(max_bytes=600)
 
     registry.add(_record("a", samples=8))
@@ -83,8 +87,10 @@ def test_registry_drops_oldest_runs_beyond_max_bytes() -> None:
 def test_record_size_counts_stimulus_and_results() -> None:
     """A run's size is the bytes of its stimulus and of its results."""
     record = _record("a", samples=8)
+    run = record.run
 
-    assert record.nbytes == 8 * (8 + 24)
+    assert record.nbytes == run.protocol.stimulus.nbytes + run.results.nbytes
+    assert run.results.nbytes > 0
 
 
 @pytest.mark.parametrize("kwargs", [{"max_runs": 0}, {"max_bytes": 0}])

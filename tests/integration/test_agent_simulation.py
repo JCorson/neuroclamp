@@ -22,7 +22,7 @@ from neuroclamp.constants import (
     THALAMIC_RELAY,
     VOLTAGE_CLAMP,
 )
-from neuroclamp.presets import NEURON_PRESETS
+from neuroclamp.presets import NEURON_PRESETS, resolve_protocol_preset
 from neuroclamp_agent import (
     RunSummary,
     ToolError,
@@ -89,7 +89,8 @@ def test_stored_run_keeps_the_protocol_and_the_neuron_at_rest() -> None:
     assert list(record.run.protocol.step_levels) == [
         sweep.stimulus for sweep in summary.sweeps
     ]
-    assert record.run.neuron.v_rest == summary.spec.initial_voltage_mv
+    resting = start_at_rest(NEURON_PRESETS[THALAMIC_RELAY]()).v_rest
+    assert record.run.neuron.v_rest == pytest.approx(resting)
 
 
 def test_stored_voltage_run_starts_at_the_holding_voltage() -> None:
@@ -100,7 +101,8 @@ def test_stored_voltage_run_starts_at_the_holding_voltage() -> None:
     record = default_registry().get(summary.run_id)
     assert record is not None
     assert record.run.protocol.clamp_mode == VOLTAGE_CLAMP
-    assert record.run.protocol.stimulus[0, 0] == summary.spec.initial_voltage_mv
+    holding = resolve_protocol_preset(IV_CURVE, SQUID_GIANT_AXON)["holding_voltage"]
+    assert record.run.protocol.stimulus[0, 0] == pytest.approx(holding)
 
 
 def test_override_changes_the_run_but_not_the_preset() -> None:
