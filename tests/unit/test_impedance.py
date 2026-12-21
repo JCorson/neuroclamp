@@ -285,8 +285,26 @@ def test_too_few_band_bins_raises() -> None:
     voltage = _BASELINE_MV + 10.0 * current
 
     # 200 ms at 1 kHz → 5 Hz frequency resolution → a 1 Hz band holds < 8 bins.
-    with pytest.raises(ValueError, match="The chirp gives only 1 FFT bins"):
+    with pytest.raises(ValueError, match="The chirp gives only 1 FFT bin between"):
         _impedance_profile(time, voltage, current, 0.0, 200.0, 49.0, 50.0)
+
+
+def test_too_few_band_bins_in_a_spike_free_segment_raises() -> None:
+    """A spike-free segment with too few bins in the band suggests fewer spikes.
+
+    One spike leaves a segment of nearly 4 s (about 0.26 Hz resolution), so a
+    1 Hz band holds only a few bins; the remedy is to lengthen the spike-free
+    segment rather than the chirp.
+    """
+    time, current = _chirp_and_time()
+    voltage = _BASELINE_MV + 10.0 * current
+    voltage[(time >= 100.0) & (time < 105.0)] = 30.0
+
+    with pytest.raises(
+        ValueError, match=r"ms spike-free segment gives only \d FFT bins"
+    ) as excinfo:
+        _impedance_profile(time, voltage, current, 0.0, _window_end(time), 49.0, 50.0)
+    assert "to lengthen the spike-free segment" in str(excinfo.value)
 
 
 def test_spikes_throughout_raise() -> None:
@@ -331,7 +349,7 @@ def test_stimulus_power_in_too_few_bins_raises() -> None:
     current = _AMP * np.sin(2.0 * np.pi * 10.0 * time / 1000.0)
     voltage = _BASELINE_MV + 10.0 * current
 
-    with pytest.raises(ValueError, match="Only 1 contiguous FFT bins"):
+    with pytest.raises(ValueError, match="Only 1 FFT bin in a row"):
         _impedance_profile(
             time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
         )

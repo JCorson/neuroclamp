@@ -238,6 +238,18 @@ def _longest_usable_run(values: np.ndarray, threshold: float) -> tuple[int, int]
     return int(idx[starts[k]]), int(idx[stops[k] - 1]) + 1
 
 
+def _fft_bins(n: int) -> str:
+    """Return a count of FFT bins with the noun in the right number.
+
+    Args:
+        n: The number of bins.
+
+    Returns:
+        For example ``"1 FFT bin"`` or ``"6 FFT bins"``.
+    """
+    return f"{n} FFT bin" if n == 1 else f"{n} FFT bins"
+
+
 def _prepare_impedance_window(
     time: np.ndarray,
     voltage: np.ndarray,
@@ -308,7 +320,7 @@ def _prepare_impedance_window(
         raise ValueError(
             "The cell fires throughout the chirp, leaving no spike-free segment "
             "to measure; reduce the amplitude or apply a hyperpolarizing holding "
-            "current (dc_offset)."
+            "current (DC offset)."
         )
     lo, hi = run
     if (lo, hi) == (0, t_win.size):
@@ -318,7 +330,7 @@ def _prepare_impedance_window(
         raise ValueError(
             f"The longest spike-free segment of the chirp lasts {span:.1f} ms; an "
             f"impedance profile needs at least {_MIN_WINDOW_MS:g} ms, so reduce "
-            "the amplitude or apply a hyperpolarizing holding current (dc_offset)."
+            "the amplitude or apply a hyperpolarizing holding current (DC offset)."
         )
     return t_win[lo:hi], v_win[lo:hi], i_win[lo:hi], span
 
@@ -365,9 +377,10 @@ def analyze_impedance(run: ClampRun) -> ImpedanceProfile:
         The impedance profile.
 
     Raises:
-        ValueError: If the run is not a current-clamp Chirp run; the chirp's
-            end frequency is not above its start; the chirp lasts less than
-            50 ms; the cell fires throughout the chirp, leaving no spike-free
+        ValueError: If the run's protocol is not a Chirp protocol; the
+            chirp's end frequency is not above its start; the chirp lasts less
+            than 50 ms; the voltage or current trace has NaN or infinite
+            values; the cell fires throughout the chirp, leaving no spike-free
             segment of at least 50 ms; the chirp injects no varying current in
             its band; or too few FFT bins in the band carry chirp power.
     """
@@ -452,15 +465,19 @@ def _impedance_profile(
     band = (freqs >= f_start) & (freqs <= f_end)
     n_band = int(band.sum())
     if n_band < _MIN_BAND_BINS:
-        segment = (
-            "chirp"
-            if analyzed_window_ms is None
-            else f"{analyzed_window_ms:.0f} ms spike-free segment"
-        )
+        if analyzed_window_ms is None:
+            segment = "chirp"
+            remedy = "lengthen the chirp or widen its band"
+        else:
+            segment = f"{analyzed_window_ms:.0f} ms spike-free segment"
+            remedy = (
+                "reduce the amplitude or apply a hyperpolarizing holding current "
+                "(DC offset) to lengthen the spike-free segment"
+            )
         raise ValueError(
-            f"The {segment} gives only {n_band} FFT bins between {f_start:g} and "
-            f"{f_end:g} Hz; an impedance profile needs at least {_MIN_BAND_BINS}, "
-            "so lengthen the chirp or widen its band."
+            f"The {segment} gives only {_fft_bins(n_band)} between {f_start:g} "
+            f"and {f_end:g} Hz; an impedance profile needs at least "
+            f"{_MIN_BAND_BINS}, so {remedy}."
         )
     fb = freqs[band]
     v_band = v_fft[band]
@@ -479,7 +496,7 @@ def _impedance_profile(
     lo, hi = _longest_usable_run(i_mag, _MIN_STIM_FRAC * i_max)
     if hi - lo < _MIN_BAND_BINS:
         raise ValueError(
-            f"Only {hi - lo} contiguous FFT bins between {f_start:g} and "
+            f"Only {_fft_bins(hi - lo)} in a row between {f_start:g} and "
             f"{f_end:g} Hz carry enough chirp power; an impedance profile needs "
             f"at least {_MIN_BAND_BINS}."
         )

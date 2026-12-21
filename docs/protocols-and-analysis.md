@@ -268,9 +268,10 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   response has spikes, it uses the longest spike-free segment and gives its
   duration as `analyzed_window_ms`. It raises `ValueError`, saying why, when
   the run is not a Chirp run, the chirp's end frequency is not above its
-  start, the chirp lasts less than 50 ms, the cell fires throughout the chirp
-  (no spike-free segment of at least 50 ms), the chirp injects no varying
-  current in its band, or too few FFT bins in the band carry chirp power.
+  start, the chirp lasts less than 50 ms, a trace has NaN or infinite values,
+  the cell fires throughout the chirp (no spike-free segment of at least
+  50 ms), the chirp injects no varying current in its band, or too few FFT
+  bins in the band carry chirp power.
 - **Spike-frequency adaptation** — `analyze_run_sfa` / `compute_sfa` quantify ISI
   growth across a sustained train.
 - **Kinetics versus voltage (tau-V)** — `analyze_tau_v(run)` and

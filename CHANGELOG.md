@@ -180,8 +180,8 @@ listed under **Changed** or **Removed**.
   instead of time, voltage and current arrays, a window, a band and an area,
   which it reads from the run's protocol and neuron. Where it returned `None`,
   it raises `ValueError` saying why: the run is not a Chirp run, the chirp's
-  end frequency is not above its start, the chirp lasts less than 50 ms, the
-  cell fires throughout the chirp, the chirp injects no varying current in its
+  end frequency is not above its start, the chirp lasts less than 50 ms, a
+  trace has NaN or infinite values, the cell fires throughout the chirp, the chirp injects no varying current in its
   band, or too few FFT bins carry chirp power.
 - `compute_sag_point()` raises `ValueError` when the step, or the part of it
   used for the steady-state voltage, holds no samples.
