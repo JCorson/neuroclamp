@@ -350,7 +350,7 @@ def analyze_impedance(run: ClampRun) -> ImpedanceProfile:
 
     Example::
 
-        neuron = neuroclamp.create_neuron_from_preset(CA1_PYRAMIDAL)
+        neuron = neuroclamp.NEURON_PRESETS[CA1_PYRAMIDAL]()
         protocol = neuroclamp.build_protocol_from_preset(
             FREQUENCY_RESPONSE, CA1_PYRAMIDAL
         )
