@@ -57,7 +57,7 @@ def test_action_potential_run_matches_the_library_pipeline() -> None:
     stimulus = build_protocol_from_preset(ACTION_POTENTIAL, SQUID_GIANT_AXON).stimulus
     neuron = start_at_rest(NEURON_PRESETS[SQUID_GIANT_AXON]())
     expected = simulate_current_clamp(neuron, stimulus[0])
-    np.testing.assert_array_equal(record.results[0]["voltage"], expected["voltage"])
+    np.testing.assert_array_equal(record.run.results[0]["voltage"], expected["voltage"])
     assert to_jsonable(summary)["run_id"] == summary.run_id
 
 
@@ -123,7 +123,7 @@ def test_sodium_activation_blocks_the_other_currents() -> None:
     assert blocked.spec.blocked_channels == ("K", "KL")
     record = default_registry().get(blocked.run_id)
     assert record is not None
-    assert all(np.all(result["IK"] == 0.0) for result in record.results)
+    assert all(np.all(result["IK"] == 0.0) for result in record.run.results)
 
 
 def test_inactivation_run_is_labeled_by_prepulse() -> None:

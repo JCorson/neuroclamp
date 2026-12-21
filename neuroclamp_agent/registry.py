@@ -10,9 +10,7 @@ import uuid
 from collections import OrderedDict
 from dataclasses import dataclass
 
-import numpy as np
-
-from neuroclamp import Neuron, SimulationResult
+from neuroclamp import ClampRun
 
 from .results import RunSummary
 
@@ -28,21 +26,19 @@ class RunRecord:
     """A stored run.
 
     Attributes:
-        neuron: The neuron as simulated.
-        stimulus: Command array of shape ``(n_sweeps, n_samples)``.
-        results: One structured array per sweep.
-        summary: The summary returned to the caller, including the run ID.
+        run: The library's record of the run: the neuron as simulated, the
+            protocol and the results of every sweep.
+        summary: The summary returned to the caller, including the run ID and
+            the notes.
     """
 
-    neuron: Neuron
-    stimulus: np.ndarray
-    results: tuple[SimulationResult, ...]
+    run: ClampRun
     summary: RunSummary
 
     @property
     def nbytes(self) -> int:
-        """Bytes held by the stimulus and trace arrays."""
-        return self.stimulus.nbytes + sum(result.nbytes for result in self.results)
+        """Bytes held by the run's stimulus and result arrays."""
+        return self.run.protocol.stimulus.nbytes + self.run.results.nbytes
 
 
 class RunRegistry:
