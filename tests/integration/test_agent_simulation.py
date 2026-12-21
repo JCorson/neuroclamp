@@ -12,6 +12,7 @@ from neuroclamp import (
 )
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
+    CURRENT_CLAMP,
     FI_CURVE,
     IV_CURVE,
     NA_CHANNEL_ACTIVATION,
@@ -19,6 +20,7 @@ from neuroclamp.constants import (
     SQUID_GIANT_AXON,
     STEADY_STATE_INACTIVATION,
     THALAMIC_RELAY,
+    VOLTAGE_CLAMP,
 )
 from neuroclamp.presets import NEURON_PRESETS
 from neuroclamp_agent import (
@@ -73,6 +75,32 @@ def test_fi_curve_uses_the_neuron_adjustment() -> None:
     )
     assert summary.sweep_count == len(summary.sweeps) > 1
     assert [s.index for s in summary.sweeps] == list(range(summary.sweep_count))
+
+
+def test_stored_run_keeps_the_protocol_and_the_neuron_at_rest() -> None:
+    """A current-clamp run stores its protocol and the neuron it started from."""
+    summary = run_current_clamp(THALAMIC_RELAY, FI_CURVE)
+
+    assert isinstance(summary, RunSummary)
+    record = default_registry().get(summary.run_id)
+    assert record is not None
+    assert record.run.protocol.clamp_mode == CURRENT_CLAMP
+    assert record.run.protocol.n_sweeps == summary.sweep_count
+    assert list(record.run.protocol.step_levels) == [
+        sweep.stimulus for sweep in summary.sweeps
+    ]
+    assert record.run.neuron.v_rest == summary.spec.initial_voltage_mv
+
+
+def test_stored_voltage_run_starts_at_the_holding_voltage() -> None:
+    """A voltage-clamp run stores its protocol, whose first command is the start."""
+    summary = run_voltage_clamp(SQUID_GIANT_AXON, IV_CURVE)
+
+    assert isinstance(summary, RunSummary)
+    record = default_registry().get(summary.run_id)
+    assert record is not None
+    assert record.run.protocol.clamp_mode == VOLTAGE_CLAMP
+    assert record.run.protocol.stimulus[0, 0] == summary.spec.initial_voltage_mv
 
 
 def test_override_changes_the_run_but_not_the_preset() -> None:

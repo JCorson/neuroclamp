@@ -80,6 +80,13 @@ def test_registry_drops_oldest_runs_beyond_max_bytes() -> None:
     assert registry.ids() == ("c",)
 
 
+def test_record_size_counts_stimulus_and_results() -> None:
+    """A run's size is the bytes of its stimulus and of its results."""
+    record = _record("a", samples=8)
+
+    assert record.nbytes == 8 * (8 + 24)
+
+
 @pytest.mark.parametrize("kwargs", [{"max_runs": 0}, {"max_bytes": 0}])
 def test_registry_rejects_limits_below_one(kwargs: dict[str, int]) -> None:
     """A registry that could hold nothing is rejected.
