@@ -2,7 +2,8 @@
 
 Runs a chirp current-clamp protocol through the full simulation pipeline and
 verifies that the resulting impedance profile is structurally sound,
-physiologically scaled, and only produced for subthreshold responses.
+physiologically scaled, and refused when the chirp drives the cell to fire
+throughout.
 Unit tests with synthetic signals live in tests/unit/test_impedance.py.
 """
 
@@ -26,7 +27,36 @@ _F_START = 1.0
 _F_END = 100.0
 
 
-def _run_chirp_profile(neuron, amplitude: float):
+def _chirp_run(
+    neuron: neuroclamp.Neuron, amplitude: float, dc_offset: float = 0.0
+) -> neuroclamp.ClampRun:
+    """Simulate a 1 s chirp from 1 to 100 Hz and wrap it in a run.
+
+    Args:
+        neuron: Neuron instance to simulate.
+        amplitude: Chirp amplitude in µA/cm².
+        dc_offset: Holding current in µA/cm².
+
+    Returns:
+        The chirp run.
+    """
+    protocol = neuroclamp.ChirpProtocol(
+        sampling_frequency=SIM_SAMPLING_FREQ,
+        pre_stimulus_duration=0.0,
+        stimulus_duration=_DURATION_MS,
+        post_stimulus_duration=0.0,
+        dc_offset=dc_offset,
+        amplitude=amplitude,
+        start_frequency=_F_START,
+        end_frequency=_F_END,
+    )
+    results = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus)
+    return neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
+
+
+def _run_chirp_profile(
+    neuron: neuroclamp.Neuron, amplitude: float
+) -> tuple[neuroclamp.ImpedanceProfile, np.ndarray]:
     """Run a chirp current-clamp sweep and return its impedance profile + voltage.
 
     Args:
@@ -34,25 +64,10 @@ def _run_chirp_profile(neuron, amplitude: float):
         amplitude: Chirp amplitude in µA/cm².
 
     Returns:
-        Tuple of (ImpedanceProfile or None, voltage trace array in mV).
+        Tuple of (ImpedanceProfile, voltage trace array in mV).
     """
-    stimulus = neuroclamp.ChirpProtocol(
-        sampling_frequency=SIM_SAMPLING_FREQ,
-        pre_stimulus_duration=0.0,
-        stimulus_duration=_DURATION_MS,
-        post_stimulus_duration=0.0,
-        dc_offset=0.0,
-        amplitude=amplitude,
-        start_frequency=_F_START,
-        end_frequency=_F_END,
-    ).stimulus[0]
-    result = neuroclamp.simulate_current_clamp(neuron, stimulus)
-    time = np.asarray(result["time"])
-    voltage = np.asarray(result["voltage"])
-    profile = neuroclamp.analyze_impedance(
-        time, voltage, stimulus, 0.0, _DURATION_MS, _F_START, _F_END
-    )
-    return profile, voltage
+    run = _chirp_run(neuron, amplitude)
+    return neuroclamp.analyze_impedance(run), np.asarray(run.results[0]["voltage"])
 
 
 def test_chirp_pipeline_produces_sane_impedance_profile(hh_model) -> None:
@@ -65,7 +80,6 @@ def test_chirp_pipeline_produces_sane_impedance_profile(hh_model) -> None:
     profile, voltage = _run_chirp_profile(hh_model, amplitude=1.0)
 
     assert voltage.max() < -20.0  # stayed subthreshold
-    assert profile is not None
     freqs = np.asarray(profile.frequencies)
     mag = np.asarray(profile.magnitude)
     phase = np.asarray(profile.phase)
@@ -91,7 +105,6 @@ def test_ca1_chirp_shows_resonance_and_high_impedance(hh_model) -> None:
     squid_profile, _ = _run_chirp_profile(hh_model, amplitude=1.0)
 
     assert ca1_voltage.max() < -20.0  # stayed subthreshold
-    assert ca1_profile is not None and squid_profile is not None
     assert ca1_profile.resonance_frequency is not None
     assert 1.0 < ca1_profile.resonance_frequency < 30.0
     assert ca1_profile.peak_impedance is not None
@@ -103,13 +116,16 @@ def test_ca1_chirp_shows_resonance_and_high_impedance(hh_model) -> None:
     assert ca1_profile.magnitude[0] > 5.0 * squid_profile.magnitude[0]
 
 
-# Integration-level coverage for the "no usable spike-free segment → None"
-# branch lives at the unit level (tests/unit/test_impedance.py
-# ``test_returns_none_when_spikes_throughout``) because the size/duration
-# combination needed to wipe out every 50 ms gap is sensitive to preset
-# excitability and gating kinetics, making a stable integration test brittle.
-# The parametrized test below gives the cleaner positive-direction coverage —
-# every shipped preset yields a profile out of the box.
+def test_chirp_that_drives_firing_raises(hh_model) -> None:
+    """A large depolarized chirp makes the squid axon fire, so it has no profile.
+
+    The holding current and amplitude are those of the web app's oversized
+    chirp test; the axon fires too often to leave a 50 ms spike-free segment.
+    """
+    run = _chirp_run(hh_model, amplitude=10.0, dc_offset=30.0)
+
+    with pytest.raises(ValueError, match="spike-free segment"):
+        neuroclamp.analyze_impedance(run)
 
 
 @pytest.mark.parametrize("name", list(NEURON_PRESETS.keys()))
@@ -119,24 +135,20 @@ def test_frequency_response_preset_yields_profile_for_every_neuron(name: str) ->
     Regression guard for the tuned global default plus the per-pacemaker
     holding-current overrides: building the chirp via
     ``build_protocol_from_preset`` (same code path the UI uses) and running it
-    through ``analyze_impedance`` must yield a non-``None`` profile with finite,
+    through ``analyze_impedance`` must yield a profile with finite,
     positive magnitudes for every preset.
     """
     neuron = NEURON_PRESETS[name]()
-    stim = build_protocol_from_preset(
+    protocol = build_protocol_from_preset(
         FREQUENCY_RESPONSE,
         neuron_preset=name,
         sampling_frequency=SIM_SAMPLING_FREQ,
-    ).stimulus[0]
-    result = neuroclamp.simulate_current_clamp(neuron, stim)
-    time = np.asarray(result["time"])
-    voltage = np.asarray(result["voltage"])
-    duration = float(time[-1])
-    profile = neuroclamp.analyze_impedance(
-        time, voltage, stim, 0.0, duration, _F_START, _F_END, area_cm2=neuron.area_cm2
     )
+    results = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus)
+    run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
 
-    assert profile is not None, f"{name}: analyze_impedance returned None"
+    profile = neuroclamp.analyze_impedance(run)
+
     mag = np.asarray(profile.magnitude)
     assert mag.size >= 8
     assert np.all(np.isfinite(mag)) and np.all(mag > 0.0)

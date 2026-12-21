@@ -172,7 +172,7 @@ async def test_oversized_chirp_surfaces_unavailable_reason(
     impedance = state_tree.analysis.impedance_data
     assert "frequencies" not in impedance
     assert "unavailable_reason" in impedance
-    assert impedance["unavailable_reason"]  # non-empty
+    assert "spike-free segment" in impedance["unavailable_reason"]
 
 
 async def test_action_potential_preset_leaves_impedance_empty(

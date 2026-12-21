@@ -68,7 +68,6 @@ from .hyperpolarization import (
 from .impedance import (
     ImpedanceProfile,
     analyze_impedance,
-    impedance_unavailable_reason,
 )
 from .inactivation import (
     InactivationAnalysisResult,
@@ -146,7 +145,6 @@ __all__ = [
     "double_exp_decay",
     "estimate_rheobase",
     "gv_sodium_channel",
-    "impedance_unavailable_reason",
     "is_subthreshold",
     "longest_subthreshold_run",
     "result_units",

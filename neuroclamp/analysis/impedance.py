@@ -1,8 +1,8 @@
 """Membrane impedance profile from a chirp current-clamp run.
 
 Provides :func:`analyze_impedance` for computing the FFT-based membrane
-impedance ``Z(f) = V̂(f) / Î(f)`` over the swept frequency band of a chirp
-(linear frequency-sweep) current-clamp stimulus.  Neurons with Ih/HCN
+impedance ``Z(f) = V̂(f) / Î(f)`` of a current-clamp Chirp run over the band
+its linear frequency sweep covers.  Neurons with Ih/HCN
 channels show subthreshold resonance — an interior peak in ``|Z(f)|`` —
 which this analysis quantifies via the resonance frequency ``f_R`` and the
 quality factor ``Q``.
@@ -14,17 +14,20 @@ Data classes:
 from __future__ import annotations
 
 import dataclasses
-import logging
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 
+from neuroclamp.analysis._run_checks import _require_protocol
 from neuroclamp.analysis._units import CM2, DEG, HZ, KOHM_CM2, MOHM, MS, UNITLESS
 from neuroclamp.analysis.passive_properties import (
     density_to_absolute_r_in,
     longest_subthreshold_run,
 )
+from neuroclamp.protocols.clamp_protocol import ChirpProtocol
 
-logger = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from neuroclamp.runs import ClampRun
 
 #: Minimum chirp-window duration (ms) required for a meaningful spectrum.  A
 #: shorter window gives a frequency resolution too coarse to resolve a
@@ -50,7 +53,7 @@ _RESONANCE_REL_MARGIN: float = 0.05
 #: estimate at the band edges or spike it at an interior dropout.
 _MIN_STIM_FRAC: float = 0.05
 
-#: Windowed traces returned by :func:`_prepare_impedance_window` on success:
+#: Windowed traces returned by :func:`_prepare_impedance_window`:
 #: ``(t_win, v_win, i_win, analyzed_window_ms)`` where ``analyzed_window_ms`` is
 #: ``None`` for the full chirp window or the sub-window duration in ms.
 _PreparedWindow = tuple[np.ndarray, np.ndarray, np.ndarray, float | None]
@@ -61,8 +64,8 @@ class ImpedanceProfile:
     """Membrane impedance profile from a chirp current-clamp run.
 
     The per-area spectra (``magnitude``) and the band-maximum impedance
-    (``max_impedance``) are always populated.  When ``area_cm2`` is supplied to
-    :func:`analyze_impedance`, the absolute counterparts (``magnitude_mohm``,
+    (``max_impedance``) are always populated.  When the run's neuron declares
+    its membrane area, the absolute counterparts (``magnitude_mohm``,
     ``max_impedance_mohm``, ``peak_impedance_mohm``) are filled in too —
     analogous to the per-area / absolute split in
     :class:`~neuroclamp.analysis.passive_properties.PassiveProperties`.
@@ -98,16 +101,19 @@ class ImpedanceProfile:
         quality_factor: Dimensionless ``Q = f_R / FWHM`` where FWHM is the
             full width of the ``|Z|`` peak at the half-power (−3 dB) level, or
             ``None`` when there is no genuine resonance.
-        magnitude_mohm: ``|Z(f)|`` converted to absolute MΩ when ``area_cm2``
-            is supplied; ``None`` otherwise.
-        max_impedance_mohm: ``max_impedance`` in MΩ when ``area_cm2`` is
-            supplied; ``None`` otherwise.
-        peak_impedance_mohm: Absolute peak impedance in MΩ when ``area_cm2`` is
-            supplied and a genuine resonance exists; ``None`` otherwise.
-        area_cm2: Membrane surface area in cm² used for the absolute
-            conversion.  ``None`` when only per-area values were requested.
-        f_start: Lower edge of the requested analysis band in Hz.
-        f_end: Upper edge of the requested analysis band in Hz.
+        magnitude_mohm: ``|Z(f)|`` converted to absolute MΩ when the neuron
+            declares its area; ``None`` otherwise.
+        max_impedance_mohm: ``max_impedance`` in MΩ when the neuron declares
+            its area; ``None`` otherwise.
+        peak_impedance_mohm: Absolute peak impedance in MΩ when the neuron
+            declares its area and a genuine resonance exists; ``None``
+            otherwise.
+        area_cm2: The neuron's membrane surface area in cm², used for the
+            absolute conversion, or ``None`` when it declares none.
+        f_start: The chirp's start frequency in Hz, the lower edge of the
+            analysis band.
+        f_end: The chirp's end frequency in Hz, the upper edge of the analysis
+            band.
         analyzed_window_ms: ``None`` when the full chirp window was analyzed.
             Otherwise the duration in ms of the spike-free sub-window that was
             analyzed instead (the chirp contained spikes; impedance was
@@ -240,16 +246,13 @@ def _prepare_impedance_window(
     stim_end_ms: float,
     f_start: float,
     f_end: float,
-) -> tuple[str, None] | tuple[None, _PreparedWindow]:
-    """Validate the chirp inputs and extract the analyzable window.
+) -> _PreparedWindow:
+    """Check the chirp inputs and extract the window to analyze.
 
-    Performs the cheap pre-FFT checks (shape / NaN / band sanity, a too-short
-    chirp window, and a suprathreshold response that leaves no long-enough
-    spike-free segment), and on success returns the windowed traces — the full
-    chirp window when the response is subthreshold throughout, or the longest
-    contiguous spike-free sub-window otherwise.  The post-FFT failures (no
-    stimulus power in the band, too few in-band bins after trimming) are *not*
-    detected here.
+    Runs the checks that need no FFT (matching lengths, finite values, a
+    rising band, a long enough chirp, and a spike-free segment long enough to
+    measure) and returns the windowed traces: the full chirp window when the
+    response has no spikes, or else its longest spike-free sub-window.
 
     Args:
         time: Time axis in ms.
@@ -261,30 +264,40 @@ def _prepare_impedance_window(
         f_end: Ending frequency of the chirp sweep in Hz.
 
     Returns:
-        ``(reason, None)`` with a single-sentence failure reason, or
-        ``(None, (t_win, v_win, i_win, analyzed_window_ms))`` on success where
+        ``(t_win, v_win, i_win, analyzed_window_ms)``, where
         ``analyzed_window_ms`` is ``None`` for the full chirp window or the
-        sub-window duration (ms) when a spike-free segment was used.  Exactly
-        one of the two tuple elements is non-``None``.
+        duration in ms of the spike-free sub-window.
+
+    Raises:
+        ValueError: If the traces differ in length or have non-finite values,
+            the band does not rise from a nonnegative start, the chirp is
+            shorter than :data:`_MIN_WINDOW_MS` or holds fewer than four
+            samples, or the response has no spike-free segment of at least
+            :data:`_MIN_WINDOW_MS`.
     """
     t = np.asarray(time, dtype=float)
     v = np.asarray(voltage, dtype=float)
     i = np.asarray(injected_current, dtype=float)
     if v.shape != t.shape or i.shape != t.shape:
-        return "internal: trace length mismatch.", None
+        raise ValueError("The time, voltage and current traces differ in length.")
     if not (np.all(np.isfinite(v)) and np.all(np.isfinite(i))):
-        return "internal: trace contains non-finite values.", None
+        raise ValueError("The voltage or current trace has NaN or infinite values.")
     if f_end <= f_start or f_start < 0.0:
-        return f"invalid frequency band [{f_start}, {f_end}] Hz.", None
+        raise ValueError(
+            f"The chirp sweeps from {f_start:g} Hz to {f_end:g} Hz; an impedance "
+            "profile needs an end frequency above a start frequency of at least "
+            "0 Hz."
+        )
     window_ms = stim_end_ms - stim_start_ms
     if window_ms < _MIN_WINDOW_MS:
-        return (
-            f"the chirp window ({window_ms:.1f} ms) is shorter than the "
-            f"minimum {_MIN_WINDOW_MS:.1f} ms needed for a meaningful spectrum."
-        ), None
+        raise ValueError(
+            f"The chirp lasts {window_ms:g} ms; an impedance profile needs at "
+            f"least {_MIN_WINDOW_MS:g} ms of chirp to resolve its spectrum."
+        )
     mask = (t >= stim_start_ms) & (t < stim_end_ms)
-    if int(mask.sum()) < 4:
-        return "too few samples in the chirp window.", None
+    n_samples = int(mask.sum())
+    if n_samples < 4:
+        raise ValueError(f"The chirp window holds only {n_samples} samples.")
     t_win, v_win, i_win = t[mask], v[mask], i[mask]
 
     # longest_subthreshold_run returns (0, N) when the window has no spikes, so
@@ -292,61 +305,89 @@ def _prepare_impedance_window(
     # widest spike-free segment" — no separate is_subthreshold check needed.
     run = longest_subthreshold_run(t_win, v_win)
     if run is None:
-        return (
-            "the cell fired throughout the chirp — reduce the amplitude or "
-            "apply a hyperpolarizing holding current."
-        ), None
+        raise ValueError(
+            "The cell fires throughout the chirp, leaving no spike-free segment "
+            "to measure; reduce the amplitude or apply a hyperpolarizing holding "
+            "current (dc_offset)."
+        )
     lo, hi = run
     if (lo, hi) == (0, t_win.size):
-        return None, (t_win, v_win, i_win, None)
+        return t_win, v_win, i_win, None
     span = float(t_win[hi - 1] - t_win[lo])
     if span < _MIN_WINDOW_MS:
-        return (
-            f"the longest spike-free segment ({span:.1f} ms) is shorter than the "
-            f"minimum {_MIN_WINDOW_MS:.1f} ms — reduce the amplitude or apply a "
-            "hyperpolarizing holding current."
-        ), None
-    return None, (t_win[lo:hi], v_win[lo:hi], i_win[lo:hi], span)
+        raise ValueError(
+            f"The longest spike-free segment of the chirp lasts {span:.1f} ms; an "
+            f"impedance profile needs at least {_MIN_WINDOW_MS:g} ms, so reduce "
+            "the amplitude or apply a hyperpolarizing holding current (dc_offset)."
+        )
+    return t_win[lo:hi], v_win[lo:hi], i_win[lo:hi], span
 
 
-def impedance_unavailable_reason(
-    time: np.ndarray,
-    voltage: np.ndarray,
-    injected_current: np.ndarray,
-    stim_start_ms: float,
-    stim_end_ms: float,
-    f_start: float,
-    f_end: float,
-) -> str:
-    """Return a human-readable reason impedance analysis can't proceed, or ``""``.
+def analyze_impedance(run: ClampRun) -> ImpedanceProfile:
+    """Compute the membrane impedance profile of a chirp current-clamp run.
 
-    Returns the empty string when the cheap pre-FFT checks pass (so the
-    analysis would proceed past the windowing / suprathreshold guards), letting
-    callers use the result directly as UI copy.  Only those pre-FFT failure
-    modes are reported — when this returns ``""`` and :func:`analyze_impedance`
-    still returns ``None``, the caller should fall back to a generic "too little
-    usable signal in the band" message.
+    Reads the chirp's window, its swept band ``[f_start, f_end]`` and the
+    neuron's membrane area from the run, and analyzes its one sweep.  The
+    DC component is removed from the voltage and the injected current, the
+    real FFT of each is taken (``numpy.fft.rfft``), and
+    ``Z(f) = V̂(f) / Î(f)`` is formed over the band, keeping only the longest
+    contiguous run of FFT bins where the chirp has usable spectral power.  The
+    result holds the magnitude and phase spectra, the band-maximum impedance
+    and, when a genuine resonance is present, the resonance frequency and
+    quality factor.  A genuine resonance requires an interior ``|Z|`` maximum
+    that clears the prominence margin over the low-frequency reference and has
+    a half-power (−3 dB) width that is both bracketable inside the band and at
+    least one FFT bin wide; ``resonance_frequency``, ``peak_impedance`` and
+    ``quality_factor`` are otherwise all ``None``.  When the neuron declares
+    its membrane area, the absolute MΩ values are given too.
+
+    Membrane impedance is a linear, small-signal quantity, so spike transients
+    are excluded: when the chirp's response contains spikes the analysis uses
+    the longest contiguous spike-free sub-window.  A linear chirp's frequency
+    changes with time, so the profile then covers only a sub-band of
+    ``[f_start, f_end]``, and :attr:`ImpedanceProfile.analyzed_window_ms` gives
+    the sub-window's duration.
+
+    Example::
+
+        neuron = neuroclamp.create_neuron_from_preset(CA1_PYRAMIDAL)
+        protocol = neuroclamp.build_protocol_from_preset(
+            FREQUENCY_RESPONSE, CA1_PYRAMIDAL
+        )
+        results = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus)
+        run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
+        profile = neuroclamp.analyze_impedance(run)
 
     Args:
-        time: Time axis in ms.
-        voltage: Membrane voltage response in mV.
-        injected_current: Injected chirp current in µA/cm².
-        stim_start_ms: Start of the chirp stimulus window in ms.
-        stim_end_ms: End of the chirp stimulus window in ms.
-        f_start: Starting frequency of the chirp sweep in Hz.
-        f_end: Ending frequency of the chirp sweep in Hz.
+        run: A current-clamp Chirp run.
 
     Returns:
-        A single-sentence reason string, or ``""`` when the preamble checks
-        pass.
+        The impedance profile.
+
+    Raises:
+        ValueError: If the run is not a current-clamp Chirp run; the chirp's
+            end frequency is not above its start; the chirp lasts less than
+            50 ms; the cell fires throughout the chirp, leaving no spike-free
+            segment of at least 50 ms; the chirp injects no varying current in
+            its band; or too few FFT bins in the band carry chirp power.
     """
-    reason, _ = _prepare_impedance_window(
-        time, voltage, injected_current, stim_start_ms, stim_end_ms, f_start, f_end
+    _require_protocol(run, ChirpProtocol, "An impedance profile")
+    protocol = cast(ChirpProtocol, run.protocol)
+    stim_start_ms, stim_end_ms = protocol.stimulus_window_ms
+    result = run.results[0]
+    return _impedance_profile(
+        result["time"],
+        result["voltage"],
+        protocol.stimulus[0],
+        stim_start_ms,
+        stim_end_ms,
+        protocol.start_frequency,
+        protocol.end_frequency,
+        run.neuron.area_cm2,
     )
-    return reason or ""
 
 
-def analyze_impedance(
+def _impedance_profile(
     time: np.ndarray,
     voltage: np.ndarray,
     injected_current: np.ndarray,
@@ -355,30 +396,11 @@ def analyze_impedance(
     f_start: float,
     f_end: float,
     area_cm2: float | None = None,
-) -> ImpedanceProfile | None:
-    """Compute the membrane impedance profile from a chirp current-clamp run.
+) -> ImpedanceProfile:
+    """Compute the impedance profile of chirp traces.
 
-    Extracts the chirp window from the traces, removes the DC component from
-    both signals, takes the real FFT of each (``numpy.fft.rfft``), forms
-    ``Z(f) = V̂(f) / Î(f)`` over the swept band ``[f_start, f_end]`` (keeping
-    only the longest contiguous run of FFT bins where the chirp has usable
-    spectral power), and reports the magnitude and phase spectra, the
-    band-maximum impedance, plus — when a genuine resonance is present — the
-    resonance frequency and quality factor.  A genuine resonance requires an
-    interior ``|Z|`` maximum that clears the prominence margin over the
-    low-frequency reference and has a half-power (−3 dB) width that is both
-    bracketable inside the band and at least one FFT bin wide;
-    ``resonance_frequency``, ``peak_impedance`` and ``quality_factor`` are
-    otherwise all ``None``.
-
-    Membrane impedance is a linear, small-signal quantity, so spike transients
-    are excluded: when the windowed response contains spikes the analysis falls
-    back to the longest contiguous spike-free sub-window (a linear chirp's
-    frequency is time-dependent, so the recovered profile then covers only a
-    sub-band of ``[f_start, f_end]`` — surfaced via
-    :attr:`ImpedanceProfile.analyzed_window_ms`).  The analysis bails out
-    (returns ``None``) when no such spike-free segment is long enough — see
-    :func:`impedance_unavailable_reason` for the user-facing reason.
+    This is the array-level computation behind :func:`analyze_impedance`; see
+    that function for the method.
 
     Args:
         time: Time axis in ms, assumed uniformly sampled (the FFT frequency
@@ -389,33 +411,27 @@ def analyze_impedance(
         stim_end_ms: End of the chirp stimulus window in ms.
         f_start: Starting frequency of the chirp sweep in Hz.
         f_end: Ending frequency of the chirp sweep in Hz.
-        area_cm2: Optional membrane surface area in cm².  When supplied, the
-            absolute MΩ counterparts (``magnitude_mohm``, ``max_impedance_mohm``,
+        area_cm2: Membrane surface area in cm², or ``None``.  When given, the
+            absolute MΩ values (``magnitude_mohm``, ``max_impedance_mohm``,
             ``peak_impedance_mohm``) are populated.
 
     Returns:
-        An :class:`ImpedanceProfile`, or ``None`` when the inputs are
-        inconsistent (mismatched lengths, non-finite values), the band is
-        invalid (``f_end <= f_start`` or ``f_start < 0``), the chirp window is
-        shorter than :data:`_MIN_WINDOW_MS`, the response fires throughout the
-        chirp (no spike-free segment of at least :data:`_MIN_WINDOW_MS`), the
-        stimulus has no spectral power in the band, or fewer than
-        :data:`_MIN_BAND_BINS` FFT bins remain after band-edge trimming.
+        The impedance profile.
+
+    Raises:
+        ValueError: For each failure of :func:`_prepare_impedance_window`; if
+            the time axis does not increase; if fewer than
+            :data:`_MIN_BAND_BINS` FFT bins fall in the band; if the stimulus
+            has no power in the band; or if fewer than :data:`_MIN_BAND_BINS`
+            contiguous bins carry usable stimulus power.
     """
-    # _prepare_impedance_window returns exactly one of (reason, None) /
-    # (None, prepared), so a None `prepared` always carries a non-empty reason.
-    reason, prepared = _prepare_impedance_window(
+    t_win, v_win, i_win, analyzed_window_ms = _prepare_impedance_window(
         time, voltage, injected_current, stim_start_ms, stim_end_ms, f_start, f_end
     )
-    if prepared is None:
-        logger.warning("analyze_impedance: %s", reason)
-        return None
-    t_win, v_win, i_win, analyzed_window_ms = prepared
 
     dt_ms = float(np.mean(np.diff(t_win)))
     if dt_ms <= 0.0:
-        logger.warning("analyze_impedance: non-positive sampling interval; skipping.")
-        return None
+        raise ValueError("The time axis does not increase.")
     fs_hz = 1000.0 / dt_ms
 
     # Remove the DC component from both signals before transforming.  No
@@ -434,13 +450,18 @@ def analyze_impedance(
     freqs = np.fft.rfftfreq(n, d=1.0 / fs_hz)
 
     band = (freqs >= f_start) & (freqs <= f_end)
-    if int(band.sum()) < _MIN_BAND_BINS:
-        logger.warning(
-            "analyze_impedance: only %d FFT bins in band; need %d; skipping.",
-            int(band.sum()),
-            _MIN_BAND_BINS,
+    n_band = int(band.sum())
+    if n_band < _MIN_BAND_BINS:
+        segment = (
+            "chirp"
+            if analyzed_window_ms is None
+            else f"{analyzed_window_ms:.0f} ms spike-free segment"
         )
-        return None
+        raise ValueError(
+            f"The {segment} gives only {n_band} FFT bins between {f_start:g} and "
+            f"{f_end:g} Hz; an impedance profile needs at least {_MIN_BAND_BINS}, "
+            "so lengthen the chirp or widen its band."
+        )
     fb = freqs[band]
     v_band = v_fft[band]
     i_band = i_fft[band]
@@ -448,20 +469,20 @@ def analyze_impedance(
     i_mag = np.abs(i_band)
     i_max = float(np.max(i_mag))
     if i_max <= 0.0:
-        logger.warning("analyze_impedance: stimulus has no power in band; skipping.")
-        return None
+        raise ValueError(
+            f"The chirp injects no varying current between {f_start:g} and "
+            f"{f_end:g} Hz, so it has no impedance profile; set a nonzero amplitude."
+        )
     # Keep only the longest contiguous run of bins with usable stimulus power so
     # that dividing by a near-zero stimulus cannot inflate the band-edge
     # estimate or spike it at an interior dropout.
     lo, hi = _longest_usable_run(i_mag, _MIN_STIM_FRAC * i_max)
     if hi - lo < _MIN_BAND_BINS:
-        logger.warning(
-            "analyze_impedance: only %d FFT bins with usable stimulus power; "
-            "need %d; skipping.",
-            hi - lo,
-            _MIN_BAND_BINS,
+        raise ValueError(
+            f"Only {hi - lo} contiguous FFT bins between {f_start:g} and "
+            f"{f_end:g} Hz carry enough chirp power; an impedance profile needs "
+            f"at least {_MIN_BAND_BINS}."
         )
-        return None
     fb = fb[lo:hi]
     v_band = v_band[lo:hi]
     i_band = i_band[lo:hi]

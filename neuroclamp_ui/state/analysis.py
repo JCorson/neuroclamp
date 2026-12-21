@@ -181,8 +181,9 @@ class AnalysisState(rx.State):
         """Return the reason the chirp impedance analysis didn't run, or ``""``.
 
         Set by :func:`neuroclamp_ui.state._analysis_format._compute_impedance_data`
-        when :func:`neuroclamp.analyze_impedance` returns ``None``; the impedance
-        panel renders this in place of the generic placeholder.
+        from the ``ValueError`` that :func:`neuroclamp.analyze_impedance`
+        raises; the impedance panel renders this in place of the generic
+        placeholder.
         """
         return self.impedance_data.get("unavailable_reason", "")
 

@@ -1,7 +1,8 @@
 """Unit tests for neuroclamp.analysis.impedance.
 
-Covers analyze_impedance with synthetic stimulus/response signals and edge
-cases.  Integration tests against real simulations live in
+Covers the array-level impedance computation with synthetic
+stimulus/response signals and edge cases.  Run-level tests live in
+tests/unit/test_impedance_run.py.  Integration tests against real simulations live in
 tests/integration/test_impedance_simulation.py.
 """
 
@@ -9,7 +10,7 @@ import numpy as np
 import pytest
 
 import neuroclamp
-from neuroclamp.analysis.impedance import analyze_impedance
+from neuroclamp.analysis.impedance import _impedance_profile
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -94,11 +95,10 @@ def test_pure_resistor_flat_magnitude() -> None:
     time, current = _chirp_and_time()
     voltage = _BASELINE_MV + resistance * current
 
-    result = analyze_impedance(
+    result = _impedance_profile(
         time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
     )
 
-    assert result is not None
     assert result.resonance_frequency is None
     assert result.peak_impedance is None
     assert result.quality_factor is None
@@ -117,11 +117,10 @@ def test_resistor_with_dc_offset_subtracted() -> None:
     current = chirp_ac + 5.0  # I carries a DC offset of 5.0.
     voltage = _BASELINE_MV + resistance * chirp_ac  # V carries a different offset.
 
-    result = analyze_impedance(
+    result = _impedance_profile(
         time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
     )
 
-    assert result is not None
     assert np.asarray(result.magnitude) == pytest.approx(resistance, rel=1e-6)
     assert np.asarray(result.phase) == pytest.approx(0.0, abs=1e-6)
 
@@ -134,11 +133,10 @@ def test_first_order_lowpass_no_interior_peak() -> None:
     transfer = 1.0 / (1.0 + 1j * 2.0 * np.pi * freqs * tau_s)
     voltage = _BASELINE_MV + _apply_transfer_function(current, transfer)
 
-    result = analyze_impedance(
+    result = _impedance_profile(
         time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
     )
 
-    assert result is not None
     assert result.resonance_frequency is None
     assert result.quality_factor is None
     mag = np.asarray(result.magnitude)
@@ -156,11 +154,10 @@ def test_synthetic_resonance_detects_f_r() -> None:
     transfer = 1.0 / (1.0 - ratio**2 + 1j * ratio / q0)
     voltage = _BASELINE_MV + _apply_transfer_function(current, transfer)
 
-    result = analyze_impedance(
+    result = _impedance_profile(
         time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
     )
 
-    assert result is not None
     assert result.resonance_frequency == pytest.approx(f0, abs=2.0)
     assert result.peak_impedance is not None
     assert result.quality_factor is not None
@@ -192,11 +189,10 @@ def test_shallow_interior_bump_reports_no_resonance() -> None:
     transfer = 1.0 / (1.0 - ratio**2 + 1j * ratio / q0)
     voltage = _BASELINE_MV + _apply_transfer_function(current, transfer)
 
-    result = analyze_impedance(
+    result = _impedance_profile(
         time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
     )
 
-    assert result is not None
     mag = np.asarray(result.magnitude)
     # There IS an interior maximum...
     assert 0 < int(np.argmax(mag)) < mag.size - 1
@@ -212,11 +208,10 @@ def test_band_restriction() -> None:
     time, current = _chirp_and_time()
     voltage = _BASELINE_MV + 10.0 * current
 
-    result = analyze_impedance(
+    result = _impedance_profile(
         time, voltage, current, 0.0, _window_end(time), 10.0, 50.0
     )
 
-    assert result is not None
     assert result.f_start == 10.0
     assert result.f_end == 50.0
     freqs = np.asarray(result.frequencies)
@@ -243,11 +238,10 @@ def test_interior_stimulus_dropout_does_not_spike_the_estimate() -> None:
     spectrum[int(np.median(in_band))] = 0.0
     notched_current = np.fft.irfft(spectrum, n=current.size)
 
-    result = analyze_impedance(
+    result = _impedance_profile(
         time, voltage, notched_current, 0.0, _window_end(time), _F_START, _F_END
     )
 
-    assert result is not None
     mag = np.asarray(result.magnitude)
     assert np.all(np.isfinite(mag))
     assert mag == pytest.approx(resistance, rel=1e-6)
@@ -255,59 +249,51 @@ def test_interior_stimulus_dropout_does_not_spike_the_estimate() -> None:
     assert result.max_impedance == pytest.approx(resistance, rel=1e-6)
 
 
-def test_returns_none_short_window() -> None:
-    """A chirp window shorter than the minimum returns None."""
+def test_short_window_raises() -> None:
+    """A chirp window shorter than the minimum raises, giving its length."""
     time, current = _chirp_and_time()
     voltage = _BASELINE_MV + 10.0 * current
 
-    result = analyze_impedance(time, voltage, current, 0.0, 10.0, _F_START, _F_END)
+    with pytest.raises(ValueError, match="The chirp lasts 10 ms"):
+        _impedance_profile(time, voltage, current, 0.0, 10.0, _F_START, _F_END)
 
-    assert result is None
 
-
-def test_returns_none_invalid_band() -> None:
-    """A band with f_end <= f_start returns None."""
+def test_band_that_does_not_rise_raises() -> None:
+    """A band with f_end <= f_start raises, giving the band."""
     time, current = _chirp_and_time()
     voltage = _BASELINE_MV + 10.0 * current
 
-    result = analyze_impedance(
-        time, voltage, current, 0.0, _window_end(time), 50.0, 50.0
-    )
-
-    assert result is None
+    with pytest.raises(ValueError, match="sweeps from 50 Hz to 50 Hz"):
+        _impedance_profile(time, voltage, current, 0.0, _window_end(time), 50.0, 50.0)
 
 
-def test_returns_none_with_nans() -> None:
-    """Non-finite values in the voltage trace return None."""
+def test_non_finite_trace_raises() -> None:
+    """A NaN in the voltage trace raises."""
     time, current = _chirp_and_time()
     voltage = _BASELINE_MV + 10.0 * current
     voltage[100] = np.nan
 
-    result = analyze_impedance(
-        time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
-    )
+    with pytest.raises(ValueError, match="NaN or infinite"):
+        _impedance_profile(
+            time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
+        )
 
-    assert result is None
 
-
-def test_returns_none_too_few_band_bins() -> None:
-    """A band wide enough in Hz but with too few FFT bins returns None."""
+def test_too_few_band_bins_raises() -> None:
+    """A band wide enough in Hz but with too few FFT bins raises."""
     time, current = _chirp_and_time(duration_ms=200.0)
     voltage = _BASELINE_MV + 10.0 * current
 
     # 200 ms at 1 kHz → 5 Hz frequency resolution → a 1 Hz band holds < 8 bins.
-    result = analyze_impedance(time, voltage, current, 0.0, 200.0, 49.0, 50.0)
+    with pytest.raises(ValueError, match="The chirp gives only 1 FFT bins"):
+        _impedance_profile(time, voltage, current, 0.0, 200.0, 49.0, 50.0)
 
-    assert result is None
 
+def test_spikes_throughout_raise() -> None:
+    """Spikes covering the entire window leave no spike-free segment to measure.
 
-def test_returns_none_when_spikes_throughout() -> None:
-    """Spikes covering the entire window leave no spike-free segment → None.
-
-    A single isolated spike is now tolerated via the spike-free sub-window
-    fallback (covered by ``test_recovers_profile_from_spike_free_segment``); to
-    exercise the genuine "no usable segment" path we tile spikes every 50 ms
-    so every excised guard window butts against the next.
+    Spikes tiled every 50 ms make every excised guard window butt against the
+    next, so no segment of the 50 ms minimum remains.
     """
     time, current = _chirp_and_time(amplitude=1.0)
     voltage = np.full_like(time, _BASELINE_MV)
@@ -317,21 +303,48 @@ def test_returns_none_when_spikes_throughout() -> None:
         spike_window = (time >= center_ms) & (time < center_ms + 5.0)
         voltage[spike_window] = 30.0
 
-    result = analyze_impedance(
-        time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
-    )
+    with pytest.raises(ValueError, match="spike-free segment"):
+        _impedance_profile(
+            time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
+        )
 
-    assert result is None
+
+def test_stimulus_without_varying_current_raises() -> None:
+    """A constant current has no power in the band once its DC is removed."""
+    time, _ = _chirp_and_time()
+    current = np.full_like(time, 2.0)
+    voltage = _BASELINE_MV + 10.0 * current
+
+    with pytest.raises(ValueError, match="injects no varying current"):
+        _impedance_profile(
+            time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
+        )
+
+
+def test_stimulus_power_in_too_few_bins_raises() -> None:
+    """A pure sine puts its power in one FFT bin, too few to form a profile.
+
+    A 10 Hz sine over 4 s falls exactly on one FFT bin, so every other bin in
+    the band holds far less than the usable fraction of the maximum.
+    """
+    time, _ = _chirp_and_time()
+    current = _AMP * np.sin(2.0 * np.pi * 10.0 * time / 1000.0)
+    voltage = _BASELINE_MV + 10.0 * current
+
+    with pytest.raises(ValueError, match="Only 1 contiguous FFT bins"):
+        _impedance_profile(
+            time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
+        )
 
 
 def test_recovers_profile_from_spike_free_segment() -> None:
     """A brief spike + a quiet resonator recovers via the sub-window fallback.
 
     The full chirp window contains a spike, but the spike-free remainder is long
-    enough (≫ the 50 ms minimum) to carry an FFT, so ``analyze_impedance``
-    returns a profile and reports the analyzed sub-window duration.  The
-    reported band is narrower than the requested band because the recovered
-    segment covers only the late portion of the linear frequency sweep.
+    enough (≫ the 50 ms minimum) to carry an FFT, so the analysis returns a
+    profile and reports the analyzed sub-window duration.  The reported band
+    is narrower than the requested band because the recovered segment covers
+    only the late portion of the linear frequency sweep.
     """
     f0 = 8.0
     q0 = 2.0
@@ -344,11 +357,10 @@ def test_recovers_profile_from_spike_free_segment() -> None:
     spike_window = (time >= 100.0) & (time < 105.0)
     voltage[spike_window] = 30.0
 
-    result = analyze_impedance(
+    result = _impedance_profile(
         time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
     )
 
-    assert result is not None
     assert result.analyzed_window_ms is not None
     # The recovered window covers everything past the spike + guard padding,
     # which on a 4000 ms trace is well over 3500 ms.
@@ -360,36 +372,6 @@ def test_recovers_profile_from_spike_free_segment() -> None:
     assert min(result.frequencies) >= _F_START
 
 
-def test_impedance_unavailable_reason_messages() -> None:
-    """The public reason wrapper returns "" for OK inputs and a sentence otherwise."""
-    time, current = _chirp_and_time()
-    clean_voltage = _BASELINE_MV + 10.0 * current
-
-    # OK case → empty string.
-    assert (
-        neuroclamp.impedance_unavailable_reason(
-            time, clean_voltage, current, 0.0, _window_end(time), _F_START, _F_END
-        )
-        == ""
-    )
-
-    # Window shorter than _MIN_WINDOW_MS → "shorter than the minimum".
-    short_reason = neuroclamp.impedance_unavailable_reason(
-        time, clean_voltage, current, 0.0, 10.0, _F_START, _F_END
-    )
-    assert "shorter than the minimum" in short_reason
-
-    # Spikes throughout → "fired throughout" message.
-    busy_voltage = np.full_like(time, _BASELINE_MV)
-    for center_ms in np.arange(50.0, _DURATION_MS, 50.0):
-        sp = (time >= center_ms) & (time < center_ms + 5.0)
-        busy_voltage[sp] = 30.0
-    busy_reason = neuroclamp.impedance_unavailable_reason(
-        time, busy_voltage, current, 0.0, _window_end(time), _F_START, _F_END
-    )
-    assert "fired throughout" in busy_reason or "spike-free segment" in busy_reason
-
-
 def test_absolute_conversion_with_area() -> None:
     """Supplying area_cm2 fills the absolute MΩ spectrum; omitting it leaves it None."""
     resistance = 40.0  # kΩ·cm²
@@ -397,14 +379,13 @@ def test_absolute_conversion_with_area() -> None:
     time, current = _chirp_and_time()
     voltage = _BASELINE_MV + resistance * current
 
-    with_area = analyze_impedance(
+    with_area = _impedance_profile(
         time, voltage, current, 0.0, _window_end(time), _F_START, _F_END, area_cm2
     )
-    without_area = analyze_impedance(
+    without_area = _impedance_profile(
         time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
     )
 
-    assert with_area is not None and without_area is not None
     assert without_area.magnitude_mohm is None
     assert without_area.max_impedance_mohm is None
     assert with_area.magnitude_mohm is not None
