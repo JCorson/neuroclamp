@@ -262,8 +262,15 @@ The result objects are frozen dataclasses: assigning to a field raises, and
 - **Sag and rebound** — `analyze_hyperpolarization` (for a run) and
   `compute_sag_point(time, voltage, ap_result, ...)` (for one sweep) quantify
   Ih-driven sag and post-inhibitory rebound.
-- **Impedance** — `analyze_impedance` computes an impedance profile from a chirp
-  (ZAP) protocol; `impedance_unavailable_reason` explains when it cannot.
+- **Impedance** — `analyze_impedance(run)` computes the membrane impedance
+  profile of a current-clamp Chirp (ZAP) `ClampRun`, reading the chirp's
+  window, its swept band and the neuron's membrane area from the run. When the
+  response has spikes, it uses the longest spike-free segment and gives its
+  duration as `analyzed_window_ms`. It raises `ValueError`, saying why, when
+  the run is not a Chirp run, the chirp's end frequency is not above its
+  start, the chirp lasts less than 50 ms, the cell fires throughout the chirp
+  (no spike-free segment of at least 50 ms), the chirp injects no varying
+  current in its band, or too few FFT bins in the band carry chirp power.
 - **Spike-frequency adaptation** — `analyze_run_sfa` / `compute_sfa` quantify ISI
   growth across a sustained train.
 - **Kinetics versus voltage (tau-V)** — `analyze_tau_v(run)` and
