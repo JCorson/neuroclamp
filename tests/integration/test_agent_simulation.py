@@ -12,6 +12,7 @@ from neuroclamp import (
 )
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
+    CURRENT_CLAMP,
     FI_CURVE,
     IV_CURVE,
     NA_CHANNEL_ACTIVATION,
@@ -19,8 +20,9 @@ from neuroclamp.constants import (
     SQUID_GIANT_AXON,
     STEADY_STATE_INACTIVATION,
     THALAMIC_RELAY,
+    VOLTAGE_CLAMP,
 )
-from neuroclamp.presets import NEURON_PRESETS
+from neuroclamp.presets import NEURON_PRESETS, resolve_protocol_preset
 from neuroclamp_agent import (
     RunSummary,
     ToolError,
@@ -57,7 +59,7 @@ def test_action_potential_run_matches_the_library_pipeline() -> None:
     stimulus = build_protocol_from_preset(ACTION_POTENTIAL, SQUID_GIANT_AXON).stimulus
     neuron = start_at_rest(NEURON_PRESETS[SQUID_GIANT_AXON]())
     expected = simulate_current_clamp(neuron, stimulus[0])
-    np.testing.assert_array_equal(record.results[0]["voltage"], expected["voltage"])
+    np.testing.assert_array_equal(record.run.results[0]["voltage"], expected["voltage"])
     assert to_jsonable(summary)["run_id"] == summary.run_id
 
 
@@ -73,6 +75,34 @@ def test_fi_curve_uses_the_neuron_adjustment() -> None:
     )
     assert summary.sweep_count == len(summary.sweeps) > 1
     assert [s.index for s in summary.sweeps] == list(range(summary.sweep_count))
+
+
+def test_stored_run_keeps_the_protocol_and_the_neuron_at_rest() -> None:
+    """A current-clamp run stores its protocol and the neuron it started from."""
+    summary = run_current_clamp(THALAMIC_RELAY, FI_CURVE)
+
+    assert isinstance(summary, RunSummary)
+    record = default_registry().get(summary.run_id)
+    assert record is not None
+    assert record.run.protocol.clamp_mode == CURRENT_CLAMP
+    assert record.run.protocol.n_sweeps == summary.sweep_count
+    assert list(record.run.protocol.step_levels) == [
+        sweep.stimulus for sweep in summary.sweeps
+    ]
+    resting = start_at_rest(NEURON_PRESETS[THALAMIC_RELAY]()).v_rest
+    assert record.run.neuron.v_rest == pytest.approx(resting)
+
+
+def test_stored_voltage_run_starts_at_the_holding_voltage() -> None:
+    """A voltage-clamp run stores its protocol, whose first command is the start."""
+    summary = run_voltage_clamp(SQUID_GIANT_AXON, IV_CURVE)
+
+    assert isinstance(summary, RunSummary)
+    record = default_registry().get(summary.run_id)
+    assert record is not None
+    assert record.run.protocol.clamp_mode == VOLTAGE_CLAMP
+    holding = resolve_protocol_preset(IV_CURVE, SQUID_GIANT_AXON)["holding_voltage"]
+    assert record.run.protocol.stimulus[0, 0] == pytest.approx(holding)
 
 
 def test_override_changes_the_run_but_not_the_preset() -> None:
@@ -123,7 +153,7 @@ def test_sodium_activation_blocks_the_other_currents() -> None:
     assert blocked.spec.blocked_channels == ("K", "KL")
     record = default_registry().get(blocked.run_id)
     assert record is not None
-    assert all(np.all(result["IK"] == 0.0) for result in record.results)
+    assert all(np.all(result["IK"] == 0.0) for result in record.run.results)
 
 
 def test_inactivation_run_is_labeled_by_prepulse() -> None:

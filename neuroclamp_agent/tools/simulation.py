@@ -15,6 +15,7 @@ from typing import Literal
 import numpy as np
 
 from neuroclamp import (
+    ClampRun,
     SimulationResult,
     analyze_aps_from_result,
     find_starting_point,
@@ -88,21 +89,21 @@ def _builder_defaults(clamp_mode: str) -> dict[str, float]:
 
 
 def _simulate(
-    clamp_mode: str, neuron: Neuron, stimulus: np.ndarray
-) -> tuple[SimulationResult, ...]:
-    """Run every sweep of a stimulus.
+    clamp_mode: str, neuron: Neuron, protocol: ClampProtocol
+) -> SimulationResult:
+    """Run every sweep of a protocol.
 
     Args:
         clamp_mode: ``"Current Clamp"`` or ``"Voltage Clamp"``.
         neuron: The neuron to simulate.
-        stimulus: Command array of shape ``(n_sweeps, n_samples)``.
+        protocol: The protocol whose stimulus is simulated.
 
     Returns:
-        One result per sweep.
+        One result per sweep, of shape ``(n_sweeps, n_samples)``.
     """
     current = clamp_mode == CURRENT_CLAMP
     simulate = simulate_current_clamp if current else simulate_voltage_clamp
-    return tuple(simulate(neuron, stimulus))
+    return simulate(neuron, protocol.stimulus)
 
 
 def _summarize_sweep(
@@ -263,12 +264,12 @@ def _run(
             return ToolError("out_of_range", "noise_seed must not be negative.")
         noise["seed"] = random.randrange(2**31) if noise_seed is None else noise_seed
     try:
-        stimulus = _BUILDERS[clamp_mode](
+        protocol = _BUILDERS[clamp_mode](
             protocol_type=protocol_type,
             sampling_frequency=SIM_SAMPLING_FREQ,
             **params,
             **noise,
-        ).stimulus
+        )
     except (TypeError, ValueError) as exc:
         return ToolError("invalid_protocol", str(exc))
 
@@ -300,12 +301,13 @@ def _run(
         neuron = start_at_rest(neuron)
 
     try:
-        results = _simulate(clamp_mode, neuron, stimulus)
+        results = _simulate(clamp_mode, neuron, protocol)
     except (TypeError, ValueError) as exc:
         return ToolError("simulation_failed", str(exc))
+    run = ClampRun(neuron=neuron, protocol=protocol, results=results)
 
-    if clamp_mode == CURRENT_CLAMP and not all(
-        np.all(np.abs(result["voltage"]) < VOLTAGE_BOUND_MV) for result in results
+    if clamp_mode == CURRENT_CLAMP and not np.all(
+        np.abs(run.results["voltage"]) < VOLTAGE_BOUND_MV
     ):
         return ToolError(
             "simulation_unstable",
@@ -314,24 +316,20 @@ def _run(
             "Inject less current, or override conductances and capacitance less.",
         )
 
-    levels: list[float] | list[None] = [None] * len(results)
-    if protocol_type in ("Step", "Inactivation"):
-        levels = np.linspace(
-            params["min_stimulus"], params["max_stimulus"], len(results)
-        ).tolist()
-
     cd = neuron.calcium_dynamics
     current = clamp_mode == CURRENT_CLAMP
     registry = default_registry()
     summary = RunSummary(
         run_id=registry.new_run_id(),
-        sweep_count=len(results),
+        sweep_count=run.protocol.n_sweeps,
         duration_ms=params["pre_stimulus_duration"]
         + params["stimulus_duration"]
         + params["post_stimulus_duration"],
         sweeps=tuple(
             _summarize_sweep(clamp_mode, index, level, result)
-            for index, (level, result) in enumerate(zip(levels, results))
+            for index, (level, result) in enumerate(
+                zip(run.protocol.step_levels, run.results, strict=True)
+            )
         ),
         spec=RunSpec(
             clamp_mode=clamp_mode,
@@ -343,7 +341,9 @@ def _run(
             blocked_channels=blocked,
             noise_seed=noise.get("seed"),
             sampling_frequency_hz=float(SIM_SAMPLING_FREQ),
-            initial_voltage_mv=float(neuron.v_rest if current else stimulus[0, 0]),
+            initial_voltage_mv=float(
+                neuron.v_rest if current else run.protocol.stimulus[0, 0]
+            ),
             initial_ca_i_mm=None
             if not current or cd is None
             else float(cd.ca_rest if cd.ca_init is None else cd.ca_init),
@@ -351,7 +351,7 @@ def _run(
         ),
         notes=tuple(notes),
     )
-    registry.add(RunRecord(neuron, stimulus, results, summary))
+    registry.add(RunRecord(run, summary))
     return summary
 
 
