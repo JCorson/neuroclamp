@@ -316,6 +316,14 @@ def _run(
             "Inject less current, or override conductances and capacitance less.",
         )
 
+    if clamp_mode == VOLTAGE_CLAMP and not np.all(np.isfinite(run.results["Itotal"])):
+        return ToolError(
+            "simulation_failed",
+            "The total ionic current is not finite, so the run has no usable "
+            "result. Override conductances and concentrations less, or use a "
+            "narrower range of command voltages.",
+        )
+
     cd = neuron.calcium_dynamics
     current = clamp_mode == CURRENT_CLAMP
     registry = default_registry()

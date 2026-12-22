@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 
 from neuroclamp import (
+    Neuron,
+    SimulationResult,
     build_protocol_from_preset,
     simulate_current_clamp,
     start_at_rest,
@@ -31,6 +33,7 @@ from neuroclamp_agent import (
     run_voltage_clamp,
     to_jsonable,
 )
+from neuroclamp_agent.tools import simulation
 
 
 @pytest.fixture(autouse=True)
@@ -198,3 +201,35 @@ def test_overriding_a_blocked_channel_unblocks_it() -> None:
 
     assert isinstance(summary, RunSummary)
     assert summary.spec.blocked_channels == ("KL",)
+
+
+def test_voltage_run_with_a_non_finite_current_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A NaN current is an error, not a missing current in a successful run.
+
+    Args:
+        monkeypatch: Replaces the simulator with one that yields a NaN.
+    """
+    simulate = simulation.simulate_voltage_clamp
+
+    def with_nan(neuron: Neuron, stimulus: np.ndarray) -> SimulationResult:
+        """Simulate, then replace one current sample with NaN.
+
+        Args:
+            neuron: The neuron to simulate.
+            stimulus: The command voltages.
+
+        Returns:
+            The results with a NaN in the total current.
+        """
+        results = simulate(neuron, stimulus)
+        results["Itotal"][0, -1] = np.nan
+        return results
+
+    monkeypatch.setattr(simulation, "simulate_voltage_clamp", with_nan)
+
+    result = run_voltage_clamp(SQUID_GIANT_AXON, IV_CURVE)
+
+    assert isinstance(result, ToolError)
+    assert result.error == "simulation_failed"
