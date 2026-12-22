@@ -127,24 +127,6 @@ def test_single_spike_returns_zero_bursts_and_one_unburst_spike() -> None:
     assert result.threshold_method == "default-fixed"
 
 
-def test_single_spike_with_min_one_returns_one_burst() -> None:
-    """A single spike with min_spikes_per_burst=1 forms a single-spike burst."""
-    ap = _make_ap_result([100.0])
-    # A single spike has no ISI, so the default-fixed path would also keep
-    # it as a one-spike burst; pinning the threshold selects the "user" path.
-    result = analyze_bursts(
-        ap,
-        recording_window_ms=(0.0, 500.0),
-        isi_threshold_ms=50.0,
-        min_spikes_per_burst=1,
-    )
-    assert result.burst_count == 1
-    assert result.bursts[0].spike_count == 1
-    assert result.bursts[0].duration == pytest.approx(0.0)
-    assert result.bursts[0].intra_burst_frequency is None
-    assert result.unburst_spike_count == 0
-
-
 def test_single_burst_no_inter_burst_interval() -> None:
     """A clean cluster with all ISIs below threshold yields one burst with no IBI."""
     peak_times = [10.0, 15.0, 20.0, 25.0, 30.0]  # 5 spikes, 5 ms ISIs
@@ -686,16 +668,18 @@ def test_regular_pacemaker_train_has_no_bursts(spike_count: int) -> None:
     assert result.unburst_spike_count == spike_count
 
 
-def test_min_spikes_per_burst_one_keeps_isolated_single_spikes() -> None:
-    """Single-spike groups have no ISI to compare and are kept as bursts."""
+@pytest.mark.parametrize("min_spikes", [1, 0, -1])
+def test_min_spikes_per_burst_below_two_raises(min_spikes: int) -> None:
+    """A burst needs at least two spikes, so a smaller minimum is rejected.
+
+    Args:
+        min_spikes: The invalid minimum spike count.
+    """
     ap = _make_ap_result([100.0, 300.0])
-    result = analyze_bursts(
-        ap, recording_window_ms=(0.0, 500.0), min_spikes_per_burst=1
-    )
-    assert result.threshold_method == "default-fixed"
-    assert result.burst_count == 2
-    assert [b.spike_count for b in result.bursts] == [1, 1]
-    assert result.unburst_spike_count == 0
+    with pytest.raises(ValueError, match="min_spikes_per_burst"):
+        analyze_bursts(
+            ap, recording_window_ms=(0.0, 500.0), min_spikes_per_burst=min_spikes
+        )
 
 
 def test_recording_window_end_before_start_raises() -> None:

@@ -76,6 +76,11 @@ _MIN_PEAK_SEPARATION_BINS: int = 2
 #: :attr:`BurstAnalysisResult.unburst_spike_count`.
 _DEFAULT_MIN_SPIKES_PER_BURST: int = 2
 
+#: Smallest allowed ``min_spikes_per_burst``.  A burst is defined by the short
+#: intervals between its spikes, so it needs at least two spikes; a lone spike
+#: has no interval and is never a burst.
+_MIN_SPIKES_PER_BURST_FLOOR: int = 2
+
 #: Lower bound on the auto-detected threshold (ms).  Guards against degenerate
 #: histogram cases where the minimum lands below the smallest observed ISI.
 _AUTO_THRESHOLD_FLOOR_MS: float = 1e-3
@@ -151,13 +156,13 @@ class BurstMetrics:
         index: Zero-based burst number within the trace.
         start_time: Peak time of the first spike in the burst (ms).
         end_time: Peak time of the last spike in the burst (ms).
-        duration: ``end_time - start_time`` (ms); 0 for single-spike bursts.
-        spike_count: Number of spikes contained in the burst.
+        duration: ``end_time - start_time`` (ms).
+        spike_count: Number of spikes contained in the burst; at least 2.
         intra_burst_frequency: Mean firing rate within the burst (Hz),
             computed as ``(spike_count - 1) * 1000 / duration``.  ``None``
-            for single-spike bursts (which have zero duration).
+            when the duration is zero (coincident peaks).
         mean_intra_burst_isi: Mean of the inter-spike intervals inside the
-            burst (ms).  ``None`` for single-spike bursts.
+            burst (ms).  ``None`` when the duration is zero.
     """
 
     index: int = dataclasses.field(metadata=UNITLESS)
@@ -476,8 +481,8 @@ def _is_isolated_cluster(
     not a burst that terminated on its own.  Stimulus onset is deliberately
     not an edge, because low-threshold bursts start within a few
     milliseconds of a step's onset, and a rebound burst follows the stimulus
-    and is unaffected.  A single-spike group has no ISI to compare against
-    and is kept.
+    and is unaffected.  A cluster with no measurable ISI (coincident peaks)
+    cannot be shown to stand apart and is rejected.
 
     Args:
         cluster: The candidate cluster to evaluate.
@@ -491,7 +496,7 @@ def _is_isolated_cluster(
     burst = cluster.burst
     mean_isi = burst.mean_intra_burst_isi
     if mean_isi is None:
-        return True
+        return False
     window_start, window_end = recording_window_ms
     oversized = burst.spike_count > _TIGHT_CLUSTER_MAX_ISIS + 1
     if oversized and mean_isi > _LTS_MAX_INTRA_BURST_ISI_MS:
@@ -586,26 +591,32 @@ def analyze_bursts(
             :data:`_TIGHT_CLUSTER_MAX_ISIS` + 1 spikes also need a mean ISI of
             at most 6 ms and at least :data:`_EDGE_QUIESCENCE_MIN_MS` of
             silence before them at the start edge.  Steady tonic firing
-            therefore has no bursts.  Remaining limits: with
-            ``min_spikes_per_burst=1`` an isolated spike is a one-spike
-            burst, and a step-driven train that stops well before the
-            stimulus ends (for example, in depolarization block) can still
-            pass when it is short.  Caller-supplied (``"user"``) and
-            histogram-derived (``"auto-histogram"``) thresholds skip these
-            checks.  Spikes outside ``recording_window_ms`` give negative
-            edge distances, so a cluster touching an edge they overshoot is
-            rejected on the default-fixed path.
+            therefore has no bursts.  A remaining limit: a step-driven train
+            that stops well before the stimulus ends (for example, in
+            depolarization block) can still pass when it is short.
+            Caller-supplied (``"user"``) and histogram-derived
+            (``"auto-histogram"``) thresholds skip these checks.  Spikes
+            outside ``recording_window_ms`` give negative edge distances, so
+            a cluster touching an edge they overshoot is rejected on the
+            default-fixed path.
         min_spikes_per_burst: Minimum spike count for a group to count as a
-            burst.  Defaults to 2; isolated spikes are tracked via
-            :attr:`BurstAnalysisResult.unburst_spike_count`.
+            burst; at least 2, since a burst is defined by the intervals
+            between its spikes.  Defaults to 2; isolated spikes are tracked
+            via :attr:`BurstAnalysisResult.unburst_spike_count`.
 
     Returns:
         A :class:`BurstAnalysisResult` with per-burst and aggregate metrics.
 
     Raises:
-        ValueError: If an end of ``recording_window_ms`` or
-            ``stimulus_window_ms`` is not finite or is before its start.
+        ValueError: If ``min_spikes_per_burst`` is less than 2, or an end of
+            ``recording_window_ms`` or ``stimulus_window_ms`` is not finite
+            or is before its start.
     """
+    if min_spikes_per_burst < _MIN_SPIKES_PER_BURST_FLOOR:
+        raise ValueError(
+            f"min_spikes_per_burst must be at least {_MIN_SPIKES_PER_BURST_FLOOR}, "
+            f"got {min_spikes_per_burst}"
+        )
     window_start, window_end = _checked_window(
         recording_window_ms, "recording_window_ms"
     )
@@ -625,10 +636,8 @@ def analyze_bursts(
     if ap_result.spike_count == 0:
         return _empty_result(threshold, method)
 
-    # 1-spike traces fall through to the grouper so they are correctly
-    # routed to ``unburst_spike_count`` under the default
-    # ``min_spikes_per_burst=2`` (or to a single 1-spike burst when the
-    # caller has lowered the minimum).
+    # 1-spike traces fall through to the grouper, which routes the spike to
+    # ``unburst_spike_count``.
     peak_times = [s.peak_time for s in ap_result.spikes]
     clusters, unburst = _group_spikes_into_bursts(
         peak_times,
@@ -724,12 +733,16 @@ def analyze_bursts_from_result(
         stimulus_window_ms: Optional ``(start, end)`` of the stimulus (ms);
             see :func:`analyze_bursts`.
         isi_threshold_ms: Optional user-supplied threshold (ms).
-        min_spikes_per_burst: Minimum spike count for a burst.
+        min_spikes_per_burst: Minimum spike count for a burst; at least 2.
         dvdt_threshold: dV/dt threshold passed to spike detection (mV/ms).
         min_spike_height: Minimum peak voltage for spike detection (mV).
 
     Returns:
         A :class:`BurstAnalysisResult`.
+
+    Raises:
+        ValueError: If ``min_spikes_per_burst`` is less than 2, or
+            ``stimulus_window_ms`` is invalid; see :func:`analyze_bursts`.
     """
     ap_result = analyze_aps_from_result(
         result,

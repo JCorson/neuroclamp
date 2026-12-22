@@ -121,6 +121,10 @@ listed under **Changed** or **Removed**.
   `analyze_bursts()` and `analyze_bursts_from_result()` also accept an optional
   `stimulus_window_ms=(start, end)`, and `analyze_run_bursts()` passes the
   protocol's stimulus window. Both windows must be finite.
+- **Breaking:** `analyze_bursts()`, `analyze_bursts_from_result()` and
+  `analyze_run_bursts()` raise `ValueError` when `min_spikes_per_burst` is less
+  than 2. A burst is defined by the intervals between its spikes, so a single
+  spike is never a burst.
 - **Breaking:** `analyze_passive_properties()` takes a current-clamp Step
   `ClampRun` and an optional `sweep` instead of one sweep's time and voltage
   arrays, step current and window. It reads the window, step currents and

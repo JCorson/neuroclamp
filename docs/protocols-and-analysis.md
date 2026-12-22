@@ -254,11 +254,12 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   (and 30 ms) before the stimulus does, so a train that stops when a step ends
   is stimulus-driven, not a burst. The stimulus start is not an edge, since
   low-threshold bursts begin just after a step starts. Steady tonic firing
-  therefore has no bursts. Two limits remain: `min_spikes_per_burst=1` keeps
-  an isolated spike as a one-spike burst, and a step-driven train that stops
+  therefore has no bursts. One limit remains: a step-driven train that stops
   well before the step ends, such as one that enters depolarization block, can
   still be reported when it is short. A threshold you supply or one found in a
   bimodal split skips these checks.
+  `min_spikes_per_burst` must be at least 2, since a burst is defined by the
+  intervals between its spikes.
 - **Calcium transients** — `analyze_calcium_transients` detects calcium
   transients and fits their decay (for presets with calcium dynamics). Each
   transient is measured from the trough just before it, found after the
