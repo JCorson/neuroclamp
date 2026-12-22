@@ -3,12 +3,14 @@
 Every record is a frozen dataclass of builtin values, so that
 :func:`to_jsonable` converts it directly to JSON.  A numeric field declares its
 unit as field metadata, and :func:`to_jsonable` sends the units in a separate
-``"units"`` block rather than in the field names.  A successful result has
+``"units"`` block rather than in the field names.  A record whose units depend
+on its values gives them with :class:`_ValueUnits`.  A successful result has
 ``ok=True``; a :class:`ToolError` has ``ok=False``.
 """
 
 import dataclasses
-import typing
+import functools
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,6 +19,21 @@ from typing import Any
 from neuroclamp.analysis import _units as u
 from neuroclamp.analysis import result_units
 from neuroclamp.analysis import to_jsonable as to_jsonable_value
+from neuroclamp.presets import PROTOCOL_PRESETS
+
+from ._parameter_units import override_units, protocol_units, stimulus_unit
+
+
+class _ValueUnits:
+    """Base of a record with units that its field types cannot declare."""
+
+    def value_units(self) -> dict[str, Any]:
+        """Return the units that depend on the record's values.
+
+        Returns:
+            Unit symbols nested like the record's JSON.
+        """
+        raise NotImplementedError
 
 
 @dataclass(frozen=True)
@@ -121,7 +138,7 @@ class ParameterRange:
 
 
 @dataclass(frozen=True)
-class PresetDetail:
+class PresetDetail(_ValueUnits):
     """The biophysical description of a neuron preset.
 
     Attributes:
@@ -143,6 +160,7 @@ class PresetDetail:
         protocol_adjustments: Builder values this neuron changes, keyed by
             protocol-preset name.
         overridable_parameters: Parameters a run can override, keyed by name.
+            Each entry names its own unit.
         ok: Always ``True``.
     """
 
@@ -161,6 +179,19 @@ class PresetDetail:
     protocol_adjustments: dict[str, dict[str, float]]
     overridable_parameters: dict[str, ParameterRange]
     ok: bool = True
+
+    def value_units(self) -> dict[str, Any]:
+        """Return the units of the protocol adjustments.
+
+        Returns:
+            Unit symbols nested like the record's JSON.
+        """
+        return {
+            "protocol_adjustments": {
+                name: protocol_units(PROTOCOL_PRESETS[name]["clamp_mode"], values)
+                for name, values in self.protocol_adjustments.items()
+            }
+        }
 
 
 @dataclass(frozen=True)
@@ -194,7 +225,7 @@ class ProtocolPresetList:
 
 
 @dataclass(frozen=True)
-class ProtocolPresetDetail:
+class ProtocolPresetDetail(_ValueUnits):
     """A protocol preset, optionally as adjusted for one neuron.
 
     Attributes:
@@ -221,9 +252,20 @@ class ProtocolPresetDetail:
     blocked_channels: tuple[str, ...] | None
     ok: bool = True
 
+    def value_units(self) -> dict[str, Any]:
+        """Return the units of the builder values.
+
+        Returns:
+            Unit symbols nested like the record's JSON.
+        """
+        return {
+            "base_params": protocol_units(self.clamp_mode, self.base_params),
+            "effective_params": protocol_units(self.clamp_mode, self.effective_params),
+        }
+
 
 @dataclass(frozen=True)
-class RunSpec:
+class RunSpec(_ValueUnits):
     """Everything needed to reproduce a run.
 
     Attributes:
@@ -258,6 +300,17 @@ class RunSpec:
     initial_ca_i: float | None = field(metadata=u.MM)
     neuroclamp_version: str
 
+    def value_units(self) -> dict[str, Any]:
+        """Return the units of the overrides and builder values.
+
+        Returns:
+            Unit symbols nested like the record's JSON.
+        """
+        return {
+            "parameter_overrides": override_units(self.parameter_overrides),
+            "protocol_params": protocol_units(self.clamp_mode, self.protocol_params),
+        }
+
 
 @dataclass(frozen=True)
 class SweepSummary:
@@ -288,7 +341,7 @@ class SweepSummary:
 
 
 @dataclass(frozen=True)
-class RunSummary:
+class RunSummary(_ValueUnits):
     """A finished simulation run.
 
     Attributes:
@@ -308,6 +361,14 @@ class RunSummary:
     spec: RunSpec
     notes: tuple[str, ...]
     ok: bool = True
+
+    def value_units(self) -> dict[str, Any]:
+        """Return the units of the sweeps' stimulus levels.
+
+        Returns:
+            Unit symbols nested like the record's JSON.
+        """
+        return {"sweeps": {"stimulus": stimulus_unit(self.spec.clamp_mode)}}
 
 
 def _without_empty(units: dict[str, Any]) -> dict[str, Any]:
@@ -329,12 +390,61 @@ def _without_empty(units: dict[str, Any]) -> dict[str, Any]:
     return pruned
 
 
+@functools.cache
+def _declared_units(record_type: type) -> dict[str, Any]:
+    """Return the units a record type declares.
+
+    Args:
+        record_type: A dataclass type.
+
+    Returns:
+        The units block without empty nested blocks.  It is shared between
+        calls, so callers must not modify it.
+    """
+    return _without_empty(result_units(record_type))
+
+
+def _merged(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    """Combine two units blocks.
+
+    Args:
+        base: A units block.
+        extra: A units block whose entries win over those of *base*.
+
+    Returns:
+        A new block with the entries of both, merged at every depth.
+    """
+    merged = dict(base)
+    for key, value in extra.items():
+        held = merged.get(key)
+        both = isinstance(held, dict) and isinstance(value, dict)
+        merged[key] = _merged(held, value) if both else value
+    return merged
+
+
+def _held_units(value: Any) -> dict[str, Any]:
+    """Return the units block of the record or records a field holds.
+
+    Args:
+        value: A field's value.
+
+    Returns:
+        The block of a record, the combined block of a list or tuple of
+        records, or an empty dict for any other value.
+    """
+    if isinstance(value, (list, tuple)):
+        return functools.reduce(_merged, map(_held_units, value), {})
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return _runtime_units(value)
+    return {}
+
+
 def _runtime_units(record: Any) -> dict[str, Any]:
     """Return the units block of a record instance.
 
-    ``result_units`` reads the declared field types.  A field typed with a
-    type variable, as in a generic envelope, takes the units of the record it
-    holds at run time.
+    The declared field types give most units.  The values give the rest: the
+    record that a field typed with a type variable holds, the keys of a dict
+    whose entries share one unit, and the units of :class:`_ValueUnits`.
 
     Args:
         record: A dataclass instance.
@@ -342,17 +452,17 @@ def _runtime_units(record: Any) -> dict[str, Any]:
     Returns:
         The units block, nested like the record's JSON.
     """
-    units = _without_empty(result_units(type(record)))
-    hints = typing.get_type_hints(type(record))
+    units = _declared_units(type(record))
     for field_ in dataclasses.fields(record):
-        if not isinstance(hints[field_.name], typing.TypeVar):
-            continue
-        held = getattr(record, field_.name)
-        if dataclasses.is_dataclass(held) and not isinstance(held, type):
-            nested = _runtime_units(held)
-            if nested:
-                units[field_.name] = nested
-    return units
+        value = getattr(record, field_.name)
+        if "unit" not in field_.metadata:
+            units = _merged(units, {field_.name: _held_units(value)})
+        elif isinstance(value, Mapping):
+            by_key = dict.fromkeys(value, field_.metadata["unit"])
+            units = _merged(units, {field_.name: by_key})
+    if isinstance(record, _ValueUnits):
+        units = _merged(units, record.value_units())
+    return _without_empty(units)
 
 
 def to_jsonable(result: Any) -> dict[str, Any]:
@@ -362,9 +472,11 @@ def to_jsonable(result: Any) -> dict[str, Any]:
     infinite floats become ``None``.  A numeric field carries no unit in its
     name; the units are in a top-level ``"units"`` entry that has the same
     keys and nesting as the values, with a unit symbol such as ``"mV"`` or
-    ``"mS/cm²"`` for each numeric field (``""`` for a count) given once per
-    record type.  The entry is omitted when the record has no numeric
-    fields with units, as for a :class:`ToolError`.
+    ``"mS/cm²"`` for each number (``""`` for a count).  A list of records has
+    one block for all its elements, and a dict of numbers has one symbol per
+    key.  A record with its own ``unit`` field, such as a
+    :class:`ParameterRange`, is left out of the block.  The entry is omitted
+    when no number needs it, as for a :class:`ToolError`.
 
     Args:
         result: One of the records in this module.

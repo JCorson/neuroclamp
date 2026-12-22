@@ -62,9 +62,11 @@ listed under **Changed** or **Removed**.
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.
   `to_jsonable()` converts a result to JSON with a top-level `"units"` block,
-  nested like the values, that gives the unit of each numeric field (for
-  example `"mS/cm²"` or `"mV"`); field names carry no units, and NaN and
-  infinite values become `null`.
+  nested like the values, that gives the unit of each number (for example
+  `"mS/cm²"` or `"mV"`), including each protocol value and parameter override;
+  an overridable parameter names its unit in its own entry. Field names carry
+  no units, and NaN and infinite values become `null`. A voltage-clamp run
+  whose current is not finite returns a `simulation_failed` error.
 - `start_at_rest()`, `find_starting_point()` and `StartingPoint`: set a neuron to
   start a current-clamp run at its resting potential, as the web app does.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol

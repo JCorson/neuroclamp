@@ -1,23 +1,37 @@
 """Tests for the agent's JSON conversion and units block (no simulation runs)."""
 
+import dataclasses
+import inspect
 import json
 from dataclasses import dataclass
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar, get_type_hints
 
 import pytest
 
 from neuroclamp.analysis import FIPoint
 from neuroclamp.analysis._units import MV, UNITLESS
-from neuroclamp.constants import PURKINJE, SQUID_GIANT_AXON, THALAMIC_RELAY
+from neuroclamp.constants import (
+    CURRENT_CLAMP,
+    PURKINJE,
+    SQUID_GIANT_AXON,
+    THALAMIC_RELAY,
+    VOLTAGE_CLAMP,
+)
 from neuroclamp.presets import NEURON_PRESET_NAMES
+from neuroclamp.protocols.builders import (
+    build_current_protocol,
+    build_voltage_protocol,
+)
 from neuroclamp_agent import (
     ToolError,
     describe_preset,
     describe_protocol_preset,
     list_presets,
     list_protocol_presets,
+    results,
     to_jsonable,
 )
+from neuroclamp_agent._parameter_units import protocol_units
 from neuroclamp_agent.results import RunSpec, RunSummary, SweepSummary, _runtime_units
 
 R = TypeVar("R")
@@ -30,10 +44,14 @@ class _Envelope(Generic[R]):
     Attributes:
         result: The held record.
         count: A count.
+        more: Further records.
+        optional: A record, or ``None``.
     """
 
     result: R
     count: int = 0
+    more: tuple[R, ...] = ()
+    optional: R | None = None
 
 
 def _summary() -> RunSummary:
@@ -100,7 +118,7 @@ def test_preset_detail_units_cover_channels_and_calcium() -> None:
     assert units["calcium_dynamics"]["alpha_ca"] == "mM/(µA/cm²·ms)"
     assert units["calcium_dynamics"]["tau_ca"] == "ms"
     assert units["calcium_dynamics"]["ca_rest"] == "mM"
-    assert units["concentrations"] == "mM"
+    assert units["concentrations"] == dict.fromkeys(detail["concentrations"], "mM")
     assert units["temperature"] == "K"
     assert units["capacitance"] == "µF/cm²"
     assert units["q10"] == ""
@@ -130,6 +148,11 @@ def test_runtime_units_follow_a_type_variable_field() -> None:
     assert units["result"]["current_step"] == "µA/cm²"
     assert units["result"]["mean_firing_rate"] == "Hz"
     assert "count" not in units
+    assert "more" not in units
+
+    units = _runtime_units(_Envelope(None, more=(point,), optional=point))
+    assert units["more"]["current_step"] == "µA/cm²"
+    assert units["optional"]["mean_firing_rate"] == "Hz"
 
 
 def test_runtime_units_of_a_plain_record_match_declared_units() -> None:
@@ -137,3 +160,117 @@ def test_runtime_units_of_a_plain_record_match_declared_units() -> None:
     assert _runtime_units(describe_preset(SQUID_GIANT_AXON))["start_voltage"] == "mV"
     assert MV["unit"] == "mV"
     assert UNITLESS["unit"] == ""
+
+
+# Numeric fields with no declared unit, and what gives their unit instead.
+_UNITS_FROM_VALUES = {
+    ("SweepSummary", "stimulus"),  # the run's clamp mode
+    ("PresetDetail", "protocol_adjustments"),  # the parameter name
+    ("ProtocolPresetDetail", "base_params"),
+    ("ProtocolPresetDetail", "effective_params"),
+    ("RunSpec", "parameter_overrides"),
+    ("RunSpec", "protocol_params"),
+    ("RunSpec", "noise_seed"),  # an identifier, not a quantity
+}
+
+
+def _holds_numbers(hint: Any) -> bool:
+    """Return whether a type hint contains ``int`` or ``float`` at any depth.
+
+    Args:
+        hint: A resolved type hint.
+
+    Returns:
+        ``True`` for a number and for a container or union with numbers.
+    """
+    return hint in (int, float) or any(
+        _holds_numbers(arg) for arg in getattr(hint, "__args__", ())
+    )
+
+
+def test_every_numeric_field_has_a_unit() -> None:
+    """A numeric field declares its unit unless it is a listed exception.
+
+    A record with its own ``unit`` field states the unit beside its numbers.
+    """
+    missing = set()
+    for cls in vars(results).values():
+        if not (isinstance(cls, type) and dataclasses.is_dataclass(cls)):
+            continue
+        if cls.__module__ != results.__name__:
+            continue
+        hints = get_type_hints(cls)
+        if "unit" in hints:
+            continue
+        missing |= {
+            (cls.__name__, field.name)
+            for field in dataclasses.fields(cls)
+            if _holds_numbers(hints[field.name]) and "unit" not in field.metadata
+        }
+
+    assert missing == _UNITS_FROM_VALUES
+
+
+@pytest.mark.parametrize(
+    ("clamp_mode", "unit"), [(CURRENT_CLAMP, "µA/cm²"), (VOLTAGE_CLAMP, "mV")]
+)
+def test_sweep_stimulus_unit_follows_the_clamp_mode(clamp_mode: str, unit: str) -> None:
+    """A sweep's stimulus is a current density or a voltage.
+
+    Args:
+        clamp_mode: The run's clamp mode.
+        unit: The expected unit.
+    """
+    summary = _summary()
+    spec = dataclasses.replace(
+        summary.spec,
+        clamp_mode=clamp_mode,
+        parameter_overrides={"T": 300.0, "g_K": 36.0},
+        protocol_params={"stimulus_duration": 30.0, "max_stimulus": 20.0},
+    )
+
+    units = to_jsonable(dataclasses.replace(summary, spec=spec))["units"]
+
+    assert units["sweeps"]["stimulus"] == unit
+    assert units["sweeps"]["v_min"] == "mV"
+    assert units["spec"]["parameter_overrides"] == {"T": "K", "g_K": "mS/cm²"}
+    assert units["spec"]["protocol_params"] == {
+        "stimulus_duration": "ms",
+        "max_stimulus": unit,
+    }
+
+
+@pytest.mark.parametrize(
+    ("clamp_mode", "builder"),
+    [
+        (CURRENT_CLAMP, build_current_protocol),
+        (VOLTAGE_CLAMP, build_voltage_protocol),
+    ],
+)
+def test_every_builder_value_has_a_unit(clamp_mode: str, builder: Any) -> None:
+    """No protocol builder argument is missing from the unit table.
+
+    Args:
+        clamp_mode: The builder's clamp mode.
+        builder: The protocol builder.
+    """
+    names = set(inspect.signature(builder).parameters) - {
+        "protocol_type",
+        "sampling_frequency",
+        "seed",
+    }
+
+    assert set(protocol_units(clamp_mode, names)) == names
+
+
+def test_protocol_values_have_a_unit_per_key() -> None:
+    """Preset values and a neuron's adjustments carry one unit per key."""
+    detail = to_jsonable(describe_protocol_preset("F-I Curve", THALAMIC_RELAY))
+    for key in ("base_params", "effective_params"):
+        assert set(detail["units"][key]) == set(detail[key])
+    assert detail["units"]["base_params"]["stimulus_duration"] == "ms"
+    assert detail["units"]["base_params"]["max_stimulus"] == "µA/cm²"
+
+    preset = to_jsonable(describe_preset(THALAMIC_RELAY))
+    adjusted = preset["units"]["protocol_adjustments"]["F-I Curve"]
+    assert adjusted["post_stimulus_duration"] == "ms"
