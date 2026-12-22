@@ -46,11 +46,13 @@ Install from PyPI:
 ```
 pip install neuroclamp           # core library only
 pip install "neuroclamp[ui]"     # library plus the web UI
+pip install "neuroclamp[agent]"  # library plus the MCP server for AI agents
 ```
 
 and start the web UI from any directory with `neuroclamp ui` (run
 `neuroclamp ui --help` for its options). The first launch builds the web
 frontend, which takes a few minutes and needs internet access.
+To let an AI agent run experiments, see [AI agents](agent.md).
 
 To work from a source checkout, use [uv](https://docs.astral.sh/uv/):
 

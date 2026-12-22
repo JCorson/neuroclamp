@@ -88,6 +88,11 @@ listed under **Changed** or **Removed**.
   the neuron of any stored run, with its parameter overrides, and returns the
   input resistance, time constant and capacitance of its passive membrane. A
   neuron left with no leak conductance gives an `incompatible_run` error.
+- `neuroclamp mcp`, installed with the `agent` extra: a Model Context Protocol
+  server over stdio that lets an AI agent such as Claude Code or Claude Desktop
+  use every `neuroclamp_agent` tool. Each result is sent as JSON with its units,
+  and arguments a tool does not have are rejected. The repository's `.mcp.json`
+  sets it up for Claude Code.
 - `start_at_rest()`, `find_starting_point()` and `StartingPoint`: set a neuron to
   start a current-clamp run at its resting potential, as the web app does.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol
