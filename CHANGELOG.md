@@ -118,6 +118,9 @@ listed under **Changed** or **Removed**.
   denominator, and its ends stand in for the missing neighbor when a group of
   spikes touches the start or end of the recording. It raises `ValueError` if
   the end is before the start. Pass `(time[0], time[-1])` for a trace.
+  `analyze_bursts()` and `analyze_bursts_from_result()` also accept an optional
+  `stimulus_window_ms=(start, end)`, and `analyze_run_bursts()` passes the
+  protocol's stimulus window. Both windows must be finite.
 - **Breaking:** `analyze_passive_properties()` takes a current-clamp Step
   `ClampRun` and an optional `sweep` instead of one sweep's time and voltage
   arrays, step current and window. It reads the window, step currents and
@@ -284,7 +287,10 @@ listed under **Changed** or **Removed**.
   before it, and at the end of a recording every group needs 30 ms. The Purkinje
   F-I Curve reported bursts in sweeps 1 and 2 and now reports none. Thalamic
   relay, TRN and STN rebound bursts are still found. A short recording that ends
-  right after a group of spikes no longer reports that group.
+  right after a group of spikes no longer reports that group. A train that
+  stops when the stimulus ends is not reported as a burst, so a short train
+  driven by a current step is excluded; bursts that start just after a step
+  begins and rebound bursts after it ends are still found.
 - In the web app, a single current-clamp sweep without a current step, such as
   a ramp, chirp or noise sweep, shows no rheobase. It showed "≤" the Step
   protocol's minimum current, a step that did not run.

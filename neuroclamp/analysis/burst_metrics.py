@@ -20,8 +20,11 @@ this path a cluster counts as a burst only when quiet sets it apart on
 both sides: the silence before its first spike and after its last spike
 must each be at least :data:`_BURST_QUIESCENCE_RATIO` times the cluster's
 mean ISI, with the recording edges handled separately (see
-:func:`analyze_bursts`).  Regular tonic firing therefore has no bursts at
-any rate, because its gaps are about as long as its ISIs.  Clusters over
+:func:`analyze_bursts`).  Steady tonic firing therefore has no bursts,
+because its gaps are about as long as its ISIs.  The end of the stimulus
+window is an edge too: a cluster that ends inside it must end well before the
+stimulus does, since a train that stops when the stimulus ends is
+stimulus-driven, not a burst that terminated on its own.  Clusters over
 8 spikes additionally need a fast mean ISI (≤ 6 ms, i.e. ≥ 167 Hz), which
 admits the ~15-spike TRN rebound burst (Huguenard & Prince 1992,
 J. Neurosci. 12:3804) and excludes long sustained trains.
@@ -565,7 +568,8 @@ def analyze_bursts(
             ``max(ratio * mean ISI, _EDGE_QUIESCENCE_MIN_MS)`` before the
             stimulus ends, so that a train that stops when the stimulus
             ends is not reported as a burst.  The stimulus start is not an
-            edge.  ``None`` applies no stimulus rule.
+            edge, so onset bursts are kept, and bursts that follow the
+            stimulus are unaffected.  ``None`` applies no stimulus rule.
         isi_threshold_ms: Optional user-supplied threshold (ms).  When
             ``None``, the function attempts a histogram-based auto-detect.
             If auto-detect cannot find a bimodal split it returns method
@@ -581,10 +585,16 @@ def analyze_bursts(
             :data:`_EDGE_QUIESCENCE_MIN_MS`.  Clusters of more than
             :data:`_TIGHT_CLUSTER_MAX_ISIS` + 1 spikes also need a mean ISI of
             at most 6 ms and at least :data:`_EDGE_QUIESCENCE_MIN_MS` of
-            silence before them at the start edge.  Regular tonic firing
-            therefore has no bursts.  Caller-supplied (``"user"``) and
+            silence before them at the start edge.  Steady tonic firing
+            therefore has no bursts.  Remaining limits: with
+            ``min_spikes_per_burst=1`` an isolated spike is a one-spike
+            burst, and a step-driven train that stops well before the
+            stimulus ends (for example, in depolarization block) can still
+            pass when it is short.  Caller-supplied (``"user"``) and
             histogram-derived (``"auto-histogram"``) thresholds skip these
-            checks.
+            checks.  Spikes outside ``recording_window_ms`` give negative
+            edge distances, so a cluster touching an edge they overshoot is
+            rejected on the default-fixed path.
         min_spikes_per_burst: Minimum spike count for a group to count as a
             burst.  Defaults to 2; isolated spikes are tracked via
             :attr:`BurstAnalysisResult.unburst_spike_count`.
