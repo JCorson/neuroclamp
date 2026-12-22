@@ -6,17 +6,26 @@ loop can expose them without further adaptation.
 """
 
 from .registry import RunRecord, RunRegistry, default_registry
-from .results import RunSummary, ToolError, to_jsonable
+from .results import AnalysisReport, FICurveReport, RunSummary, ToolError, to_jsonable
 from .tools import (
     describe_preset,
     describe_protocol_preset,
+    fi_curve,
+    gv_curve,
+    hyperpolarization,
+    inactivation,
+    iv_curve,
     list_presets,
     list_protocol_presets,
+    passive_properties,
     run_current_clamp,
     run_voltage_clamp,
+    tau_v,
 )
 
 __all__ = [
+    "AnalysisReport",
+    "FICurveReport",
     "RunRecord",
     "RunRegistry",
     "RunSummary",
@@ -24,9 +33,16 @@ __all__ = [
     "default_registry",
     "describe_preset",
     "describe_protocol_preset",
+    "fi_curve",
+    "gv_curve",
+    "hyperpolarization",
+    "inactivation",
+    "iv_curve",
     "list_presets",
     "list_protocol_presets",
+    "passive_properties",
     "run_current_clamp",
     "run_voltage_clamp",
+    "tau_v",
     "to_jsonable",
 ]

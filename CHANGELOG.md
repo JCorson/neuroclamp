@@ -68,6 +68,11 @@ listed under **Changed** or **Removed**.
   an overridable parameter names its unit in its own entry. Field names carry
   no units, and NaN and infinite values become `null`. A voltage-clamp run
   whose current is not finite returns a `simulation_failed` error.
+- Agent analysis tools in `neuroclamp_agent`: `fi_curve` (with the rheobase),
+  `hyperpolarization`, `passive_properties`, `iv_curve`, `gv_curve`,
+  `inactivation` and `tau_v` analyze a stored run by its ID and return the
+  library's result with a `"units"` block. A run the analysis cannot use gives
+  an `incompatible_run` error that lists protocol presets that suit it.
 - `start_at_rest()`, `find_starting_point()` and `StartingPoint`: set a neuron to
   start a current-clamp run at its resting potential, as the web app does.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol

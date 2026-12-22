@@ -12,9 +12,9 @@ import dataclasses
 import functools
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Generic, TypeVar
 
-from neuroclamp.analysis import result_units
+from neuroclamp.analysis import FIAnalysisResult, RheobaseEstimate, result_units
 from neuroclamp.analysis import to_jsonable as to_jsonable_value
 from neuroclamp.analysis import units as u
 from neuroclamp.presets import PROTOCOL_PRESETS
@@ -42,12 +42,15 @@ class ToolError:
         error: Short code for the kind of failure, such as ``"unknown_preset"``.
         message: What was wrong and, where possible, how to correct it.
         valid_values: The accepted names, when the failure is an unknown name.
+        suggested_protocol_presets: Protocol presets that produce a run the
+            tool can analyze, when the failure is a run that does not fit.
         ok: Always ``False``.
     """
 
     error: str
     message: str
     valid_values: tuple[str, ...] = ()
+    suggested_protocol_presets: tuple[str, ...] = ()
     ok: bool = False
 
 
@@ -367,6 +370,46 @@ class RunSummary(_ValueUnits):
             Unit symbols nested like the record's JSON.
         """
         return {"sweeps": {"stimulus": stimulus_unit(self.spec.clamp_mode)}}
+
+
+R = TypeVar("R")
+
+
+@dataclass(frozen=True)
+class AnalysisReport(Generic[R]):
+    """The result of an analysis tool on a stored run.
+
+    Attributes:
+        run_id: ID of the analyzed run.
+        result: The library's analysis result for the run.  The units of its
+            fields are in the ``"units"`` block of ``to_jsonable``.
+        notes: Caveats about the run or the result.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    result: R
+    notes: tuple[str, ...] = ()
+    ok: bool = True
+
+
+@dataclass(frozen=True)
+class FICurveReport:
+    """The F-I curve of a stored run and its rheobase.
+
+    Attributes:
+        run_id: ID of the analyzed run.
+        fi: The F-I curve, one point per sweep.
+        rheobase: The rheobase with the steps that bracket it.
+        notes: Caveats about the run or the result.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    fi: FIAnalysisResult
+    rheobase: RheobaseEstimate
+    notes: tuple[str, ...] = ()
+    ok: bool = True
 
 
 def _without_empty(units: dict[str, Any]) -> dict[str, Any]:
