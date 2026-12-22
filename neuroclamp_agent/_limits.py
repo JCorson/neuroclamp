@@ -140,3 +140,8 @@ DEFAULT_TRACE_POINTS: int = 200
 
 #: Most points a trace summary returns.
 MAX_TRACE_POINTS: int = 500
+
+#: Most frequencies an impedance report lists when asked for the spectrum.
+#: The ``Frequency Response`` preset gives 100 over its band, so it is listed
+#: whole, while a long, wide chirp's thousand or so are thinned evenly.
+MAX_SPECTRUM_POINTS: int = 100

@@ -8,10 +8,13 @@ import pytest
 
 from neuroclamp import ClampRun
 from neuroclamp.analysis import (
+    ImpedanceProfile,
+    PassiveProperties,
     RunAPAnalysisResult,
     analyze_fi,
     analyze_gv,
     analyze_hyperpolarization,
+    analyze_impedance,
     analyze_inactivation,
     analyze_iv,
     analyze_passive_properties,
@@ -21,12 +24,16 @@ from neuroclamp.analysis import (
     analyze_tau_v,
     estimate_rheobase,
     result_units,
+    run_membrane_test,
 )
 from neuroclamp.analysis import to_jsonable as library_jsonable
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
+    CA1_PYRAMIDAL,
+    CORTICAL_PYRAMIDAL,
     FAST_SPIKING_INTERNEURON,
     FI_CURVE,
+    FREQUENCY_RESPONSE,
     HYPERPOLARIZATION_STEPS,
     IV_CURVE,
     NA_CHANNEL_ACTIVATION,
@@ -46,8 +53,10 @@ from neuroclamp_agent import (
     fi_curve,
     gv_curve,
     hyperpolarization,
+    impedance,
     inactivation,
     iv_curve,
+    membrane_test,
     passive_properties,
     run_current_clamp,
     run_voltage_clamp,
@@ -56,6 +65,7 @@ from neuroclamp_agent import (
     to_jsonable,
     trace_summary,
 )
+from neuroclamp_agent._limits import MAX_SPECTRUM_POINTS
 
 _NEURONS = [FAST_SPIKING_INTERNEURON, THALAMIC_RELAY]
 
@@ -326,6 +336,115 @@ def test_trace_summary_uses_millivolts_for_a_voltage_clamp_stimulus() -> None:
         ("Itotal", "µA/cm²"),
         ("stimulus", "mV"),
     ]
+
+
+@pytest.mark.parametrize("neuron", [CA1_PYRAMIDAL, CORTICAL_PYRAMIDAL])
+def test_impedance_matches_the_library(neuron: str) -> None:
+    """The report holds the library's profile, its spectrum only when asked.
+
+    CA1 pyramidal cells resonate in the theta band and cortical pyramidal
+    cells do not, so the two cover a profile with and without a resonance.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    run_id, run = _stored(run_current_clamp(neuron, FREQUENCY_RESPONSE))
+    expected = library_jsonable(analyze_impedance(run))
+
+    _check(
+        impedance(run_id, spectrum=True), {"result": expected}, ImpedanceProfile, run_id
+    )
+    default = _jsonable_report(impedance(run_id))
+
+    spectra = ("frequencies", "magnitude", "phase", "magnitude_mohm")
+    assert {k: v for k, v in default["result"].items() if k not in spectra} == {
+        k: v for k, v in expected.items() if k not in spectra
+    }
+    assert default["result"]["frequencies"] == []
+    assert any("spectrum" in note for note in default["notes"])
+
+
+def test_impedance_spectrum_of_a_long_chirp_is_thinned() -> None:
+    """A long chirp's spectrum is cut to the cap, keeping both band edges."""
+    run_id, run = _stored(
+        run_current_clamp(CA1_PYRAMIDAL, FREQUENCY_RESPONSE, stimulus_duration=5000.0)
+    )
+    profile = analyze_impedance(run)
+    assert len(profile.frequencies) > MAX_SPECTRUM_POINTS
+
+    report = impedance(run_id, spectrum=True)
+
+    assert not isinstance(report, ToolError), report
+    frequencies = report.result.frequencies
+    assert len(frequencies) == MAX_SPECTRUM_POINTS
+    assert frequencies[0] == profile.frequencies[0]
+    assert frequencies[-1] == profile.frequencies[-1]
+    assert len(report.result.magnitude) == len(report.result.phase) == len(frequencies)
+    assert report.result.max_impedance == profile.max_impedance
+    assert any("thinned" in note for note in report.notes)
+
+
+@pytest.mark.parametrize("neuron", _NEURONS)
+def test_membrane_test_matches_the_library(neuron: str) -> None:
+    """The report holds the library's membrane test of the run's neuron.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    run_id, run = _stored(run_current_clamp(neuron, SUBTHRESHOLD_RESPONSE))
+    expected = library_jsonable(run_membrane_test(run.neuron))
+
+    _check(membrane_test(run_id), {"result": expected}, PassiveProperties, run_id)
+
+
+def test_membrane_test_measures_the_neuron_as_it_was_run() -> None:
+    """A leak override changes the input resistance the test measures."""
+    base_id, base = _stored(run_current_clamp(SQUID_GIANT_AXON, SUBTHRESHOLD_RESPONSE))
+    g_kl = next(ch.g_max for ch in base.neuron.channels if ch.name == "KL")
+    leaky_id, _ = _stored(
+        run_current_clamp(
+            SQUID_GIANT_AXON,
+            SUBTHRESHOLD_RESPONSE,
+            parameter_overrides={"g_KL": 4 * g_kl},
+        )
+    )
+
+    base_report = membrane_test(base_id)
+    leaky_report = membrane_test(leaky_id)
+
+    assert not isinstance(base_report, ToolError), base_report
+    assert not isinstance(leaky_report, ToolError), leaky_report
+    assert leaky_report.result.input_resistance < base_report.result.input_resistance
+
+
+def test_membrane_test_keeps_a_protocol_block_of_a_leak_channel() -> None:
+    """A run that blocked a leak channel is tested without it, with a note.
+
+    The Na+ Channel Activation preset blocks the K⁺ leak, and the squid axon
+    keeps its Na⁺ leak.
+    """
+    run_id, run = _stored(run_voltage_clamp(SQUID_GIANT_AXON, NA_CHANNEL_ACTIVATION))
+
+    report = membrane_test(run_id)
+
+    assert not isinstance(report, ToolError), report
+    assert report.result == run_membrane_test(run.neuron)
+    assert any("blocked KL" in note for note in report.notes)
+
+
+def test_membrane_test_names_a_protocol_block_that_left_no_leak() -> None:
+    """A block of a neuron's only leak channel is named in the error.
+
+    The thalamic relay neuron's only leak channel is the K⁺ leak, which the
+    Na+ Channel Activation preset blocks.
+    """
+    run_id, _ = _stored(run_voltage_clamp(THALAMIC_RELAY, NA_CHANNEL_ACTIVATION))
+
+    result = membrane_test(run_id)
+
+    assert isinstance(result, ToolError)
+    assert result.error == "incompatible_run"
+    assert "blocked KL" in result.message
 
 
 def _jsonable_report(report: Any) -> dict[str, Any]:
