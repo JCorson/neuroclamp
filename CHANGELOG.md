@@ -73,6 +73,13 @@ listed under **Changed** or **Removed**.
   `inactivation` and `tau_v` analyze a stored run by its ID and return the
   library's result with a `"units"` block. A run the analysis cannot use gives
   an `incompatible_run` error that lists protocol presets that suit it.
+- Agent spike tools in `neuroclamp_agent`: `ap_metrics`, `sfa` and
+  `burst_metrics` analyze the spikes of a stored current-clamp run. They return
+  counts and means over every spike, and list the first spikes, intervals or
+  bursts of each sweep only when `per_sweep` is set. `trace_summary` returns a
+  thinned view of one sweep's voltage, currents, gates or stimulus over a time
+  window, at most 500 points, with each signal's unit and its lowest and
+  highest value over every sample of the window.
 - `start_at_rest()`, `find_starting_point()` and `StartingPoint`: set a neuron to
   start a current-clamp run at its resting potential, as the web app does.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol

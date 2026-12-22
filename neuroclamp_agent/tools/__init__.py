@@ -12,8 +12,12 @@ from .analysis import (
 from .neuron import describe_preset, list_presets
 from .protocols import describe_protocol_preset, list_protocol_presets
 from .simulation import run_current_clamp, run_voltage_clamp
+from .spikes import ap_metrics, burst_metrics, sfa
+from .traces import trace_summary
 
 __all__ = [
+    "ap_metrics",
+    "burst_metrics",
     "describe_preset",
     "describe_protocol_preset",
     "fi_curve",
@@ -26,5 +30,7 @@ __all__ = [
     "passive_properties",
     "run_current_clamp",
     "run_voltage_clamp",
+    "sfa",
     "tau_v",
+    "trace_summary",
 ]

@@ -1,5 +1,6 @@
 """End-to-end tests of the agent's analysis tools on simulated runs."""
 
+import json
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -7,23 +8,30 @@ import pytest
 
 from neuroclamp import ClampRun
 from neuroclamp.analysis import (
+    RunAPAnalysisResult,
     analyze_fi,
     analyze_gv,
     analyze_hyperpolarization,
     analyze_inactivation,
     analyze_iv,
     analyze_passive_properties,
+    analyze_run_aps,
+    analyze_run_bursts,
+    analyze_run_sfa,
     analyze_tau_v,
     estimate_rheobase,
     result_units,
 )
 from neuroclamp.analysis import to_jsonable as library_jsonable
 from neuroclamp.constants import (
+    ACTION_POTENTIAL,
     FAST_SPIKING_INTERNEURON,
     FI_CURVE,
     HYPERPOLARIZATION_STEPS,
     IV_CURVE,
     NA_CHANNEL_ACTIVATION,
+    REPETITIVE_FIRING,
+    SQUID_GIANT_AXON,
     STEADY_STATE_INACTIVATION,
     SUBTHRESHOLD_RESPONSE,
     THALAMIC_RELAY,
@@ -31,6 +39,9 @@ from neuroclamp.constants import (
 from neuroclamp_agent import (
     RunSummary,
     ToolError,
+    TraceSummary,
+    ap_metrics,
+    burst_metrics,
     default_registry,
     fi_curve,
     gv_curve,
@@ -40,8 +51,10 @@ from neuroclamp_agent import (
     passive_properties,
     run_current_clamp,
     run_voltage_clamp,
+    sfa,
     tau_v,
     to_jsonable,
+    trace_summary,
 )
 
 _NEURONS = [FAST_SPIKING_INTERNEURON, THALAMIC_RELAY]
@@ -215,3 +228,114 @@ def test_a_run_of_the_wrong_kind_suggests_the_matching_presets() -> None:
     assert inactivation_result.suggested_protocol_presets == (
         STEADY_STATE_INACTIVATION,
     )
+
+
+@pytest.mark.parametrize("neuron", _NEURONS)
+def test_spike_tools_match_the_library_counts_and_means(neuron: str) -> None:
+    """Default spike reports keep every count and mean of the direct analysis.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    run_id, run = _stored(run_current_clamp(neuron, REPETITIVE_FIRING))
+
+    aps = _jsonable_report(ap_metrics(run_id))["result"]
+    direct_aps = library_jsonable(analyze_run_aps(run))
+    assert aps.pop("per_sweep") == []
+    direct_aps.pop("per_sweep")
+    assert aps == direct_aps
+
+    adaptation = _jsonable_report(sfa(run_id))["result"]
+    direct_sfa = library_jsonable(analyze_run_sfa(run))
+    assert (
+        adaptation["curve"]["adaptation_index"]
+        == direct_sfa["curve"]["adaptation_index"]
+    )
+    assert adaptation["spike_count"] == direct_sfa["spike_count"]
+    assert adaptation["curve"]["instantaneous_frequencies"] == []
+
+    bursts = _jsonable_report(burst_metrics(run_id))["result"]
+    direct_bursts = library_jsonable(analyze_run_bursts(run))
+    assert bursts["analysis"].pop("bursts") == []
+    direct_bursts["analysis"].pop("bursts")
+    assert bursts == direct_bursts
+
+
+@pytest.mark.parametrize("neuron", _NEURONS)
+def test_spike_tools_with_detail_equal_the_library_on_a_short_run(neuron: str) -> None:
+    """With per-sweep detail and few spikes, the report is the library's record.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    run_id, run = _stored(run_current_clamp(neuron, ACTION_POTENTIAL))
+
+    aps = _jsonable_report(ap_metrics(run_id, per_sweep=True))
+    assert aps["result"] == library_jsonable(analyze_run_aps(run))
+    adaptation = _jsonable_report(sfa(run_id, per_sweep=True))
+    assert adaptation["result"] == library_jsonable(analyze_run_sfa(run))
+    bursts = _jsonable_report(burst_metrics(run_id, per_sweep=True))
+    assert bursts["result"] == library_jsonable(analyze_run_bursts(run))
+    assert aps["units"]["result"] == result_units(RunAPAnalysisResult)
+
+
+def test_default_spike_report_stays_small_for_a_long_fast_firing_run() -> None:
+    """A default report is a few kilobytes however many spikes the run has."""
+    summary = run_current_clamp(
+        FAST_SPIKING_INTERNEURON,
+        REPETITIVE_FIRING,
+        stimulus_duration=1000.0,
+        min_stimulus=40.0,
+        max_stimulus=40.0,
+    )
+    assert isinstance(summary, RunSummary)
+
+    for tool in (ap_metrics, sfa, burst_metrics):
+        assert len(json.dumps(to_jsonable(tool(summary.run_id)))) < 3000
+
+
+def test_trace_summary_reports_the_unit_of_each_signal() -> None:
+    """Voltage, a channel current and a gate come with their units."""
+    run_id, run = _stored(run_current_clamp(SQUID_GIANT_AXON, ACTION_POTENTIAL))
+
+    summary = trace_summary(run_id, signals=["voltage", "INa", "m"])
+
+    assert isinstance(summary, TraceSummary)
+    assert [(s.name, s.unit) for s in summary.signals] == [
+        ("voltage", "mV"),
+        ("INa", "µA/cm²"),
+        ("m", ""),
+    ]
+    assert len(summary.time) <= 200
+    voltage = summary.signals[0]
+    assert voltage.window_max == pytest.approx(
+        float(run.results["voltage"][0].max()), rel=1e-4
+    )
+    assert max(voltage.values) == pytest.approx(voltage.window_max, rel=1e-4)
+    assert to_jsonable(summary)["units"]["time"] == "ms"
+
+
+def test_trace_summary_uses_millivolts_for_a_voltage_clamp_stimulus() -> None:
+    """The stimulus of a voltage-clamp run is in mV, and ``Itotal`` in µA/cm²."""
+    run_id, _ = _stored(run_voltage_clamp(THALAMIC_RELAY, IV_CURVE))
+
+    summary = trace_summary(run_id, sweep=2)
+
+    assert isinstance(summary, TraceSummary)
+    assert [(s.name, s.unit) for s in summary.signals] == [
+        ("Itotal", "µA/cm²"),
+        ("stimulus", "mV"),
+    ]
+
+
+def _jsonable_report(report: Any) -> dict[str, Any]:
+    """Convert a tool's report to JSON builtins, failing on an error.
+
+    Args:
+        report: The tool's result.
+
+    Returns:
+        The report as a dict.
+    """
+    assert not isinstance(report, ToolError), report
+    return to_jsonable(report)
