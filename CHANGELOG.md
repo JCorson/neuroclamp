@@ -113,6 +113,11 @@ listed under **Changed** or **Removed**.
 
 - **Breaking:** `python -m neuroclamp_ui` is now `python -m neuroclamp_cli`. The
   `neuroclamp` command itself is unchanged.
+- **Breaking:** `analyze_bursts()` takes `recording_window_ms=(start, end)` in
+  place of `total_duration_ms`. The window's length is the duty-cycle
+  denominator, and its ends stand in for the missing neighbor when a group of
+  spikes touches the start or end of the recording. It raises `ValueError` if
+  the end is before the start. Pass `(time[0], time[-1])` for a trace.
 - **Breaking:** `analyze_passive_properties()` takes a current-clamp Step
   `ClampRun` and an optional `sweep` instead of one sweep's time and voltage
   arrays, step current and window. It reads the window, step currents and
@@ -271,6 +276,15 @@ listed under **Changed** or **Removed**.
 
 ### Fixed
 
+- Burst analysis no longer reports regular tonic firing as bursts. When the
+  inter-spike intervals have no bimodal split, a group of fast spikes is a burst
+  only when the silence before it and after it are each at least 3.5 times its
+  mean inter-spike interval; at the start of a recording a short group needs
+  only that ratio, a group of more than 8 spikes also needs 30 ms of silence
+  before it, and at the end of a recording every group needs 30 ms. The Purkinje
+  F-I Curve reported bursts in sweeps 1 and 2 and now reports none. Thalamic
+  relay, TRN and STN rebound bursts are still found. A short recording that ends
+  right after a group of spikes no longer reports that group.
 - In the web app, a single current-clamp sweep without a current step, such as
   a ramp, chirp or noise sweep, shows no rheobase. It showed "≤" the Step
   protocol's minimum current, a step that did not run.

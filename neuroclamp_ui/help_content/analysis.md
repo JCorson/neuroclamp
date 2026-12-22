@@ -31,7 +31,8 @@ For most current-clamp protocols the panel shows **AP Analysis**:
 Two further tabs are available:
 
 - **Bursts** — burst count, spikes per burst, intra-burst frequency, inter-burst
-  interval, and a per-burst table.
+  interval, and a per-burst table. A fast group of spikes counts as a burst only
+  when quiet sets it apart on both sides, so steady tonic firing shows none.
 - **Calcium** — transient count, baseline, peak, time to peak, decay τ, and
   amplitude, with a per-transient table (for models with calcium dynamics). A
   `*` after a decay τ marks an estimate from the 1/e crossing, used when the
