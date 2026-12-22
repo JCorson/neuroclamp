@@ -24,8 +24,8 @@ from neuroclamp.neuron import Neuron
 from neuroclamp.runs import ClampRun
 
 from ._run_checks import _require_step_run
-from ._units import MS_PER_CM2, MV, UNITLESS
 from .iv_curve import IVAnalysisResult, _iv_points
+from .units import MS_PER_CM2, MV, UNITLESS
 
 logger = logging.getLogger(__name__)
 

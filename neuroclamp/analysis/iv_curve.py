@@ -14,7 +14,7 @@ import dataclasses
 import numpy as np
 
 from neuroclamp.analysis._run_checks import _require_step_run, _step_levels
-from neuroclamp.analysis._units import MV, UA_PER_CM2
+from neuroclamp.analysis.units import MV, UA_PER_CM2
 from neuroclamp.runs import ClampRun
 
 

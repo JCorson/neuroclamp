@@ -33,7 +33,8 @@ listed under **Changed** or **Removed**.
   `"Hz"`, or `""` for a count or ratio) as dataclass field metadata under the
   key `"unit"`. `result_units()` returns the units of a result type's fields,
   nested like the result, for example
-  `{"firing_rate": "Hz", "spikes": {"peak_voltage": "mV", ...}, ...}`.
+  `{"firing_rate": "Hz", "spikes": {"peak_voltage": "mV", ...}, ...}`. The
+  constants that declare the units are in `neuroclamp.analysis.units`.
 - `to_jsonable()` converts any analysis result to plain dicts, lists, numbers,
   strings and `None`, ready for `json.dumps(..., allow_nan=False)`. NaN and
   infinite values become `None`. Keys are the field names; send

@@ -9,7 +9,7 @@ from typing import Any, Generic, TypeVar, get_type_hints
 import pytest
 
 from neuroclamp.analysis import FIPoint
-from neuroclamp.analysis._units import MV, UNITLESS
+from neuroclamp.analysis.units import MV, UNITLESS
 from neuroclamp.constants import (
     CURRENT_CLAMP,
     PURKINJE,

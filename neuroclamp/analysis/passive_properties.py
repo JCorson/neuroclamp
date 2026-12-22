@@ -21,7 +21,8 @@ import numpy as np
 from scipy.optimize import curve_fit
 
 from neuroclamp.analysis._run_checks import _check_sweep
-from neuroclamp.analysis._units import (
+from neuroclamp.analysis.ap_metrics import analyze_aps
+from neuroclamp.analysis.units import (
     CM2,
     KOHM_CM2,
     MOHM,
@@ -31,7 +32,6 @@ from neuroclamp.analysis._units import (
     UF_PER_CM2,
     UNITLESS,
 )
-from neuroclamp.analysis.ap_metrics import analyze_aps
 from neuroclamp.protocols.clamp_protocol import CurrentStepProtocol
 
 if TYPE_CHECKING:

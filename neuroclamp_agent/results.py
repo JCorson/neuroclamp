@@ -14,11 +14,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-# The agent package ships in the same distribution as the library, so it reads
-# the library's private unit constants rather than redeclaring them.
-from neuroclamp.analysis import _units as u
 from neuroclamp.analysis import result_units
 from neuroclamp.analysis import to_jsonable as to_jsonable_value
+from neuroclamp.analysis import units as u
 from neuroclamp.presets import PROTOCOL_PRESETS
 
 from ._parameter_units import override_units, protocol_units, stimulus_unit

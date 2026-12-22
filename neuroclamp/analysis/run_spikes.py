@@ -23,7 +23,6 @@ from neuroclamp.analysis._run_checks import (
     _check_sweeps,
     _require_current_clamp,
 )
-from neuroclamp.analysis._units import HZ, MS, MV, UNITLESS
 from neuroclamp.analysis.ap_metrics import (
     APAnalysisResult,
     _count_spikes_before,
@@ -35,6 +34,7 @@ from neuroclamp.analysis.burst_metrics import (
     analyze_bursts,
 )
 from neuroclamp.analysis.sfa import SFACurve, compute_sfa
+from neuroclamp.analysis.units import HZ, MS, MV, UNITLESS
 
 if TYPE_CHECKING:
     from neuroclamp.runs import ClampRun

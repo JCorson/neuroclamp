@@ -6,7 +6,8 @@ as ``SpikeMetrics.peak_voltage`` is declared as
 ``dataclasses.field(metadata=MV)``, and its unit is read back with
 ``dataclasses.fields(SpikeMetrics)``. An empty unit (``""``) marks a count or
 a dimensionless ratio. Fields that are not numbers (flags, labels and nested
-records) declare no unit.
+records) declare no unit. The unit constants, such as ``MV`` and ``MS``, can
+declare the units of any other dataclass in the same way.
 
 :func:`to_jsonable` converts a result to builtin values that ``json.dumps``
 accepts, and :func:`result_units` gives the units of a result type's fields

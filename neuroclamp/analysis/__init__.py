@@ -17,13 +17,13 @@ Modules:
     run_spikes: Spike analyses of a current-clamp ClampRun.
     sfa: Spike-frequency adaptation curves and adaptation index.
     tau_v: Activation/inactivation time-constant fits of a voltage-clamp Step run.
+    units: Unit constants of result fields, and conversion of results to JSON.
 
 Every numeric field of a result record declares its unit as dataclass field
 metadata. :func:`to_jsonable` converts any result to JSON-ready builtins, and
 :func:`result_units` gives the units of a result type's fields.
 """
 
-from ._units import result_units, to_jsonable
 from .ap_metrics import (
     APAnalysisResult,
     SpikeMetrics,
@@ -113,6 +113,7 @@ from .tau_v import (
     single_exp_decay,
     single_exp_rise,
 )
+from .units import result_units, to_jsonable
 
 __all__ = [
     "analyze_aps",

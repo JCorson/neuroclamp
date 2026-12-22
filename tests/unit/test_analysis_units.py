@@ -11,7 +11,7 @@ import pytest
 
 import neuroclamp.analysis as analysis
 from neuroclamp.analysis import result_units, to_jsonable
-from neuroclamp.analysis._units import _UNIT_SYMBOLS, _unit
+from neuroclamp.analysis.units import _UNIT_SYMBOLS, _unit
 
 
 def _result_types() -> list[Any]:

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from neuroclamp.analysis._units import HZ, MS, MV, UNITLESS
+from neuroclamp.analysis.units import HZ, MS, MV, UNITLESS
 
 if TYPE_CHECKING:
     from neuroclamp.clamp_simulations import SimulationResult

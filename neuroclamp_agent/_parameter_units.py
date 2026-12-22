@@ -7,10 +7,7 @@ single unit describes the field that holds them.
 from collections.abc import Iterable
 
 from neuroclamp import NEURON_PARAMETER_RANGES
-
-# The agent package ships in the same distribution as the library, so it reads
-# the library's private unit constants rather than redeclaring them.
-from neuroclamp.analysis import _units as u
+from neuroclamp.analysis import units as u
 from neuroclamp.constants import CURRENT_CLAMP
 
 _TIMES = frozenset(
