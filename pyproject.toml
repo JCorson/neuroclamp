@@ -57,8 +57,8 @@ build-backend = "maturin"
 # maturin compiles the Rust crate in rust/ into the extension module
 # neuroclamp._core and packages it with the pure-Python neuroclamp package
 # (found next to this file, as the first part of module-name), neuroclamp_ui,
-# neuroclamp_agent and neuroclamp_cli. The sdist also carries the Rust sources, so building from it
-# needs a Rust toolchain; the published wheels do not.
+# neuroclamp_agent and neuroclamp_cli. The sdist also carries the Rust sources,
+# so building from it needs a Rust toolchain; the published wheels do not.
 [tool.maturin]
 manifest-path = "rust/Cargo.toml"
 module-name = "neuroclamp._core"

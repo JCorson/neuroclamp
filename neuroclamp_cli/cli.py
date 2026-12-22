@@ -4,9 +4,8 @@
 subcommand.
 
 This module uses only the standard library at import time and loads a front end
-only when its subcommand runs, so ``neuroclamp
---help`` works, and the "install the ui extra" message prints cleanly, when
-only the core library is installed.
+only when its subcommand runs, so ``neuroclamp --help`` works, and the "install
+the ui extra" message prints cleanly, when only the core library is installed.
 
 Progress and errors are reported through :mod:`logging` on the loggers of this
 package and of ``neuroclamp_ui``, which :func:`main` sends to stderr: plain messages at
