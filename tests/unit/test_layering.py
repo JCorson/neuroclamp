@@ -13,11 +13,11 @@ _ROOT = Path(__file__).resolve().parents[2]
 @pytest.mark.parametrize(
     "imported, absent",
     [
-        ("neuroclamp_agent", ("reflex", "neuroclamp_ui")),
+        ("neuroclamp_agent", ("mcp", "reflex", "neuroclamp_ui")),
         ("neuroclamp", ("neuroclamp_agent",)),
         (
             "neuroclamp_cli.cli",
-            ("reflex", "neuroclamp", "neuroclamp_agent", "neuroclamp_ui"),
+            ("mcp", "reflex", "neuroclamp", "neuroclamp_agent", "neuroclamp_ui"),
         ),
     ],
 )
