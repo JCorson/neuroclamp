@@ -6,8 +6,18 @@ loop can expose them without further adaptation.
 """
 
 from .registry import RunRecord, RunRegistry, default_registry
-from .results import AnalysisReport, FICurveReport, RunSummary, ToolError, to_jsonable
+from .results import (
+    AnalysisReport,
+    FICurveReport,
+    RunSummary,
+    ToolError,
+    TraceSignal,
+    TraceSummary,
+    to_jsonable,
+)
 from .tools import (
+    ap_metrics,
+    burst_metrics,
     describe_preset,
     describe_protocol_preset,
     fi_curve,
@@ -20,7 +30,9 @@ from .tools import (
     passive_properties,
     run_current_clamp,
     run_voltage_clamp,
+    sfa,
     tau_v,
+    trace_summary,
 )
 
 __all__ = [
@@ -30,6 +42,10 @@ __all__ = [
     "RunRegistry",
     "RunSummary",
     "ToolError",
+    "TraceSignal",
+    "TraceSummary",
+    "ap_metrics",
+    "burst_metrics",
     "default_registry",
     "describe_preset",
     "describe_protocol_preset",
@@ -43,6 +59,8 @@ __all__ = [
     "passive_properties",
     "run_current_clamp",
     "run_voltage_clamp",
+    "sfa",
     "tau_v",
+    "trace_summary",
     "to_jsonable",
 ]
