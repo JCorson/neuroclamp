@@ -32,6 +32,9 @@ WHEEL_REQUIRED: dict[str, int] = {
     "neuroclamp_agent/__init__.py": 1,
     "neuroclamp_agent/py.typed": 1,
     "neuroclamp_agent/tools/*.py": 4,
+    "neuroclamp_cli/__init__.py": 1,
+    "neuroclamp_cli/__main__.py": 1,
+    "neuroclamp_cli/cli.py": 1,
     "neuroclamp_ui/__init__.py": 1,
     "neuroclamp_ui/help_content/*.md": 5,
     "neuroclamp_ui/js/*.js": 4,
@@ -171,8 +174,9 @@ def check_sdist(sdist: Path) -> list[str]:
         path.match("neuroclamp_ui/help_content/screenshots/*.png") for path in relative
     ):
         failures.append("sdist: missing the help-page screenshots")
-    if Path("neuroclamp_agent/__init__.py") not in relative:
-        failures.append("sdist: missing the neuroclamp_agent package")
+    for package in ("neuroclamp_agent", "neuroclamp_cli"):
+        if Path(package, "__init__.py") not in relative:
+            failures.append(f"sdist: missing the {package} package")
     for required in SDIST_RUST_SOURCES:
         if Path(required) not in relative:
             failures.append(f"sdist: missing the Rust source {required}")

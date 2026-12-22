@@ -111,6 +111,8 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- **Breaking:** `python -m neuroclamp_ui` is now `python -m neuroclamp_cli`. The
+  `neuroclamp` command itself is unchanged.
 - **Breaking:** `analyze_passive_properties()` takes a current-clamp Step
   `ClampRun` and an optional `sweep` instead of one sweep's time and voltage
   arrays, step current and window. It reads the window, step currents and

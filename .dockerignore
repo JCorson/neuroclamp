@@ -12,6 +12,7 @@
 !neuroclamp_ui/
 # Not run by the app; maturin needs every package it wraps to build the core.
 !neuroclamp_agent/
+!neuroclamp_cli/
 # Built into neuroclamp._core in the image's first stage; README.md is part of
 # the package metadata maturin reads.
 !rust/

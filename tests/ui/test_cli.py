@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from neuroclamp_ui import cli
+from neuroclamp_cli import cli
 
 #: The fake ``python -m reflex``. ``FAKE_REFLEX_RECORD`` names a JSON file
 #: that receives the working directory and arguments once the fake is ready.
@@ -404,9 +404,9 @@ def test_ui_sigterm_stops_the_server_and_returns_143(
 
 
 def test_python_dash_m_runs_the_same_command() -> None:
-    """``python -m neuroclamp_ui --help`` prints the neuroclamp usage."""
+    """``python -m neuroclamp_cli --help`` prints the neuroclamp usage."""
     result = subprocess.run(
-        [sys.executable, "-m", "neuroclamp_ui", "--help"],
+        [sys.executable, "-m", "neuroclamp_cli", "--help"],
         capture_output=True,
         text=True,
         check=False,

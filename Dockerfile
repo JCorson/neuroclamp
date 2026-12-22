@@ -31,6 +31,7 @@ COPY rust/ rust/
 COPY neuroclamp/ neuroclamp/
 COPY neuroclamp_ui/ neuroclamp_ui/
 COPY neuroclamp_agent/ neuroclamp_agent/
+COPY neuroclamp_cli/ neuroclamp_cli/
 RUN --mount=type=cache,target=/opt/cargo/registry \
     --mount=type=cache,target=/src/rust/target \
     uvx --from "maturin>=1.16,<2" maturin build --release --out /wheels \
