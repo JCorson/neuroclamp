@@ -1,13 +1,10 @@
 """Shared helper: pin a post-release LTS rebound burst from the spike train.
 
-The default-fixed burst detector's tight-cluster size cap (issue #290)
-reclassifies the TRN LTS rebound — which runs to ~15 Na⁺ spikes once the
-depolarized h-gate shift accelerates Na⁺ recovery from inactivation — as
-sustained tonic firing.  As a result :func:`analyze_bursts_from_result`
-surfaces only the short cold-start cluster and never the rebound itself, so
-matching against detector output cannot distinguish a real rebound from a
-phenotype-matching cold-start cluster.  Tests pin the rebound directly from
-the voltage trace instead, via this helper.
+The TRN LTS rebound runs to ~15 Na⁺ spikes once the depolarized h-gate shift
+accelerates Na⁺ recovery from inactivation.  A burst detector's output cannot
+by itself distinguish a real rebound from a phenotype-matching cold-start
+cluster, so tests pin the rebound directly from the voltage trace via this
+helper.
 """
 
 import numpy as np

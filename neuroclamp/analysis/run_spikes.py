@@ -353,7 +353,7 @@ def analyze_run_bursts(
     By default the sweep is the one with the most spikes; a tie goes to the
     later sweep, and when no sweep fires the last sweep is used. The whole
     sweep, from its first to its last sample, is the recording window for the
-    duty cycle and for the quiescence check on a terminating cluster. A sweep
+    duty cycle and for the quiet checks on both sides of each cluster. A sweep
     with no spikes or one spike has no bursts; that is a result, not an error.
 
     Args:
@@ -381,10 +381,9 @@ def analyze_run_bursts(
     duration_ms = run.protocol.duration_ms
     analysis = analyze_bursts(
         ap,
-        total_duration_ms=duration_ms,
+        recording_window_ms=(0.0, duration_ms),
         isi_threshold_ms=isi_threshold_ms,
         min_spikes_per_burst=min_spikes_per_burst,
-        _trace_end_time_ms=duration_ms,
     )
     return RunBurstAnalysisResult(
         sweep_index=index, spike_count=ap.spike_count, analysis=analysis

@@ -32,37 +32,20 @@ def test_purkinje_tonic_firing_reports_zero_bursts() -> None:
     """Purkinje under a depolarizing step is tonic — zero bursts, all unburst.
 
     Purkinje is a tonic pacemaker (Raman & Bean 1999).  Under a moderate
-    depolarizing current it produces a regular tonic spike train with a
-    unimodal ISI distribution, so the analyzer cannot place an
-    auto-histogram threshold and falls back to ``"default-fixed"``.  In
-    that case the burst analyzer short-circuits to zero bursts and
-    surfaces every spike via ``unburst_spike_count`` (issue #290).
-
-    Complex-spike bursts in vivo are climbing-fiber driven and cannot be
-    produced by this single-compartment, current-clamp preset.
-
-    The first ~50 ms of the trace is discarded before analysis so the
-    test sees only steady-state stepped firing: during the 10 ms zero-
-    current pre-step window the autonomous oscillator pacemakes at its
-    slow ~26 ms ISI, then the step depolarizes it and steady-state ISIs
-    collapse to ~3.6 ms.  The first stepped spike's ISI relative to the
-    preceding spontaneous spike (~7.3 ms) is well above the steady-state
-    interval, and the analyzer would correctly classify those two spikes
-    as a 2-spike burst — masking the steady-state tonic phenotype this
-    test is pinning.
+    depolarizing current it produces a regular spike train whose gaps are
+    about as long as its ISIs, so no cluster is set apart by quiet and every
+    spike is surfaced via ``unburst_spike_count``.  Complex-spike bursts in
+    vivo are climbing-fiber driven and cannot be produced by this
+    single-compartment, current-clamp preset.
     """
     neuron = NEURON_PRESETS[PURKINJE]()
     protocol = current_step(10.0, pre_ms=10.0, stimulus_ms=580.0, post_ms=10.0)
     result = simulate_current_clamp(neuron, protocol)
     time = np.asarray(result["time"])
-    voltage = np.asarray(result["voltage"])
-    settle_ms = 50.0
-    settle_mask = time >= settle_ms
-    steady_time = time[settle_mask]
-    steady_voltage = voltage[settle_mask]
-    total_duration_ms = float(steady_time[-1] - steady_time[0])
-    ap_result = neuroclamp.analyze_aps(steady_time, steady_voltage)
-    analysis = analyze_bursts(ap_result, total_duration_ms=total_duration_ms)
+    ap_result = neuroclamp.analyze_aps_from_result(result)
+    analysis = analyze_bursts(
+        ap_result, recording_window_ms=(float(time[0]), float(time[-1]))
+    )
 
     assert analysis.threshold_method == "default-fixed"
     assert analysis.burst_count == 0
@@ -78,8 +61,8 @@ def test_classic_hh_tonic_firing_reports_zero_bursts(
     """Tonic-firing HH reports zero bursts with all spikes surfaced as unburst.
 
     HH at +10 µA/cm² fires a regular tonic train with a unimodal ISI
-    distribution; the analyzer falls back to ``"default-fixed"`` and the
-    short-circuit reports zero bursts (issue #290).
+    distribution; the analyzer falls back to ``"default-fixed"`` and no
+    cluster is set apart by quiet, so no bursts are reported.
 
     Args:
         hh_model: Classic Hodgkin-Huxley neuron fixture.
@@ -87,9 +70,9 @@ def test_classic_hh_tonic_firing_reports_zero_bursts(
     protocol = current_step(10.0, pre_ms=10.0, stimulus_ms=180.0, post_ms=10.0)
     result = simulate_current_clamp(hh_model, protocol)
     time = np.asarray(result["time"])
-    total_duration_ms = float(time[-1] - time[0])
+    window = (float(time[0]), float(time[-1]))
     ap_result = neuroclamp.analyze_aps_from_result(result)
-    analysis = analyze_bursts(ap_result, total_duration_ms=total_duration_ms)
+    analysis = analyze_bursts(ap_result, recording_window_ms=window)
 
     assert analysis.threshold_method == "default-fixed"
     assert analysis.burst_count == 0
@@ -104,33 +87,28 @@ def test_classic_hh_short_stimulus_tonic_does_not_trip_tight_cluster(
 ) -> None:
     """A short HH tonic train must not be misread as a tight-cluster burst.
 
-    Regression guard for the tight-cluster carve-out: a brief depolarizing
-    step that produces only a handful of tonic spikes must still report
-    zero bursts.  HH at +10 µA/cm² fires at ~210 Hz in this simulator, so
-    a 50 ms step accumulates enough ISIs to exceed the
-    ``_TIGHT_CLUSTER_MAX_ISIS`` cap; this test pins that protection at the
-    integration level so a future loosening of the cap can't silently
-    re-introduce the false-positive.  Note that HH's per-spike ISI here
-    (~4.8 ms) sits well below ``_TIGHT_CLUSTER_MAX_ISI_MS``, so the count
-    cap — not the ISI cap — is what disqualifies the train; the spike
-    count assertion below makes that protection load-bearing.
+    A brief depolarizing step that produces a handful of tonic spikes must
+    still report zero bursts.  HH at +10 µA/cm² fires at ~210 Hz in this
+    simulator, so its ISIs (~4.8 ms) sit below ``_TIGHT_CLUSTER_MAX_ISI_MS``
+    and the spikes form one long cluster; it is not set apart by quiet from
+    the rest of the recording, and exceeds ``_TIGHT_CLUSTER_MAX_ISIS``.
 
     Args:
         hh_model: Classic Hodgkin-Huxley neuron fixture.
     """
     # ~150 ms of step at HH's tonic ~66 Hz (+10 µA/cm²) yields ~10 spikes →
-    # 9 ISIs, comfortably above _TIGHT_CLUSTER_MAX_ISIS so the count cap is
+    # 9 ISIs, above _TIGHT_CLUSTER_MAX_ISIS so the oversized-cluster path is
     # exercised.
     protocol = current_step(10.0, pre_ms=10.0, stimulus_ms=150.0, post_ms=10.0)
     result = simulate_current_clamp(hh_model, protocol)
     time = np.asarray(result["time"])
-    total_duration_ms = float(time[-1] - time[0])
+    window = (float(time[0]), float(time[-1]))
     ap_result = neuroclamp.analyze_aps_from_result(result)
-    analysis = analyze_bursts(ap_result, total_duration_ms=total_duration_ms)
+    analysis = analyze_bursts(ap_result, recording_window_ms=window)
 
     assert len(ap_result.isis) > _TIGHT_CLUSTER_MAX_ISIS, (
         "Short HH stimulus must produce more ISIs than the tight-cluster "
-        "count cap, otherwise the carve-out's count protection isn't "
+        "count cap, otherwise the oversized-cluster path isn't "
         "actually exercised; "
         f"got len(isis)={len(ap_result.isis)}, cap={_TIGHT_CLUSTER_MAX_ISIS}"
     )
@@ -217,8 +195,8 @@ def test_trn_step_release_produces_hp92_rebound_burst() -> None:
     result = simulate_current_clamp(neuron, protocol)
     release_ms = pre + stim
 
-    # The terminating-cluster carve-out in analyze_bursts_from_result must
-    # now report the ~15-spike rebound burst directly.  Assert that at least
+    # analyze_bursts_from_result must report the ~15-spike rebound burst
+    # directly.  Assert that at least
     # one burst matches the HP92 TRN phenotype rather than just checking
     # burst_count >= 1.  Do NOT assert burst_count == 1 because a cold-start
     # cluster before the hyperpolarizing step may appear as a separate burst.
@@ -290,11 +268,10 @@ def test_trn_hyperpolarization_steps_protocol_produces_burst_per_sweep() -> None
         ap_result = neuroclamp.analyze_aps(time_arr, v_arr)
         analysis = analyze_bursts(
             ap_result,
-            total_duration_ms=float(time_arr[-1] - time_arr[0]),
-            _trace_end_time_ms=float(time_arr[-1]),
+            recording_window_ms=(float(time_arr[0]), float(time_arr[-1])),
         )
 
-        # The terminating-cluster carve-out must surface a HP92-phenotype
+        # The quiescence rule must surface a HP92-phenotype
         # rebound burst directly from analyze_bursts.  Do NOT assert
         # burst_count == 1 because a cold-start cluster may appear separately.
         rebound_bursts = [
@@ -365,18 +342,16 @@ def test_user_supplied_threshold_changes_grouping() -> None:
     protocol = current_step(10.0, pre_ms=10.0, stimulus_ms=380.0, post_ms=10.0)
     result = simulate_current_clamp(neuron, protocol)
     time = np.asarray(result["time"])
-    total_duration_ms = float(time[-1] - time[0])
+    window = (float(time[0]), float(time[-1]))
     ap_result = neuroclamp.analyze_aps_from_result(result)
     if ap_result.spike_count < 2:
         # Defensive: should not happen with this protocol, but skip the
         # comparison rather than fail spuriously if it does.
         return
 
-    fine = analyze_bursts(
-        ap_result, total_duration_ms=total_duration_ms, isi_threshold_ms=1.0
-    )
+    fine = analyze_bursts(ap_result, recording_window_ms=window, isi_threshold_ms=1.0)
     coarse = analyze_bursts(
-        ap_result, total_duration_ms=total_duration_ms, isi_threshold_ms=500.0
+        ap_result, recording_window_ms=window, isi_threshold_ms=500.0
     )
     assert fine.threshold_method == "user"
     assert coarse.threshold_method == "user"
@@ -402,9 +377,8 @@ def test_stn_conditional_burst_mode_under_hyperpolarizing_step_release() -> None
     protocol = current_step(-10.0, pre_ms=pre, stimulus_ms=stim, post_ms=post)
     result = simulate_current_clamp(neuron, protocol)
     # The STN rebound is a tight cluster (3–8 spikes >100 Hz, ISIs <10 ms)
-    # — too few ISIs (<4) for the histogram, but the tight-cluster
-    # carve-out in ``analyze_bursts`` groups it into a single burst on the
-    # default-fixed path.  No threshold pin needed.
+    # — too few ISIs (<4) for the histogram, so ``analyze_bursts`` groups it
+    # into a single burst on the default-fixed path.  No threshold pin needed.
     analysis = analyze_bursts_from_result(result)
     assert analysis.burst_count >= 1, (
         "STN: expected ≥1 rebound burst after −10 µA/cm² × 300 ms "
