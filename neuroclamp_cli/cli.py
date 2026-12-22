@@ -19,6 +19,7 @@ import importlib.metadata
 import importlib.util
 import logging
 import os
+import signal
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -36,9 +37,6 @@ WORKDIR_ENV_VAR = "NEUROCLAMP_WORKDIR"
 
 #: Modules the ``ui`` extra provides.
 _UI_MODULES: tuple[str, ...] = ("reflex", "plotly", "platformdirs")
-
-#: Modules the ``agent`` extra provides.
-_AGENT_MODULES: tuple[str, ...] = ("mcp",)
 
 #: Packages whose log messages are shown on the console.
 _CONSOLE_LOGGERS: tuple[str, ...] = ("neuroclamp_cli", "neuroclamp_ui")
@@ -109,19 +107,16 @@ def _package_version() -> str:
         return "0+unknown"
 
 
-def _installed(modules: Sequence[str]) -> bool:
-    """Report whether an extra's modules are importable.
+def _ui_extra_installed() -> bool:
+    """Report whether the ``ui`` extra's modules are importable.
 
     The modules are located without being imported, which keeps the check
     fast.
 
-    Args:
-        modules: Top-level modules the extra provides.
-
     Returns:
-        ``True`` if every module is installed.
+        ``True`` if every module the web UI needs is installed.
     """
-    return all(importlib.util.find_spec(name) is not None for name in modules)
+    return all(importlib.util.find_spec(name) is not None for name in _UI_MODULES)
 
 
 def _port(value: str) -> int:
@@ -225,7 +220,7 @@ def _run_ui(args: argparse.Namespace) -> int:
     Returns:
         The process exit code.
     """
-    if not _installed(_UI_MODULES):
+    if not _ui_extra_installed():
         logger.error(UI_EXTRA_MESSAGE)
         return 1
 
@@ -260,16 +255,21 @@ def _run_mcp() -> int:
     Returns:
         The process exit code.
     """
-    if not _installed(_AGENT_MODULES):
+    # The server reads stdin in a thread that Python cannot interrupt, so a
+    # KeyboardInterrupt would wait for the next line of input. The default
+    # action ends the process at once; the server has nothing to clean up.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    try:
+        from neuroclamp_agent.mcp_server import create_server
+    except ModuleNotFoundError as exc:
+        # An mcp release that does not match the extra lacks the submodules.
+        if (exc.name or "").split(".")[0] != "mcp":
+            raise
         logger.error(AGENT_EXTRA_MESSAGE)
         return 1
 
-    from neuroclamp_agent.mcp_server import create_server
-
-    try:
-        create_server().run()
-    except KeyboardInterrupt:
-        return 130
+    create_server().run()
     return 0
 
 
