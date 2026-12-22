@@ -1,14 +1,20 @@
 """Records that the agent tools return.
 
-Every record is a frozen dataclass of builtin values, with units in the field
-names, so that :func:`to_jsonable` converts it directly to JSON.  A successful
-result has ``ok=True``; a :class:`ToolError` has ``ok=False``.
+Every record is a frozen dataclass of builtin values, so that
+:func:`to_jsonable` converts it directly to JSON.  A numeric field declares its
+unit as field metadata, and :func:`to_jsonable` sends the units in a separate
+``"units"`` block rather than in the field names.  A successful result has
+``ok=True``; a :class:`ToolError` has ``ok=False``.
 """
 
 import dataclasses
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+
+# The agent package ships in the same distribution as the library, so it reads
+# the library's private unit constants rather than redeclaring them.
+from neuroclamp.analysis import _units as u
 
 
 @dataclass(frozen=True)
@@ -61,9 +67,9 @@ class ChannelInfo:
     Attributes:
         name: Channel name.
         override_key: Parameter name that overrides the maximal conductance.
-        g_max_ms_per_cm2: Maximal conductance in mS/cm².
+        g_max: Maximal conductance in mS/cm².
         reversal_kind: ``"Nernst"`` with the ion, or ``"GHK"``.
-        reversal_potential_mv: Reversal potential in mV.  For a Ca²⁺ channel
+        reversal_potential: Reversal potential in mV.  For a Ca²⁺ channel
             it is the value at the neuron's ``Ca_in``; during a run it follows
             the live intracellular concentration.
         carries_calcium: Whether the channel carries Ca²⁺.
@@ -72,9 +78,9 @@ class ChannelInfo:
 
     name: str
     override_key: str
-    g_max_ms_per_cm2: float
+    g_max: float = field(metadata=u.MS_PER_CM2)
     reversal_kind: str
-    reversal_potential_mv: float
+    reversal_potential: float = field(metadata=u.MV)
     carries_calcium: bool
     gating_variables: tuple[str, ...]
 
@@ -86,13 +92,13 @@ class CalciumDynamicsInfo:
     Attributes:
         alpha_ca: Conversion from Ca²⁺ current to concentration change in
             mM / (µA/cm² · ms).
-        tau_ca_ms: Removal time constant in ms.
-        ca_rest_mm: Concentration the pumps and buffers restore, in mM.
+        tau_ca: Removal time constant in ms.
+        ca_rest: Concentration the pumps and buffers restore, in mM.
     """
 
-    alpha_ca: float
-    tau_ca_ms: float
-    ca_rest_mm: float
+    alpha_ca: float = field(metadata=u.MM_PER_UA_PER_CM2_MS)
+    tau_ca: float = field(metadata=u.MS)
+    ca_rest: float = field(metadata=u.MM)
 
 
 @dataclass(frozen=True)
@@ -120,17 +126,17 @@ class PresetDetail:
         name: Preset name.
         description: What cell the preset models.
         channels: The preset's ion channels.
-        capacitance_uf_per_cm2: Membrane capacitance in µF/cm².
-        temperature_k: Temperature in Kelvin.
+        capacitance: Membrane capacitance in µF/cm².
+        temperature: Temperature in Kelvin.
         q10: Q10 coefficient of the gating kinetics.
-        t_ref_k: Temperature in Kelvin at which the rate constants apply.
-        concentrations_mm: Ion concentrations in mM, keyed by parameter name.
+        t_ref: Temperature in Kelvin at which the rate constants apply.
+        concentrations: Ion concentrations in mM, keyed by parameter name.
         calcium_dynamics: Ca²⁺ dynamics, or ``None``.
-        zero_current_potential_mv: Voltage in mV at which the total current is
+        zero_current_potential: Voltage in mV at which the total current is
             zero, or ``None`` when none was found.
         resting_stable: Whether the cell rests there.  ``False`` for a
             pacemaker, which fires without a stimulus.
-        start_voltage_mv: Voltage in mV a current-clamp run starts from: the
+        start_voltage: Voltage in mV a current-clamp run starts from: the
             zero-current potential when stable, else the preset's ``v_rest``.
         protocol_adjustments: Builder values this neuron changes, keyed by
             protocol-preset name.
@@ -141,15 +147,15 @@ class PresetDetail:
     name: str
     description: str
     channels: tuple[ChannelInfo, ...]
-    capacitance_uf_per_cm2: float
-    temperature_k: float
-    q10: float
-    t_ref_k: float
-    concentrations_mm: dict[str, float]
+    capacitance: float = field(metadata=u.UF_PER_CM2)
+    temperature: float = field(metadata=u.KELVIN)
+    q10: float = field(metadata=u.UNITLESS)
+    t_ref: float = field(metadata=u.KELVIN)
+    concentrations: dict[str, float] = field(metadata=u.MM)
     calcium_dynamics: CalciumDynamicsInfo | None
-    zero_current_potential_mv: float | None
+    zero_current_potential: float | None = field(metadata=u.MV)
     resting_stable: bool
-    start_voltage_mv: float
+    start_voltage: float = field(metadata=u.MV)
     protocol_adjustments: dict[str, dict[str, float]]
     overridable_parameters: dict[str, ParameterRange]
     ok: bool = True
@@ -228,11 +234,11 @@ class RunSpec:
             does not use have no effect.
         blocked_channels: Channels the protocol preset set to zero.
         noise_seed: Seed of a Noise protocol, or ``None``.
-        sampling_frequency_hz: Sampling frequency in Hz.
-        initial_voltage_mv: Voltage in mV the run started from.  A
+        sampling_frequency: Sampling frequency in Hz.
+        initial_voltage: Voltage in mV the run started from.  A
             voltage-clamp sweep starts at its own first command voltage; this
             is that of the first sweep.
-        initial_ca_i_mm: Starting intracellular Ca²⁺ in mM for a
+        initial_ca_i: Starting intracellular Ca²⁺ in mM for a
             current-clamp run of a neuron with Ca²⁺ dynamics, else ``None``.
         neuroclamp_version: Version of the simulator.
     """
@@ -245,9 +251,9 @@ class RunSpec:
     protocol_params: dict[str, float]
     blocked_channels: tuple[str, ...]
     noise_seed: int | None
-    sampling_frequency_hz: float
-    initial_voltage_mv: float
-    initial_ca_i_mm: float | None
+    sampling_frequency: float = field(metadata=u.HZ)
+    initial_voltage: float = field(metadata=u.MV)
+    initial_ca_i: float | None = field(metadata=u.MM)
     neuroclamp_version: str
 
 
@@ -262,21 +268,21 @@ class SweepSummary:
             voltage for inactivation).  ``None`` for other waveforms.
         spike_count: Spikes in the whole current-clamp sweep, including any
             before or after the stimulus; ``None`` in voltage clamp.
-        v_min_mv: Lowest membrane voltage in mV.
-        v_max_mv: Highest membrane voltage in mV.
-        i_total_min_ua_per_cm2: Most negative total ionic current in µA/cm² of a
+        v_min: Lowest membrane voltage in mV.
+        v_max: Highest membrane voltage in mV.
+        i_total_min: Most negative total ionic current in µA/cm² of a
             voltage-clamp sweep, ``None`` in current clamp.
-        i_total_max_ua_per_cm2: Most positive total ionic current in µA/cm² of a
+        i_total_max: Most positive total ionic current in µA/cm² of a
             voltage-clamp sweep, ``None`` in current clamp.
     """
 
-    index: int
+    index: int = field(metadata=u.UNITLESS)
     stimulus: float | None
-    spike_count: int | None
-    v_min_mv: float
-    v_max_mv: float
-    i_total_min_ua_per_cm2: float | None
-    i_total_max_ua_per_cm2: float | None
+    spike_count: int | None = field(metadata=u.UNITLESS)
+    v_min: float = field(metadata=u.MV)
+    v_max: float = field(metadata=u.MV)
+    i_total_min: float | None = field(metadata=u.UA_PER_CM2)
+    i_total_max: float | None = field(metadata=u.UA_PER_CM2)
 
 
 @dataclass(frozen=True)
@@ -286,7 +292,7 @@ class RunSummary:
     Attributes:
         run_id: Identifier under which the run is stored.
         sweep_count: Number of sweeps.
-        duration_ms: Duration of each sweep in ms.
+        duration: Duration of each sweep in ms.
         sweeps: Per-sweep measurements.
         spec: What was run.
         notes: Caveats that affect how the results read.
@@ -294,8 +300,8 @@ class RunSummary:
     """
 
     run_id: str
-    sweep_count: int
-    duration_ms: float
+    sweep_count: int = field(metadata=u.UNITLESS)
+    duration: float = field(metadata=u.MS)
     sweeps: tuple[SweepSummary, ...]
     spec: RunSpec
     notes: tuple[str, ...]

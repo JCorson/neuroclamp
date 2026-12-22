@@ -29,9 +29,9 @@ def _record(run_id: str, samples: int = 4) -> RunRecord:
         protocol_params={},
         blocked_channels=(),
         noise_seed=None,
-        sampling_frequency_hz=40_000.0,
-        initial_voltage_mv=-65.0,
-        initial_ca_i_mm=None,
+        sampling_frequency=40_000.0,
+        initial_voltage=-65.0,
+        initial_ca_i=None,
         neuroclamp_version="0",
     )
     summary = RunSummary(run_id, 1, 0.1, (), spec, ())

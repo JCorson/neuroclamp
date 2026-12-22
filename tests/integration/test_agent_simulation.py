@@ -51,7 +51,7 @@ def test_action_potential_run_matches_the_library_pipeline() -> None:
 
     assert isinstance(summary, RunSummary)
     assert summary.sweep_count == 1
-    assert summary.duration_ms == pytest.approx(30.0)
+    assert summary.duration == pytest.approx(30.0)
     assert summary.sweeps[0].spike_count == 1
     assert summary.sweeps[0].stimulus == 10.0
     record = default_registry().get(summary.run_id)
@@ -70,7 +70,7 @@ def test_fi_curve_uses_the_neuron_adjustment() -> None:
     assert isinstance(summary, RunSummary)
     assert summary.spec.protocol_params["post_stimulus_duration"] == 40.0
     params = summary.spec.protocol_params
-    assert summary.duration_ms == pytest.approx(
+    assert summary.duration == pytest.approx(
         params["pre_stimulus_duration"] + params["stimulus_duration"] + 40.0
     )
     assert summary.sweep_count == len(summary.sweeps) > 1
@@ -120,7 +120,7 @@ def test_override_changes_the_run_but_not_the_preset() -> None:
     assert isinstance(baseline, RunSummary)
     assert isinstance(changed, RunSummary)
     assert changed.spec.parameter_overrides == {"g_KL": 4 * g_kl}
-    assert changed.spec.initial_voltage_mv < baseline.spec.initial_voltage_mv
+    assert changed.spec.initial_voltage < baseline.spec.initial_voltage
     assert NEURON_PRESETS[SQUID_GIANT_AXON]() == original
 
 
@@ -129,7 +129,7 @@ def test_pacemaker_run_carries_a_note() -> None:
     summary = run_current_clamp(PURKINJE, ACTION_POTENTIAL)
 
     assert isinstance(summary, RunSummary)
-    assert summary.spec.initial_voltage_mv == NEURON_PRESETS[PURKINJE]().v_rest
+    assert summary.spec.initial_voltage == NEURON_PRESETS[PURKINJE]().v_rest
     assert summary.notes
 
 
@@ -141,8 +141,8 @@ def test_voltage_family_reports_current_instead_of_spikes() -> None:
     assert summary.sweep_count == 17
     for sweep in summary.sweeps:
         assert sweep.spike_count is None
-        assert sweep.i_total_min_ua_per_cm2 is not None
-        assert sweep.i_total_max_ua_per_cm2 is not None
+        assert sweep.i_total_min is not None
+        assert sweep.i_total_max is not None
 
 
 def test_sodium_activation_blocks_the_other_currents() -> None:

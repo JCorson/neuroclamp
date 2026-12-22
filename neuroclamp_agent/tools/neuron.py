@@ -57,9 +57,9 @@ def _channel_info(channel: IonChannel, neuron: Neuron) -> ChannelInfo:
     return ChannelInfo(
         name=channel.name,
         override_key=f"g_{channel.name}",
-        g_max_ms_per_cm2=float(channel.g_max),
+        g_max=float(channel.g_max),
         reversal_kind=kind,
-        reversal_potential_mv=float(channel.reversal_potential(neuron)),
+        reversal_potential=float(channel.reversal_potential(neuron)),
         carries_calcium=channel.carries_calcium,
         gating_variables=tuple(gate.name for gate in channel.gating_variables),
     )
@@ -97,11 +97,11 @@ def describe_preset(name: str) -> PresetDetail | ToolError:
         name=name,
         description=_description(name),
         channels=tuple(_channel_info(ch, neuron) for ch in neuron.channels),
-        capacitance_uf_per_cm2=float(neuron.C_m),
-        temperature_k=float(neuron.T),
+        capacitance=float(neuron.C_m),
+        temperature=float(neuron.T),
         q10=float(neuron.Q10),
-        t_ref_k=float(neuron.T_ref),
-        concentrations_mm={
+        t_ref=float(neuron.T_ref),
+        concentrations={
             field: float(getattr(neuron, field))
             for field in ("Na_out", "Na_in", "K_out", "K_in", "Ca_out", "Ca_in")
         },
@@ -110,11 +110,11 @@ def describe_preset(name: str) -> PresetDetail | ToolError:
         else CalciumDynamicsInfo(
             float(calcium.alpha_ca), float(calcium.tau_ca), float(calcium.ca_rest)
         ),
-        zero_current_potential_mv=None
+        zero_current_potential=None
         if start.zero_current_v is None
         else float(start.zero_current_v),
         resting_stable=start.stable,
-        start_voltage_mv=float(start.v),
+        start_voltage=float(start.v),
         protocol_adjustments={
             protocol: {key: float(value) for key, value in values.items()}
             for protocol, values in NEURON_PROTOCOL_ADJUSTMENTS.get(name, {}).items()

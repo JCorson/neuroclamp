@@ -23,14 +23,14 @@ def test_describe_preset_reports_channels_and_reversals() -> None:
 
     assert isinstance(detail, PresetDetail)
     channels = {ch.name: ch for ch in detail.channels}
-    assert {name: ch.g_max_ms_per_cm2 for name, ch in channels.items()} == {
+    assert {name: ch.g_max for name, ch in channels.items()} == {
         "Na": 120.0,
         "K": 36.0,
         "NaL": 0.054,
         "KL": 0.246,
     }
     neuron = NEURON_PRESETS[SQUID_GIANT_AXON]()
-    assert channels["Na"].reversal_potential_mv == pytest.approx(
+    assert channels["Na"].reversal_potential == pytest.approx(
         nernst_potential(1, neuron.T, neuron.Na_out, neuron.Na_in)
     )
 
@@ -73,8 +73,8 @@ def test_describe_pacemaker_separates_zero_current_and_start_voltage() -> None:
 
     assert isinstance(detail, PresetDetail)
     assert not detail.resting_stable
-    assert detail.start_voltage_mv == NEURON_PRESETS[PURKINJE]().v_rest
-    assert detail.zero_current_potential_mv != detail.start_voltage_mv
+    assert detail.start_voltage == NEURON_PRESETS[PURKINJE]().v_rest
+    assert detail.zero_current_potential != detail.start_voltage
 
 
 def test_calcium_in_is_offered_only_without_calcium_dynamics() -> None:
