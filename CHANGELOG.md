@@ -84,6 +84,12 @@ listed under **Changed** or **Removed**.
 
 ### Changed
 
+- **Breaking:** the `neuroclamp_agent` tool results no longer put units in field
+  names. Fields such as `g_max_ms_per_cm2`, `start_voltage_mv` and
+  `duration_ms` are now `g_max`, `start_voltage` and `duration`, and
+  `to_jsonable()` adds a top-level `"units"` block, nested like the values, with
+  the unit of each numeric field (for example `"mS/cm²"` or `"mV"`). NaN and
+  infinite values become `null` instead of raising an error.
 - **Breaking:** `analyze_passive_properties()` takes a current-clamp Step
   `ClampRun` and an optional `sweep` instead of one sweep's time and voltage
   arrays, step current and window. It reads the window, step currents and
