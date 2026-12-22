@@ -382,8 +382,10 @@ class TraceSignal:
             ``"µA/cm²"``, ``"mM"``, or ``""`` for a dimensionless gate.
         values: The signal at each time of the summary, to five significant
             digits.
-        window_min: Lowest value over the whole window, from every sample.
-        window_max: Highest value over the whole window, from every sample.
+        window_min: Lowest value over the whole window, from every sample, to
+            five significant digits.
+        window_max: Highest value over the whole window, from every sample, to
+            five significant digits.
     """
 
     name: str

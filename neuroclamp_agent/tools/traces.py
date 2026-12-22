@@ -213,8 +213,8 @@ def trace_summary(
     Use it when the shape of a trace matters and no analysis tool measures
     it.  A long window is thinned by keeping the lowest and highest sample of
     the first signal in each of equal time buckets, so spikes are not lost;
-    narrow the window for detail.  The exact minimum and maximum of each
-    signal over the window are also given.
+    narrow the window for detail.  The minimum and maximum of each signal over
+    every sample of the window are also given, to five significant digits.
 
     Args:
         run_id: ID of any run.
