@@ -262,3 +262,18 @@ def test_trace_summary_of_an_unknown_run() -> None:
 
     assert isinstance(result, ToolError)
     assert result.valid_values == (_RUN_ID,)
+
+
+@pytest.mark.parametrize("tenths", range(101, 131))
+def test_trace_window_includes_the_samples_at_its_bounds(tenths: int) -> None:
+    """A window keeps the samples at both bounds despite floating-point error.
+
+    Args:
+        tenths: End of the window in units of the 0.1 ms sample interval.
+    """
+    end = tenths / 10
+    summary = trace_summary(_RUN_ID, start_ms=end - 0.1, end_ms=end)
+
+    assert isinstance(summary, TraceSummary)
+    assert summary.source_sample_count == 2
+    assert summary.end == pytest.approx(end)

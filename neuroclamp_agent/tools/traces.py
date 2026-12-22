@@ -26,6 +26,10 @@ _CURRENT_UNIT = "µA/cm²"
 #: interval at any time within the longest sweep.
 _TIME_DECIMALS: int = 3
 
+#: Slack in ms when matching a window bound to a sample time, which carries
+#: floating-point error; far below any sample interval.
+_TIME_TOLERANCE_MS: float = 1e-6
+
 
 def _signal_units(record: RunRecord) -> dict[str, str]:
     """Return the unit of every signal a sweep of a run has.
@@ -185,8 +189,8 @@ def _check_window(
             "The window must end after it starts and overlap the sweep, which "
             f"runs from {first:g} to {last:g} ms.",
         )
-    lo = int(np.searchsorted(time, start, side="left"))
-    hi = int(np.searchsorted(time, end, side="right"))
+    lo = int(np.searchsorted(time, start - _TIME_TOLERANCE_MS, side="left"))
+    hi = int(np.searchsorted(time, end + _TIME_TOLERANCE_MS, side="right"))
     if hi <= lo:
         return ToolError(
             "out_of_range",
@@ -216,7 +220,8 @@ def trace_summary(
         run_id: ID of any run.
         sweep: Sweep to show, from 0.
         start_ms: Start of the window in ms; the sweep's start when left out.
-        end_ms: End of the window in ms; the sweep's end when left out.
+        end_ms: End of the window in ms, inclusive; the sweep's end when left
+            out.
         signals: Up to four signals: ``"voltage"``, ``"stimulus"`` (the
             injected current or the command voltage), ``"Itotal"``, a
             channel's current such as ``"INa"``, a gate such as ``"m"``, or
