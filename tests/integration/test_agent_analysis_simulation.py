@@ -1,0 +1,217 @@
+"""End-to-end tests of the agent's analysis tools on simulated runs."""
+
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import pytest
+
+from neuroclamp import ClampRun
+from neuroclamp.analysis import (
+    analyze_fi,
+    analyze_gv,
+    analyze_hyperpolarization,
+    analyze_inactivation,
+    analyze_iv,
+    analyze_passive_properties,
+    analyze_tau_v,
+    estimate_rheobase,
+    result_units,
+)
+from neuroclamp.analysis import to_jsonable as library_jsonable
+from neuroclamp.constants import (
+    FAST_SPIKING_INTERNEURON,
+    FI_CURVE,
+    HYPERPOLARIZATION_STEPS,
+    IV_CURVE,
+    NA_CHANNEL_ACTIVATION,
+    STEADY_STATE_INACTIVATION,
+    SUBTHRESHOLD_RESPONSE,
+    THALAMIC_RELAY,
+)
+from neuroclamp_agent import (
+    RunSummary,
+    ToolError,
+    default_registry,
+    fi_curve,
+    gv_curve,
+    hyperpolarization,
+    inactivation,
+    iv_curve,
+    passive_properties,
+    run_current_clamp,
+    run_voltage_clamp,
+    tau_v,
+    to_jsonable,
+)
+
+_NEURONS = [FAST_SPIKING_INTERNEURON, THALAMIC_RELAY]
+
+
+@pytest.fixture(autouse=True)
+def _empty_registry() -> Iterator[None]:
+    """Give each test an empty run registry.
+
+    Yields:
+        Nothing.
+    """
+    default_registry().clear()
+    yield
+    default_registry().clear()
+
+
+def _stored(summary: RunSummary | ToolError) -> tuple[str, ClampRun]:
+    """Return the ID and the stored run of a simulation tool's summary.
+
+    Args:
+        summary: The tool's result.
+
+    Returns:
+        The run ID and the library run.
+    """
+    assert isinstance(summary, RunSummary)
+    record = default_registry().get(summary.run_id)
+    assert record is not None
+    return summary.run_id, record.run
+
+
+def _check(
+    tool_output: Any, expected: dict[str, Any], result_type: type, run_id: str
+) -> None:
+    """Compare a tool's JSON with the library's JSON of a direct analysis.
+
+    Args:
+        tool_output: The tool's report.
+        expected: The library's ``to_jsonable`` of the direct result, keyed by
+            the report field that holds it.
+        result_type: The library result type, for the units block.
+        run_id: ID of the analyzed run.
+    """
+    assert not isinstance(tool_output, ToolError), tool_output
+    converted = to_jsonable(tool_output)
+
+    assert converted["ok"] is True
+    assert converted["run_id"] == run_id
+    for key, value in expected.items():
+        assert converted[key] == value
+    units = converted["units"]
+    if "result" in expected:
+        assert units["result"] == result_units(result_type)
+    assert "units" not in converted.get("result", {})
+
+
+@pytest.mark.parametrize("neuron", _NEURONS)
+def test_fi_curve_matches_the_library(neuron: str) -> None:
+    """The report holds the library's F-I curve and rheobase.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    run_id, run = _stored(run_current_clamp(neuron, FI_CURVE))
+    fi = analyze_fi(run)
+
+    report = to_jsonable(fi_curve(run_id))
+
+    assert report["fi"] == library_jsonable(fi)
+    assert report["rheobase"] == library_jsonable(estimate_rheobase(fi))
+    assert report["units"]["fi"]["points"]["mean_firing_rate"] == "Hz"
+    assert "rheobase" in report["units"]
+
+
+@pytest.mark.parametrize("neuron", _NEURONS)
+def test_current_clamp_tools_match_the_library(neuron: str) -> None:
+    """Hyperpolarization and passive-property reports equal direct calls.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    run_id, run = _stored(run_current_clamp(neuron, HYPERPOLARIZATION_STEPS))
+    _check(
+        hyperpolarization(run_id),
+        {"result": library_jsonable(analyze_hyperpolarization(run))},
+        type(analyze_hyperpolarization(run)),
+        run_id,
+    )
+    passive = analyze_passive_properties(run)
+    _check(
+        passive_properties(run_id),
+        {"result": library_jsonable(passive)},
+        type(passive),
+        run_id,
+    )
+
+    run_id, run = _stored(run_current_clamp(neuron, SUBTHRESHOLD_RESPONSE))
+    single = analyze_passive_properties(run, 0)
+    _check(
+        passive_properties(run_id, 0),
+        {"result": library_jsonable(single)},
+        type(single),
+        run_id,
+    )
+
+
+@pytest.mark.parametrize("neuron", _NEURONS)
+@pytest.mark.parametrize("preset", [IV_CURVE, NA_CHANNEL_ACTIVATION])
+def test_voltage_clamp_step_tools_match_the_library(neuron: str, preset: str) -> None:
+    """I-V, G-V and tau-V reports equal direct calls on the stored run.
+
+    Args:
+        neuron: Neuron preset name.
+        preset: Voltage-clamp Step protocol preset.
+    """
+    run_id, run = _stored(run_voltage_clamp(neuron, preset))
+    cases: list[tuple[Callable[[], Any], Any]] = [
+        (lambda: iv_curve(run_id), analyze_iv(run)),
+        (lambda: gv_curve(run_id), analyze_gv(run)),
+        (lambda: tau_v(run_id), analyze_tau_v(run)),
+    ]
+    for tool, direct in cases:
+        _check(tool(), {"result": library_jsonable(direct)}, type(direct), run_id)
+
+    no_fit = analyze_tau_v(run, fit_inactivation=False)
+    _check(
+        tau_v(run_id, fit_inactivation=False),
+        {"result": library_jsonable(no_fit)},
+        type(no_fit),
+        run_id,
+    )
+    given = analyze_gv(run, reversal_potential=50.0)
+    _check(
+        gv_curve(run_id, reversal_potential=50.0),
+        {"result": library_jsonable(given)},
+        type(given),
+        run_id,
+    )
+
+
+@pytest.mark.parametrize("neuron", _NEURONS)
+def test_inactivation_matches_the_library(neuron: str) -> None:
+    """The inactivation report equals a direct call.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    run_id, run = _stored(run_voltage_clamp(neuron, STEADY_STATE_INACTIVATION))
+    direct = analyze_inactivation(run)
+
+    _check(
+        inactivation(run_id),
+        {"result": library_jsonable(direct)},
+        type(direct),
+        run_id,
+    )
+
+
+def test_a_run_of_the_wrong_kind_suggests_the_matching_presets() -> None:
+    """An I-V run cannot give an F-I curve; the error names the F-I preset."""
+    run_id, _ = _stored(run_voltage_clamp(THALAMIC_RELAY, IV_CURVE))
+
+    result = fi_curve(run_id)
+
+    assert isinstance(result, ToolError)
+    assert result.error == "incompatible_run"
+    assert result.suggested_protocol_presets == (FI_CURVE,)
+    inactivation_result = inactivation(run_id)
+    assert isinstance(inactivation_result, ToolError)
+    assert inactivation_result.suggested_protocol_presets == (
+        STEADY_STATE_INACTIVATION,
+    )
