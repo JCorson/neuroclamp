@@ -130,8 +130,8 @@ def test_single_spike_returns_zero_bursts_and_one_unburst_spike() -> None:
 def test_single_spike_with_min_one_returns_one_burst() -> None:
     """A single spike with min_spikes_per_burst=1 forms a single-spike burst."""
     ap = _make_ap_result([100.0])
-    # Pin isi_threshold_ms so the analyzer does not short-circuit to zero
-    # bursts on the ``default-fixed`` fallback (no ISIs to bisect).
+    # A single spike has no ISI, so the default-fixed path would also keep
+    # it as a one-spike burst; pinning the threshold selects the "user" path.
     result = analyze_bursts(
         ap,
         recording_window_ms=(0.0, 500.0),
@@ -151,10 +151,10 @@ def test_single_burst_no_inter_burst_interval() -> None:
     ap = _make_ap_result(peak_times)
     # Pin a user threshold to exercise the explicit grouping path this
     # test cares about.  Without a pin this input would still group into
-    # one burst via the default-fixed tight-cluster carve-out (covered by
+    # one burst on the default-fixed path (covered by
     # ``test_uniform_short_isis_group_as_one_burst_via_default_fixed``);
     # pinning here keeps the test focused on threshold-based grouping
-    # rather than the carve-out semantics.
+    # rather than the tight-cluster semantics.
     result = analyze_bursts(ap, recording_window_ms=(0.0, 500.0), isi_threshold_ms=50.0)
     assert result.burst_count == 1
     burst = result.bursts[0]
@@ -223,7 +223,7 @@ def test_duty_cycle_computation() -> None:
 def test_identical_isis_fall_back_to_default_threshold() -> None:
     """Identical ISIs fall back to the default and group as one tight cluster."""
     # All ISIs identical at 5 ms → log10 spread is 0; the np.ptp early
-    # exit must engage and the analyzer must fall back to 100 ms.  Every
+    # exit must engage and the analyzer must fall back to 12 ms.  Every
     # ISI is below the tight-cluster maximum and there are ≤7 of them,
     # so they group into a single burst set apart by quiet on both sides.
     peak_times = list(np.cumsum([100.0, *([5.0] * 6)]))
@@ -249,8 +249,8 @@ def test_exactly_min_isis_for_histogram_attempts_auto() -> None:
 def test_default_threshold_used_when_few_isis() -> None:
     """Fewer than 4 ISIs fall back to the fixed default and group as one cluster."""
     # 2 ISIs of 10 ms each — too few for the histogram, but a clean tight
-    # cluster, so the carve-out groups them into a single burst with the
-    # 100 ms default threshold.
+    # cluster, so they group into a single burst with the 12 ms default
+    # threshold.
     peak_times = [100.0, 110.0, 120.0]
     ap = _make_ap_result(peak_times)
     result = analyze_bursts(ap, recording_window_ms=(0.0, 200.0))
@@ -272,12 +272,11 @@ def test_auto_histogram_threshold_detects_bimodal_distribution() -> None:
 
 
 def test_unimodal_isis_fall_back_to_default() -> None:
-    """A unimodal tonic-rate ISI distribution short-circuits to zero bursts.
+    """A unimodal tonic-rate ISI distribution has no bursts.
 
-    A tonic train with ISIs around 50 ms
-    must not be regrouped as a single tight cluster.  ``max(isis)`` is well
-    above the 25 ms tight-cluster maximum so the carve-out is bypassed and
-    the analyzer short-circuits to zero bursts.
+    A tonic train with ISIs around 50 ms must not be regrouped as a single
+    tight cluster.  Every ISI is well above the 12 ms tight-cluster maximum,
+    so no cluster forms and every spike is unburst.
     """
     rng = np.random.default_rng(seed=0)
     isis = list(50.0 + rng.normal(0.0, 1.0, size=12))  # tightly clustered around 50
@@ -298,7 +297,7 @@ def test_uniform_short_isis_group_as_one_burst_via_default_fixed() -> None:
     with a real LTS-style tight cluster (every ISI well below the
     tight-cluster ISI maximum).  For a short cluster (≤7 ISIs) where every
     ISI is below the tight-cluster threshold, the analyzer falls through
-    to grouping with the 100 ms default and produces one burst.  Tonic
+    to grouping with the 12 ms default and produces one burst.  Tonic
     protection is exercised by ``test_unimodal_isis_fall_back_to_default``
     and the integration tests.
     """
@@ -318,7 +317,7 @@ def test_few_spike_tight_lts_burst_no_user_threshold() -> None:
     A TC LTS rebound burst has 3–7
     spikes at 200–500 Hz, giving 2–6 ISIs of 3–5 ms.  The histogram path
     cannot run (too few ISIs and unimodal), so auto-detect falls to
-    ``default-fixed``; the tight-cluster carve-out must still group the
+    ``default-fixed``; the default-fixed path must still group the
     spikes into one burst, otherwise the UI silently drops the rebound
     burst.
     """
@@ -363,8 +362,8 @@ def test_just_above_tight_cluster_max_isi_does_not_fall_through() -> None:
     +10 µA/cm² and Purkinje at depolarizing step both fire at ~50–60 Hz
     in the literature (ISIs 17–20 ms; Raman & Bean 1999), well above the
     12 ms tight-cluster maximum.  A short snippet of textbook-rate tonic
-    firing must therefore still short-circuit to zero bursts even when it
-    happens to fit under the count cap.
+    firing must therefore have no burst even when it happens to fit under
+    the count cap.
     """
     peak_times = [float(10.0 + 17.0 * i) for i in range(6)]  # 5 ISIs of 17 ms (~59 Hz)
     ap = _make_ap_result(peak_times)
@@ -529,6 +528,28 @@ def test_oversized_tight_cluster_short_tail_rejected() -> None:
 
     assert result.burst_count == 0
     assert result.unburst_spike_count == 16
+
+
+def test_oversized_cluster_mid_trace_needs_only_the_ratio_before_it() -> None:
+    """The 30 ms edge minimum applies only at recording edges, not mid-trace.
+
+    Ten spikes at 3 ms ISIs follow a lone spike after a 20 ms gap: the gap is
+    above 3.5 times the 3 ms mean ISI but below ``_EDGE_QUIESCENCE_MIN_MS``.
+    The cluster is accepted because the gap is a real inter-spike interval,
+    not a recording edge.
+    """
+    assert _BURST_QUIESCENCE_RATIO * 3.0 < 20.0 < _EDGE_QUIESCENCE_MIN_MS
+    cluster_times = list(np.cumsum([120.0, *([3.0] * 9)]))  # 10 spikes
+    peak_times = [100.0, *cluster_times, cluster_times[-1] + 300.0]
+
+    result = analyze_bursts(
+        _make_ap_result(peak_times), recording_window_ms=(0.0, 1000.0)
+    )
+
+    assert result.threshold_method == "default-fixed"
+    assert result.burst_count == 1
+    assert result.bursts[0].spike_count == 10
+    assert result.unburst_spike_count == 2
 
 
 def test_oversized_tight_cluster_short_interburst_gap_rejected_as_tonic() -> None:

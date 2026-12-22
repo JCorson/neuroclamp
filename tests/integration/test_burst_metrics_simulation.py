@@ -195,9 +195,6 @@ def test_thalamic_relay_step_release_produces_multi_spike_lts_burst() -> None:
     membrane and the TC-tuned slow ICaT inactivation
     (:func:`~neuroclamp.channels.thalamic.make_thalamic_relay_icat_channel`)
     sustains the plateau long enough for several Na⁺ spikes to fire.
-
-    Verifies issue #287: prior to the fix, the TC preset produced only a
-    single rebound spike.
     """
     neuron = NEURON_PRESETS[THALAMIC_RELAY]()
     pre = 50.0
@@ -239,19 +236,14 @@ def test_trn_step_release_produces_hp92_rebound_burst() -> None:
     enough to fit 5+ spikes —
     :func:`~neuroclamp.channels.trn.make_trn_icat_channel`).
 
-    Verifies issue #295: prior to the fix, the cosh-shaped Destexhe (1994)
-    ICaT inactivation tau collapsed the LTS plateau in ~5–10 ms (too fast
-    to fit 5+ spikes), and the absence of Ih meant the LTS did not trigger
-    on rebound at all.
-
     The TRN preset is spontaneously active (~3 Hz tonic) so this test
     accepts a non-zero ``unburst_spike_count`` from the pre-step tonic
     firing and the post-burst return to tonic firing.  Calls
     :func:`analyze_bursts_from_result` *without* a user-supplied
     ``isi_threshold_ms`` so that this regression-tests the same path the
     Reflex UI takes when the user runs the protocol — the default-fixed
-    embedded-burst carve-out must successfully isolate the rebound burst
-    from the surrounding tonic spikes.
+    quiescence rule must isolate the rebound burst from the surrounding
+    tonic spikes.
     """
     neuron = NEURON_PRESETS[TRN]()
     pre = 200.0
@@ -580,11 +572,11 @@ def test_hyperpolarization_steps_rebound_bursts_are_found(
         )
 
 
-@pytest.mark.parametrize("sweep", [2, 3, 4])
+@pytest.mark.parametrize("sweep", [1, 2, 3, 4])
 def test_thalamic_relay_fi_sweeps_have_an_onset_burst(
     thalamic_fi_run: ClampRun, sweep: int
 ) -> None:
-    """Thalamic relay F-I sweeps 2–4 start with a burst at stimulus onset.
+    """Thalamic relay F-I sweeps 1–4 start with a burst at stimulus onset.
 
     Args:
         thalamic_fi_run: The thalamic relay F-I Curve run.
