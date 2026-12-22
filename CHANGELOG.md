@@ -261,6 +261,10 @@ listed under **Changed** or **Removed**.
   (such as 0 ms) runs and shows no F-I or sag/rebound plot. A family of only
   hyperpolarizing steps failed with an error, and other families drew an F-I
   curve with no firing rates.
+- In the web app, the AP summary of a family of only hyperpolarizing current
+  steps with rebound spikes shows "—" for the rheobase. It showed
+  "undefined µA/cm²". A missing AP summary value, such as a rheobase that
+  cannot be measured, now shows "—" without its unit.
 
 ### Security
 

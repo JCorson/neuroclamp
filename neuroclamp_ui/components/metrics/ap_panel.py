@@ -46,6 +46,20 @@ def _spike_row(spike: dict) -> rx.Component:
     return metrics_row(spike, _SPIKE_COLUMNS)
 
 
+def _with_unit(value: rx.Var, unit: str) -> rx.Var:
+    """Append a unit to a formatted metric, leaving a missing value bare.
+
+    Args:
+        value: A pre-formatted metric string, ``"—"`` when the value is missing.
+        unit: The unit to append, such as ``"mV"``.
+
+    Returns:
+        ``value`` followed by the unit, or ``"—"`` alone when the value is missing.
+    """
+    text = value.to(str)
+    return rx.cond(text == "—", "—", text + f" {unit}")
+
+
 def _ap_summary() -> rx.Component:
     """Render the AP summary statistics section.
 
@@ -63,18 +77,18 @@ def _ap_summary() -> rx.Component:
             rx.text(s["spike_count"].to(str), size="1", align="left"),
             rx.text("Threshold", size="1", color="gray"),
             rx.text(
-                s["mean_threshold_voltage"].to(str) + " mV", size="1", align="left"
+                _with_unit(s["mean_threshold_voltage"], "mV"), size="1", align="left"
             ),
             rx.text("Peak", size="1", color="gray"),
-            rx.text(s["mean_peak_voltage"].to(str) + " mV", size="1", align="left"),
+            rx.text(_with_unit(s["mean_peak_voltage"], "mV"), size="1", align="left"),
             rx.text("Rise time", size="1", color="gray"),
-            rx.text(s["mean_rise_time"].to(str) + " ms", size="1", align="left"),
+            rx.text(_with_unit(s["mean_rise_time"], "ms"), size="1", align="left"),
             rx.text("Half-width", size="1", color="gray"),
-            rx.text(s["mean_half_width"].to(str) + " ms", size="1", align="left"),
+            rx.text(_with_unit(s["mean_half_width"], "ms"), size="1", align="left"),
             rx.text("AHP depth", size="1", color="gray"),
-            rx.text(s["mean_ahp_depth"].to(str) + " mV", size="1", align="left"),
+            rx.text(_with_unit(s["mean_ahp_depth"], "mV"), size="1", align="left"),
             rx.text("Rheobase", size="1", color="gray"),
-            rx.text(s["rheobase"].to(str) + " µA/cm²", size="1", align="left"),
+            rx.text(_with_unit(s["rheobase"], "µA/cm²"), size="1", align="left"),
             rx.cond(
                 ~AnalysisState.ap_is_multi_sweep,
                 rx.text("ISI", size="1", color="gray"),
@@ -82,7 +96,7 @@ def _ap_summary() -> rx.Component:
             ),
             rx.cond(
                 ~AnalysisState.ap_is_multi_sweep,
-                rx.text(s["mean_isi"].to(str) + " ms", size="1", align="left"),
+                rx.text(_with_unit(s["mean_isi"], "ms"), size="1", align="left"),
                 rx.box(),
             ),
             rx.cond(
@@ -92,7 +106,7 @@ def _ap_summary() -> rx.Component:
             ),
             rx.cond(
                 ~AnalysisState.ap_is_multi_sweep,
-                rx.text(s["firing_rate"].to(str) + " Hz", size="1", align="left"),
+                rx.text(_with_unit(s["firing_rate"], "Hz"), size="1", align="left"),
                 rx.box(),
             ),
             rx.cond(
