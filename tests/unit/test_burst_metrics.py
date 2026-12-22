@@ -691,3 +691,113 @@ def test_duty_cycle_divides_by_recording_window_length() -> None:
         ap, recording_window_ms=(50.0, 550.0), isi_threshold_ms=50.0
     )
     assert result.duty_cycle == pytest.approx(20.0 / 500.0)
+
+
+# ---------------------------------------------------------------------------
+# Stimulus window rule on the default-fixed path
+# ---------------------------------------------------------------------------
+
+
+def test_train_ending_just_before_stimulus_end_is_not_a_burst() -> None:
+    """A cluster that stops when the stimulus ends is stimulus-driven."""
+    mean_isi = 4.0
+    peak_times = [100.0, 104.0, 108.0, 112.0]
+    stimulus_end = 112.0 + 29.0
+    assert _BURST_QUIESCENCE_RATIO * mean_isi < 29.0 < _EDGE_QUIESCENCE_MIN_MS
+
+    result = analyze_bursts(
+        _make_ap_result(peak_times),
+        recording_window_ms=(0.0, 1000.0),
+        stimulus_window_ms=(50.0, stimulus_end),
+    )
+    assert result.burst_count == 0
+    assert result.unburst_spike_count == 4
+
+
+def test_cluster_ending_well_before_stimulus_end_is_a_burst() -> None:
+    """A cluster that ends max(ratio * mean ISI, 30 ms) before the end is kept."""
+    mean_isi = 4.0
+    peak_times = [100.0, 104.0, 108.0, 112.0]
+    required = max(_BURST_QUIESCENCE_RATIO * mean_isi, _EDGE_QUIESCENCE_MIN_MS)
+    for margin, expected_bursts in ((required - 0.1, 0), (required, 1)):
+        result = analyze_bursts(
+            _make_ap_result(peak_times),
+            recording_window_ms=(0.0, 1000.0),
+            stimulus_window_ms=(50.0, 112.0 + margin),
+        )
+        assert result.burst_count == expected_bursts
+
+
+def test_stimulus_end_edge_scales_with_a_slow_cluster() -> None:
+    """For a slow cluster the ratio, not the 30 ms minimum, sets the margin."""
+    mean_isi = 10.0
+    peak_times = [100.0, 110.0, 120.0]
+    required = _BURST_QUIESCENCE_RATIO * mean_isi
+    assert required > _EDGE_QUIESCENCE_MIN_MS
+    for margin, expected_bursts in ((required - 0.1, 0), (required, 1)):
+        result = analyze_bursts(
+            _make_ap_result(peak_times),
+            recording_window_ms=(0.0, 1000.0),
+            stimulus_window_ms=(50.0, 120.0 + margin),
+        )
+        assert result.burst_count == expected_bursts
+
+
+def test_cluster_after_the_stimulus_is_unaffected() -> None:
+    """A rebound cluster that starts after the stimulus ends is a burst."""
+    peak_times = [360.0, 364.0, 368.0]
+    result = analyze_bursts(
+        _make_ap_result(peak_times),
+        recording_window_ms=(0.0, 1000.0),
+        stimulus_window_ms=(50.0, 350.0),
+    )
+    assert result.burst_count == 1
+    assert result.bursts[0].spike_count == 3
+
+
+def test_missing_stimulus_window_applies_no_stimulus_rule() -> None:
+    """Without a stimulus window the train in the stimulus-end test is a burst."""
+    peak_times = [100.0, 104.0, 108.0, 112.0]
+    result = analyze_bursts(
+        _make_ap_result(peak_times), recording_window_ms=(0.0, 1000.0)
+    )
+    assert result.burst_count == 1
+
+
+def test_onset_cluster_shortly_after_stimulus_start_is_a_burst() -> None:
+    """Stimulus onset is not an edge: an onset burst 5 ms in is kept."""
+    peak_times = [105.0, 109.0, 113.0]
+    result = analyze_bursts(
+        _make_ap_result(peak_times),
+        recording_window_ms=(0.0, 1000.0),
+        stimulus_window_ms=(100.0, 600.0),
+    )
+    assert result.burst_count == 1
+    assert result.bursts[0].spike_count == 3
+
+
+def test_stimulus_window_does_not_affect_a_user_threshold() -> None:
+    """A caller-supplied threshold skips the stimulus rule."""
+    peak_times = [100.0, 104.0, 108.0, 112.0]
+    result = analyze_bursts(
+        _make_ap_result(peak_times),
+        recording_window_ms=(0.0, 1000.0),
+        stimulus_window_ms=(50.0, 113.0),
+        isi_threshold_ms=12.0,
+    )
+    assert result.burst_count == 1
+
+
+@pytest.mark.parametrize("name", ["recording_window_ms", "stimulus_window_ms"])
+@pytest.mark.parametrize(
+    "window",
+    [(10.0, 5.0), (0.0, float("nan")), (0.0, float("inf")), (float("nan"), 5.0)],
+)
+def test_invalid_window_raises(name: str, window: tuple[float, float]) -> None:
+    """A window that is reversed or has a non-finite end is rejected."""
+    ap = _make_ap_result([100.0, 105.0])
+    good = (0.0, 500.0)
+    recording = window if name == "recording_window_ms" else good
+    stimulus = window if name == "stimulus_window_ms" else good
+    with pytest.raises(ValueError, match=name):
+        analyze_bursts(ap, recording_window_ms=recording, stimulus_window_ms=stimulus)

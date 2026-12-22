@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import math
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -454,6 +455,7 @@ def _empty_result(
 def _is_isolated_cluster(
     cluster: _Cluster,
     recording_window_ms: tuple[float, float],
+    stimulus_window_ms: tuple[float, float] | None = None,
 ) -> bool:
     """Return True when quiet sets a candidate cluster apart on both sides.
 
@@ -465,12 +467,21 @@ def _is_isolated_cluster(
     end mid-train.  A cluster of more than :data:`_TIGHT_CLUSTER_MAX_ISIS` + 1
     spikes must also have a mean ISI of at most
     :data:`_LTS_MAX_INTRA_BURST_ISI_MS` and, at the start edge, at least
-    :data:`_EDGE_QUIESCENCE_MIN_MS` of silence before it.  A single-spike
-    group has no ISI to compare against and is kept.
+    :data:`_EDGE_QUIESCENCE_MIN_MS` of silence before it.  A cluster whose
+    last spike falls inside the stimulus window must also end at least
+    ``max(ratio * mean ISI, _EDGE_QUIESCENCE_MIN_MS)`` before the stimulus
+    ends: a train that stops because the stimulus ended is stimulus-driven,
+    not a burst that terminated on its own.  Stimulus onset is deliberately
+    not an edge, because low-threshold bursts start within a few
+    milliseconds of a step's onset, and a rebound burst follows the stimulus
+    and is unaffected.  A single-spike group has no ISI to compare against
+    and is kept.
 
     Args:
         cluster: The candidate cluster to evaluate.
         recording_window_ms: ``(start, end)`` of the recording (ms).
+        stimulus_window_ms: ``(start, end)`` of the stimulus (ms), or
+            ``None`` when it is not known.
 
     Returns:
         ``True`` when the cluster should be reported as a burst.
@@ -500,13 +511,42 @@ def _is_isolated_cluster(
         after = window_end - burst.end_time
         if after < _EDGE_QUIESCENCE_MIN_MS:
             return False
-    return after >= required
+    if after < required:
+        return False
+
+    if stimulus_window_ms is not None:
+        stim_start, stim_end = stimulus_window_ms
+        if stim_start <= burst.end_time <= stim_end:
+            return stim_end - burst.end_time >= max(required, _EDGE_QUIESCENCE_MIN_MS)
+    return True
+
+
+def _checked_window(window_ms: tuple[float, float], name: str) -> tuple[float, float]:
+    """Return a ``(start, end)`` window as floats after validating it.
+
+    Args:
+        window_ms: ``(start, end)`` in ms.
+        name: Argument name for the error message.
+
+    Returns:
+        The window as a pair of floats.
+
+    Raises:
+        ValueError: If an end is not finite or the end is before the start.
+    """
+    start, end = float(window_ms[0]), float(window_ms[1])
+    if not (math.isfinite(start) and math.isfinite(end)):
+        raise ValueError(f"{name} must be finite, got ({start}, {end})")
+    if end < start:
+        raise ValueError(f"{name} end ({end}) is before its start ({start})")
+    return start, end
 
 
 def analyze_bursts(
     ap_result: APAnalysisResult,
     *,
     recording_window_ms: tuple[float, float],
+    stimulus_window_ms: tuple[float, float] | None = None,
     isi_threshold_ms: float | None = None,
     min_spikes_per_burst: int = _DEFAULT_MIN_SPIKES_PER_BURST,
 ) -> BurstAnalysisResult:
@@ -520,6 +560,13 @@ def analyze_bursts(
             of :attr:`BurstAnalysisResult.duty_cycle`, and its ends stand in
             for the missing neighbor when a cluster touches the start or end
             of the recording.
+        stimulus_window_ms: Optional ``(start, end)`` of the stimulus (ms).
+            On the default-fixed path, a cluster whose last spike falls
+            inside the window must end at least
+            ``max(ratio * mean ISI, _EDGE_QUIESCENCE_MIN_MS)`` before the
+            stimulus ends, so that a train that stops when the stimulus
+            ends is not reported as a burst.  The stimulus start is not an
+            edge.  ``None`` applies no stimulus rule.
         isi_threshold_ms: Optional user-supplied threshold (ms).  When
             ``None``, the function attempts a histogram-based auto-detect.
             If auto-detect cannot find a bimodal split it returns method
@@ -547,18 +594,17 @@ def analyze_bursts(
         A :class:`BurstAnalysisResult` with per-burst and aggregate metrics.
 
     Raises:
-        ValueError: If the end of ``recording_window_ms`` is before its
-            start.
+        ValueError: If an end of ``recording_window_ms`` or
+            ``stimulus_window_ms`` is not finite or is before its start.
     """
-    window_start, window_end = (
-        float(recording_window_ms[0]),
-        float(recording_window_ms[1]),
+    window_start, window_end = _checked_window(
+        recording_window_ms, "recording_window_ms"
     )
-    if window_end < window_start:
-        raise ValueError(
-            f"recording_window_ms end ({window_end}) is before its start "
-            f"({window_start})"
-        )
+    stimulus_window: tuple[float, float] | None = (
+        None
+        if stimulus_window_ms is None
+        else _checked_window(stimulus_window_ms, "stimulus_window_ms")
+    )
     window_ms = window_end - window_start
 
     if isi_threshold_ms is not None:
@@ -591,7 +637,9 @@ def analyze_bursts(
         if (
             method == "default-fixed"
             and isi_threshold_ms is None
-            and not _is_isolated_cluster(cluster, (window_start, window_end))
+            and not _is_isolated_cluster(
+                cluster, (window_start, window_end), stimulus_window
+            )
         ):
             unburst += cluster.burst.spike_count
         else:
@@ -660,6 +708,7 @@ def analyze_bursts(
 def analyze_bursts_from_result(
     result: SimulationResult,
     *,
+    stimulus_window_ms: tuple[float, float] | None = None,
     isi_threshold_ms: float | None = None,
     min_spikes_per_burst: int = _DEFAULT_MIN_SPIKES_PER_BURST,
     dvdt_threshold: float = 20.0,
@@ -677,6 +726,8 @@ def analyze_bursts_from_result(
         result: A structured NumPy array returned by
             :func:`~neuroclamp.simulate_current_clamp` or its voltage-clamp
             equivalents.  Must contain ``"time"`` and ``"voltage"`` fields.
+        stimulus_window_ms: Optional ``(start, end)`` of the stimulus (ms);
+            see :func:`analyze_bursts`.
         isi_threshold_ms: Optional user-supplied threshold (ms).
         min_spikes_per_burst: Minimum spike count for a burst.
         dvdt_threshold: dV/dt threshold passed to spike detection (mV/ms).
@@ -695,6 +746,7 @@ def analyze_bursts_from_result(
     return analyze_bursts(
         ap_result,
         recording_window_ms=window,
+        stimulus_window_ms=stimulus_window_ms,
         isi_threshold_ms=isi_threshold_ms,
         min_spikes_per_burst=min_spikes_per_burst,
     )

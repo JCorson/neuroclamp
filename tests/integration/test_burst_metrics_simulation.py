@@ -10,7 +10,9 @@ import numpy as np
 import pytest
 
 import neuroclamp
+from neuroclamp import CurrentStepProtocol, start_at_rest
 from neuroclamp.analysis.burst_metrics import (
+    _TIGHT_CLUSTER_MAX_ISI_MS,
     _TIGHT_CLUSTER_MAX_ISIS,
     analyze_bursts,
     analyze_bursts_from_result,
@@ -21,6 +23,8 @@ from neuroclamp.constants import (
     FI_CURVE,
     HYPERPOLARIZATION_STEPS,
     PURKINJE,
+    SIM_SAMPLING_FREQ,
+    SQUID_GIANT_AXON,
     STN,
     THALAMIC_RELAY,
     TRN,
@@ -86,39 +90,97 @@ def test_classic_hh_tonic_firing_reports_zero_bursts(
     assert analysis.duty_cycle is None
 
 
-def test_classic_hh_short_stimulus_tonic_does_not_trip_tight_cluster(
-    hh_model: Neuron,
-) -> None:
-    """A short HH tonic train must not be misread as a tight-cluster burst.
-
-    A brief depolarizing step that produces a handful of tonic spikes must
-    still report zero bursts.  HH at +10 µA/cm² fires at ~210 Hz in this
-    simulator, so its ISIs (~4.8 ms) sit below ``_TIGHT_CLUSTER_MAX_ISI_MS``
-    and the spikes form one long cluster; it is not set apart by quiet from
-    the rest of the recording, and exceeds ``_TIGHT_CLUSTER_MAX_ISIS``.
+def _select_sweep_aps(run: ClampRun) -> neuroclamp.APAnalysisResult:
+    """Return the spike analysis of the first sweep of a run.
 
     Args:
-        hh_model: Classic Hodgkin-Huxley neuron fixture.
-    """
-    # ~150 ms of step at HH's tonic ~66 Hz (+10 µA/cm²) yields ~10 spikes →
-    # 9 ISIs, above _TIGHT_CLUSTER_MAX_ISIS so the oversized-cluster path is
-    # exercised.
-    protocol = current_step(10.0, pre_ms=10.0, stimulus_ms=150.0, post_ms=10.0)
-    result = simulate_current_clamp(hh_model, protocol)
-    time = np.asarray(result["time"])
-    window = (float(time[0]), float(time[-1]))
-    ap_result = neuroclamp.analyze_aps_from_result(result)
-    analysis = analyze_bursts(ap_result, recording_window_ms=window)
+        run: A current-clamp run.
 
-    assert len(ap_result.isis) > _TIGHT_CLUSTER_MAX_ISIS, (
-        "Short HH stimulus must produce more ISIs than the tight-cluster "
-        "count cap, otherwise the oversized-cluster path isn't "
-        "actually exercised; "
-        f"got len(isis)={len(ap_result.isis)}, cap={_TIGHT_CLUSTER_MAX_ISIS}"
+    Returns:
+        The AP analysis of sweep 0.
+    """
+    sweep = np.atleast_1d(run.results)[0]
+    return neuroclamp.analyze_aps_from_result(sweep)
+
+
+def _hh_step_run(amplitude: float, stimulus_ms: float) -> ClampRun:
+    """Simulate classic HH under one current step with quiet on both sides.
+
+    Args:
+        amplitude: Step amplitude in µA/cm².
+        stimulus_ms: Step duration in ms.
+
+    Returns:
+        A one-sweep run with 50 ms before and 100 ms after the step.
+    """
+    neuron = start_at_rest(NEURON_PRESETS[SQUID_GIANT_AXON]())
+    protocol = CurrentStepProtocol(
+        sampling_frequency=SIM_SAMPLING_FREQ,
+        pre_stimulus_duration=50.0,
+        stimulus_duration=stimulus_ms,
+        post_stimulus_duration=100.0,
+        min_stimulus=amplitude,
+        max_stimulus=amplitude,
+        stimulus_step=0.0,
     )
+    results = simulate_current_clamp(neuron, protocol.stimulus)
+    return ClampRun(neuron=neuron, protocol=protocol, results=results)
+
+
+@pytest.mark.parametrize(
+    ("amplitude", "stimulus_ms"), [(40.0, 30.0), (80.0, 40.0), (80.0, 60.0)]
+)
+def test_classic_hh_short_step_train_that_stops_with_the_stimulus_is_not_a_burst(
+    amplitude: float, stimulus_ms: float
+) -> None:
+    """A short HH train driven by a step is not a burst, though it has quiet around it.
+
+    The ISIs are all inside the tight-cluster cap, so the spikes form one
+    cluster with silence before and after.  The train stops when the step
+    ends, so the stimulus-end rule rejects it; without the stimulus window
+    the same spikes would be reported as a burst.
+
+    Args:
+        amplitude: Step amplitude in µA/cm².
+        stimulus_ms: Step duration in ms.
+    """
+    run = _hh_step_run(amplitude, stimulus_ms)
+    ap = _select_sweep_aps(run)
+    assert ap.spike_count >= 4
+    assert max(ap.isis) <= _TIGHT_CLUSTER_MAX_ISI_MS
+
+    analysis = analyze_run_bursts(run, 0).analysis
     assert analysis.threshold_method == "default-fixed"
     assert analysis.burst_count == 0
-    assert analysis.unburst_spike_count == ap_result.spike_count
+    assert analysis.unburst_spike_count == ap.spike_count
+
+    duration_ms = run.protocol.duration_ms
+    without_stimulus = analyze_bursts(ap, recording_window_ms=(0.0, duration_ms))
+    assert without_stimulus.burst_count == 1
+
+
+@pytest.mark.parametrize("amplitude", [40.0, 80.0])
+def test_classic_hh_long_step_forms_an_oversized_cluster_with_no_burst(
+    amplitude: float,
+) -> None:
+    """A long HH train is one oversized cluster of ISIs under 12 ms, not a burst.
+
+    The train has more than ``_TIGHT_CLUSTER_MAX_ISIS`` ISIs, all inside the
+    tight-cluster cap, and its mean ISI is above the LTS limit, so the
+    oversized-cluster check rejects it.
+
+    Args:
+        amplitude: Step amplitude in µA/cm².
+    """
+    run = _hh_step_run(amplitude, 150.0)
+    ap = _select_sweep_aps(run)
+    assert len(ap.isis) > _TIGHT_CLUSTER_MAX_ISIS
+    assert max(ap.isis) <= _TIGHT_CLUSTER_MAX_ISI_MS
+
+    analysis = analyze_run_bursts(run, 0).analysis
+    assert analysis.threshold_method == "default-fixed"
+    assert analysis.burst_count == 0
+    assert analysis.unburst_spike_count == ap.spike_count
     assert analysis.mean_inter_burst_interval is None
     assert analysis.duty_cycle is None
 
@@ -452,7 +514,7 @@ def test_purkinje_fi_curve_reports_no_bursts_in_any_sweep(
         assert result.analysis.burst_count == 0, f"sweep {sweep}"
 
 
-@pytest.mark.parametrize("amplitude", [8.0, 10.0, 20.0])
+@pytest.mark.parametrize("amplitude", [8.0, 10.0, 20.0, 40.0, 80.0])
 @pytest.mark.parametrize("stimulus_ms", [50.0, 150.0, 300.0])
 def test_hh_steps_report_no_bursts(
     hh_model: Neuron, amplitude: float, stimulus_ms: float
