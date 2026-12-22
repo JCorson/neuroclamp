@@ -180,6 +180,7 @@ jobs:
           echo "Installing $wheel"
           uv pip install --python "$venv" "$wheel"
           echo "VENV=$venv" >> "$GITHUB_ENV"
+          echo "WHEEL=$wheel" >> "$GITHUB_ENV"
 
       - name: Run a simulation and the CLI
         working-directory: ${{ runner.temp }}
@@ -215,6 +216,32 @@ jobs:
           fi
           grep -q 'pip install "neuroclamp\[agent\]"' mcp.err
           if grep -q Traceback mcp.err; then cat mcp.err; exit 1; fi
+
+      - name: Install the agent extra and call the MCP server
+        run: |
+          uv pip install --python "$VENV" "${WHEEL}[agent]"
+          cd "$RUNNER_TEMP"
+          uv run --no-project --python "$VENV" python -I - <<'EOF'
+          import asyncio
+          import shutil
+          import sysconfig
+
+          from mcp import Client, StdioServerParameters
+
+          command = shutil.which("neuroclamp", path=sysconfig.get_path("scripts"))
+
+
+          async def check():
+              server = StdioServerParameters(command=command, args=["mcp"])
+              async with Client(server) as client:
+                  tools = (await client.list_tools()).tools
+                  result = await client.call_tool("list_presets", {})
+              assert tools and not result.is_error, result
+              print("MCP server OK:", len(tools), "tools")
+
+
+          asyncio.run(check())
+          EOF
 
   smoke-ui:
     # The full app from the wheel with the ui extra, started from outside the
