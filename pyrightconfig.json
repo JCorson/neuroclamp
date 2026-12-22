@@ -2,6 +2,12 @@
   "venvPath": ".",
   "venv": ".venv",
   "pythonVersion": "3.13",
-  "include": ["neuroclamp", "neuroclamp_ui", "tests"],
+  "include": [
+    "neuroclamp",
+    "neuroclamp_agent",
+    "neuroclamp_cli",
+    "neuroclamp_ui",
+    "tests"
+  ],
   "typeCheckingMode": "standard"
 }

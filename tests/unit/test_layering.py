@@ -1,4 +1,4 @@
-"""Tests that keep neuroclamp_agent separate from the library and the UI."""
+"""Tests that keep the project's packages separate from each other."""
 
 import ast
 import subprocess
@@ -15,6 +15,10 @@ _ROOT = Path(__file__).resolve().parents[2]
     [
         ("neuroclamp_agent", ("reflex", "neuroclamp_ui")),
         ("neuroclamp", ("neuroclamp_agent",)),
+        (
+            "neuroclamp_cli.cli",
+            ("reflex", "neuroclamp", "neuroclamp_agent", "neuroclamp_ui"),
+        ),
     ],
 )
 def test_import_does_not_pull_in_other_layers(
@@ -34,12 +38,22 @@ def test_import_does_not_pull_in_other_layers(
     subprocess.run([sys.executable, "-c", code], check=True, cwd=_ROOT)
 
 
-@pytest.mark.parametrize("package", ["neuroclamp", "neuroclamp_ui"])
-def test_package_never_imports_the_agent(package: str) -> None:
-    """No module of the library or the UI imports neuroclamp_agent.
+@pytest.mark.parametrize(
+    "package, forbidden",
+    [
+        ("neuroclamp", ("neuroclamp_agent", "neuroclamp_cli", "neuroclamp_ui")),
+        ("neuroclamp_ui", ("neuroclamp_agent", "neuroclamp_cli")),
+        ("neuroclamp_agent", ("neuroclamp_cli", "neuroclamp_ui")),
+    ],
+)
+def test_package_never_imports_the_layers_above_it(
+    package: str, forbidden: tuple[str, ...]
+) -> None:
+    """No module of a package imports a package it must not depend on.
 
     Args:
         package: Directory of the package whose sources are scanned.
+        forbidden: Top-level packages that its modules must not import.
     """
     offenders = []
     for path in (_ROOT / package).rglob("*.py"):
@@ -50,7 +64,7 @@ def test_package_never_imports_the_agent(package: str) -> None:
                 names = [node.module or ""]
             else:
                 continue
-            if any(name.split(".")[0] == "neuroclamp_agent" for name in names):
+            if any(name.split(".")[0] in forbidden for name in names):
                 offenders.append(str(path.relative_to(_ROOT)))
 
     assert offenders == []

@@ -1,14 +1,14 @@
 """The ``neuroclamp`` command-line interface.
 
-``neuroclamp ui`` starts the web UI from any directory. The command has
-subcommands so other front ends can be added alongside ``ui`` later.
+``neuroclamp ui`` starts the web UI from any directory. Each front end is a
+subcommand.
 
-This module uses only the standard library at import time, so ``neuroclamp
---help`` works, and the "install the ui extra" message prints cleanly, when
-only the core library is installed.
+This module uses only the standard library at import time and loads a front end
+only when its subcommand runs, so ``neuroclamp --help`` works, and the "install
+the ui extra" message prints cleanly, when only the core library is installed.
 
-Progress and errors are reported through :mod:`logging` on the
-``neuroclamp_ui`` logger, which :func:`main` sends to stderr: plain messages at
+Progress and errors are reported through :mod:`logging` on the loggers of this
+package and of ``neuroclamp_ui``, which :func:`main` sends to stderr: plain messages at
 INFO, ``Warning:`` and ``Error:`` prefixes above it, and DEBUG detail with
 ``--verbose``.
 """
@@ -30,6 +30,9 @@ WORKDIR_ENV_VAR = "NEUROCLAMP_WORKDIR"
 
 #: Modules the ``ui`` extra provides.
 _UI_MODULES: tuple[str, ...] = ("reflex", "plotly", "platformdirs")
+
+#: Packages whose log messages are shown on the console.
+_CONSOLE_LOGGERS: tuple[str, ...] = ("neuroclamp_cli", "neuroclamp_ui")
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +67,7 @@ class _ConsoleHandler(logging.StreamHandler):
 
 
 def configure_logging(verbose: bool = False) -> None:
-    """Send the ``neuroclamp_ui`` loggers' messages to stderr.
+    """Send the command's and the web UI's log messages to stderr.
 
     Calling it again replaces the previous console handler, so running
     :func:`main` more than once in a process does not duplicate output.
@@ -72,14 +75,15 @@ def configure_logging(verbose: bool = False) -> None:
     Args:
         verbose: Include DEBUG messages.
     """
-    package_logger = logging.getLogger("neuroclamp_ui")
-    for handler in list(package_logger.handlers):
-        if isinstance(handler, _ConsoleHandler):
-            package_logger.removeHandler(handler)
-    handler = _ConsoleHandler(sys.stderr)
-    handler.setFormatter(_ConsoleFormatter("%(message)s"))
-    package_logger.addHandler(handler)
-    package_logger.setLevel(logging.DEBUG if verbose else logging.INFO)
+    console = _ConsoleHandler(sys.stderr)
+    console.setFormatter(_ConsoleFormatter("%(message)s"))
+    for name in _CONSOLE_LOGGERS:
+        package_logger = logging.getLogger(name)
+        for handler in list(package_logger.handlers):
+            if isinstance(handler, _ConsoleHandler):
+                package_logger.removeHandler(handler)
+        package_logger.addHandler(console)
+        package_logger.setLevel(logging.DEBUG if verbose else logging.INFO)
 
 
 def _package_version() -> str:

@@ -59,10 +59,11 @@ Use a `@dataclass(frozen=True)` for a record of named fields, such as a function
 - `rust/` — the compiled simulation core (current and voltage clamp), a Rust crate built into the extension module `neuroclamp._core`. It integrates a neuron described as data: `neuroclamp/_spec.py` lowers a `Neuron` to a JSON model spec (whose format it documents), and `neuroclamp/_rust_backend.py` runs it. Every simulation runs on it; there is no Python integrator. Model evaluation stays in Python (`_hh_derivatives`, `_initialize_gating_variables` and `_steady_state_calcium` in `clamp_simulations.py`, used by equilibrium, and `Rate.__call__`), and `rust/src/expr.rs` evaluates rates with the same operations so that Python-computed initial states are steady states of the compiled model.
 - `neuroclamp_agent/` — tool functions that let an agent run experiments, installed with the `agent` extra. It depends only on `neuroclamp`. Its results are frozen dataclasses that convert to JSON, and tools return compact summaries, never raw traces.
 - `neuroclamp_ui/` — Reflex application. State is split across `neuroclamp_ui/state/` (neuron, protocol, simulation, analysis, visibility, log); components are Python functions returning `rx.Component`.
+- `neuroclamp_cli/` — the `neuroclamp` command, with one subcommand per front end. It sits above the other packages: it imports a front end only when that front end's subcommand runs, and no other package imports it. Code specific to one front end stays in that front end's package.
 
-Keep these layers cleanly separated: do not import Reflex types into `neuroclamp/`, and do not import `neuroclamp_ui` modules from `neuroclamp/`. `neuroclamp_agent/` imports neither Reflex nor `neuroclamp_ui`, and neither `neuroclamp/` nor `neuroclamp_ui/` imports `neuroclamp_agent`.
+Keep these layers cleanly separated: do not import Reflex types into `neuroclamp/`, and do not import `neuroclamp_ui` modules from `neuroclamp/`. `neuroclamp_agent/` imports neither Reflex nor `neuroclamp_ui`, and neither `neuroclamp/` nor `neuroclamp_ui/` imports `neuroclamp_agent`. Only `neuroclamp_cli/` may import both front ends.
 
-Any file the library or the UI reads at runtime must live inside its package (`neuroclamp/`, `neuroclamp_agent/` or `neuroclamp_ui/`) and be located relative to `__file__`. Paths that reach up to the repository root work in a checkout but break the installed wheel.
+Any file the library or the UI reads at runtime must live inside its package (`neuroclamp/`, `neuroclamp_agent/`, `neuroclamp_cli/` or `neuroclamp_ui/`) and be located relative to `__file__`. Paths that reach up to the repository root work in a checkout but break the installed wheel.
 
 ### One way to do each thing
 
@@ -87,7 +88,7 @@ The UI dependencies are the `ui` optional extra, not a dependency group,
 because the package is published to PyPI as `neuroclamp` (built with maturin,
 which compiles `rust/` into `neuroclamp._core`; `uv sync` needs a Rust toolchain
 and rebuilds the extension when `rust/` changes).
-Installed users start the app with `neuroclamp ui` (`neuroclamp_ui/cli.py`), which
+Installed users start the app with `neuroclamp ui` (`neuroclamp_cli/cli.py`), which
 runs Reflex in a per-user working directory prepared by
 `neuroclamp_ui/launcher.py`. The Reflex config lives in
 `neuroclamp_ui/_rxconfig.py`; the root `rxconfig.py` re-exports it for
@@ -146,7 +147,7 @@ Additional conventions:
 
 ## Type checking
 
-ty enforces types in `neuroclamp/` (core library), `neuroclamp_agent/` and UI code (`neuroclamp_ui/`). Reflex, Plotly, and `neuroclamp_ui` imports are replaced with `Any` for UI files and selected test files — see the `[[tool.ty.overrides]]` section in `pyproject.toml`. Do not spend time fixing ty errors in UI code.
+ty enforces types in `neuroclamp/` (core library), `neuroclamp_agent/`, `neuroclamp_cli/` and UI code (`neuroclamp_ui/`). Reflex, Plotly, and `neuroclamp_ui` imports are replaced with `Any` for UI files and selected test files — see the `[[tool.ty.overrides]]` section in `pyproject.toml`. Do not spend time fixing ty errors in UI code.
 
 ## Releasing
 

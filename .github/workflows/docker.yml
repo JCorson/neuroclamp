@@ -15,6 +15,7 @@ on:
       - neuroclamp/**
       - neuroclamp_ui/**
       - neuroclamp_agent/**
+      - neuroclamp_cli/**
       - rust/**
       - README.md
       - tools/smoke_test.py
