@@ -496,6 +496,22 @@ def test_compute_cc_multi_sweep_hyperpolarizing_returns_hyp_data() -> None:
     assert "sag_amplitudes" in data.hyperpolarization_data
 
 
+def test_compute_cc_multi_sweep_hyperpolarizing_rebound_has_no_rheobase() -> None:
+    """Rebound spikes after negative steps show an em-dash for the rheobase."""
+    run = make_cc_run(make_cc_step_protocol(-0.4, -0.2, 0.1), [[120.0], [], []])
+    data = _compute_cc_multi_sweep_analysis(run)
+    assert data.ap_summary["spike_count"] == "1"
+    assert data.ap_summary["rheobase"] == "—"
+
+
+def test_compute_cc_multi_sweep_rejected_hyperpolarizing_has_no_rheobase() -> None:
+    """A rejected sag analysis with spikes still shows an em-dash rheobase."""
+    protocol = make_cc_step_protocol(-0.4, -0.2, 0.1, stimulus_duration=0.0)
+    data = _compute_cc_multi_sweep_analysis(make_cc_run(protocol, [[120.0], [], []]))
+    assert data.hyperpolarization_data == {}
+    assert data.ap_summary["rheobase"] == "—"
+
+
 def test_compute_cc_multi_sweep_step_without_duration_has_no_fi_data() -> None:
     """A family whose step has no duration has no F-I curve and no rheobase."""
     protocol = make_cc_step_protocol(0.0, 2.0, 1.0, stimulus_duration=0.0)

@@ -14,6 +14,7 @@ from neuroclamp.constants import (
     FAST_SPIKING_INTERNEURON,
     FI_CURVE,
     FREQUENCY_RESPONSE,
+    HYPERPOLARIZATION_STEPS,
     PURKINJE,
     REPETITIVE_FIRING,
     SQUID_GIANT_AXON,
@@ -232,6 +233,20 @@ async def test_single_ramp_that_fires_shows_no_rheobase(
     state_tree.protocol.start_current = 0.0
     state_tree.protocol.end_current = 20.0
     simulate_and_apply(state_tree)
+
+    assert int(state_tree.analysis.ap_summary["spike_count"]) > 0
+    assert state_tree.analysis.ap_summary["rheobase"] == "—"
+
+
+async def test_thalamic_relay_hyperpolarization_steps_show_no_rheobase(
+    state_tree: StateTree,
+) -> None:
+    """Rebound spikes after hyperpolarizing steps give no rheobase."""
+    await run_flow(
+        state_tree,
+        neuron_preset=THALAMIC_RELAY,
+        protocol_preset=HYPERPOLARIZATION_STEPS,
+    )
 
     assert int(state_tree.analysis.ap_summary["spike_count"]) > 0
     assert state_tree.analysis.ap_summary["rheobase"] == "—"

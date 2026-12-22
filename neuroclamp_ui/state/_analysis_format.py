@@ -606,9 +606,10 @@ def _compute_cc_multi_sweep_analysis(
 
     When every step is negative, the sag and rebound analysis of
     :func:`neuroclamp.analyze_hyperpolarization` is given in place of the F-I
-    curve, which is not meaningful for negative currents.  An analysis that
-    rejects the run, such as one whose step has no duration, leaves its data
-    empty and the rheobase an em-dash.
+    curve, which is not meaningful for negative currents.  Only the F-I curve
+    gives a rheobase; without one (hyperpolarizing steps, or an analysis that
+    rejects the run, such as one whose step has no duration) the rheobase is
+    an em-dash and the rejected analysis's data is empty.
 
     Args:
         run: A current-clamp run with two or more sweeps.
@@ -631,6 +632,7 @@ def _compute_cc_multi_sweep_analysis(
             "mean_rise_time": _fmt_optional(aps.mean_rise_time, ".2f"),
             "mean_half_width": _fmt_optional(aps.mean_half_width, ".2f"),
             "mean_ahp_depth": _fmt_optional(aps.mean_ahp_depth, ".1f"),
+            "rheobase": "—",
         }
 
     levels = run.protocol.step_levels
@@ -667,8 +669,6 @@ def _compute_cc_multi_sweep_analysis(
         fi_result = neuroclamp.analyze_fi(run, ap_results=aps)
     except ValueError as exc:
         logger.info("F-I analysis skipped: %s", exc)
-        if ap_summary:
-            ap_summary["rheobase"] = "—"
         return _SpikeAnalysisData(ap_metrics, ap_summary, sfa_data=sfa_data)
     rheobase = neuroclamp.estimate_rheobase(fi_result).rheobase
     if ap_summary:
