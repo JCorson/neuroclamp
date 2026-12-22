@@ -7,6 +7,7 @@ tests/unit/test_burst_metrics.py.
 """
 
 import numpy as np
+import pytest
 
 import neuroclamp
 from neuroclamp.analysis.burst_metrics import (
@@ -14,8 +15,10 @@ from neuroclamp.analysis.burst_metrics import (
     analyze_bursts,
     analyze_bursts_from_result,
 )
+from neuroclamp.analysis.run_spikes import analyze_run_bursts
 from neuroclamp.clamp_simulations import simulate_current_clamp
 from neuroclamp.constants import (
+    FI_CURVE,
     HYPERPOLARIZATION_STEPS,
     PURKINJE,
     STN,
@@ -24,6 +27,7 @@ from neuroclamp.constants import (
 )
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS, build_protocol_from_preset
+from neuroclamp.runs import ClampRun
 from tests._rebound import post_release_rebound
 from tests._stimuli import current_step
 
@@ -383,4 +387,150 @@ def test_stn_conditional_burst_mode_under_hyperpolarizing_step_release() -> None
     assert analysis.burst_count >= 1, (
         "STN: expected ≥1 rebound burst after −10 µA/cm² × 300 ms "
         f"hyperpolarization, got burst_count={analysis.burst_count}"
+    )
+
+
+def _run_preset(neuron_preset: str, protocol_preset: str) -> ClampRun:
+    """Simulate every sweep of a protocol preset on a neuron preset.
+
+    Args:
+        neuron_preset: Name of the neuron preset.
+        protocol_preset: Name of the protocol preset.
+
+    Returns:
+        The run holding all sweeps.
+    """
+    neuron = NEURON_PRESETS[neuron_preset]()
+    protocol = build_protocol_from_preset(protocol_preset, neuron_preset=neuron_preset)
+    results = simulate_current_clamp(neuron, protocol.stimulus)
+    return ClampRun(neuron=neuron, protocol=protocol, results=results)
+
+
+@pytest.fixture(scope="module")
+def purkinje_fi_run() -> ClampRun:
+    """Return the Purkinje F-I Curve run.
+
+    Returns:
+        The simulated run.
+    """
+    return _run_preset(PURKINJE, FI_CURVE)
+
+
+@pytest.fixture(scope="module")
+def thalamic_fi_run() -> ClampRun:
+    """Return the thalamic relay F-I Curve run.
+
+    Returns:
+        The simulated run.
+    """
+    return _run_preset(THALAMIC_RELAY, FI_CURVE)
+
+
+@pytest.fixture(scope="module")
+def hyperpolarization_runs() -> dict[str, ClampRun]:
+    """Return the Hyperpolarization Steps run of each rebound-bursting preset.
+
+    Returns:
+        A mapping from neuron preset name to its simulated run.
+    """
+    return {
+        name: _run_preset(name, HYPERPOLARIZATION_STEPS)
+        for name in (THALAMIC_RELAY, TRN, STN)
+    }
+
+
+def test_purkinje_fi_curve_reports_no_bursts_in_any_sweep(
+    purkinje_fi_run: ClampRun,
+) -> None:
+    """Purkinje fires tonically in every F-I sweep, so no sweep has a burst.
+
+    Args:
+        purkinje_fi_run: The Purkinje F-I Curve run.
+    """
+    for sweep in range(purkinje_fi_run.protocol.n_sweeps):
+        result = analyze_run_bursts(purkinje_fi_run, sweep)
+        assert result.analysis.burst_count == 0, f"sweep {sweep}"
+
+
+@pytest.mark.parametrize("amplitude", [8.0, 10.0, 20.0])
+@pytest.mark.parametrize("stimulus_ms", [50.0, 150.0, 300.0])
+def test_hh_steps_report_no_bursts(
+    hh_model: Neuron, amplitude: float, stimulus_ms: float
+) -> None:
+    """HH tonic firing has no bursts at any step amplitude or duration.
+
+    Args:
+        hh_model: Classic Hodgkin-Huxley neuron fixture.
+        amplitude: Step amplitude in µA/cm².
+        stimulus_ms: Step duration in ms.
+    """
+    protocol = current_step(
+        amplitude, pre_ms=10.0, stimulus_ms=stimulus_ms, post_ms=10.0
+    )
+    result = simulate_current_clamp(hh_model, protocol)
+    assert analyze_bursts_from_result(result).burst_count == 0
+
+
+@pytest.mark.parametrize("amplitude", [5.0, 10.0, 40.0])
+@pytest.mark.parametrize("stimulus_ms", [100.0, 300.0])
+def test_purkinje_steps_report_no_bursts(amplitude: float, stimulus_ms: float) -> None:
+    """Purkinje tonic firing has no bursts at any step amplitude or duration.
+
+    Args:
+        amplitude: Step amplitude in µA/cm².
+        stimulus_ms: Step duration in ms.
+    """
+    neuron = NEURON_PRESETS[PURKINJE]()
+    protocol = current_step(
+        amplitude, pre_ms=10.0, stimulus_ms=stimulus_ms, post_ms=10.0
+    )
+    result = simulate_current_clamp(neuron, protocol)
+    assert analyze_bursts_from_result(result).burst_count == 0
+
+
+@pytest.mark.parametrize(
+    ("neuron_preset", "sweeps"),
+    [
+        (THALAMIC_RELAY, range(5)),
+        (TRN, range(5)),
+        (STN, range(4)),
+    ],
+)
+def test_hyperpolarization_steps_rebound_bursts_are_found(
+    hyperpolarization_runs: dict[str, ClampRun],
+    neuron_preset: str,
+    sweeps: range,
+) -> None:
+    """Each rebound-bursting preset has a burst after the release of each sweep.
+
+    Args:
+        hyperpolarization_runs: The Hyperpolarization Steps runs by preset.
+        neuron_preset: Name of the neuron preset.
+        sweeps: Zero-based sweeps that must contain a rebound burst.
+    """
+    run = hyperpolarization_runs[neuron_preset]
+    release_ms = run.protocol.stimulus_window_ms[1]
+    for sweep in sweeps:
+        bursts = analyze_run_bursts(run, sweep).analysis.bursts
+        assert any(b.start_time > release_ms for b in bursts), (
+            f"{neuron_preset} sweep {sweep}: no burst after {release_ms} ms, "
+            f"got {[(b.start_time, b.spike_count) for b in bursts]}"
+        )
+
+
+@pytest.mark.parametrize("sweep", [2, 3, 4])
+def test_thalamic_relay_fi_sweeps_have_an_onset_burst(
+    thalamic_fi_run: ClampRun, sweep: int
+) -> None:
+    """Thalamic relay F-I sweeps 2–4 start with a burst at stimulus onset.
+
+    Args:
+        thalamic_fi_run: The thalamic relay F-I Curve run.
+        sweep: Zero-based sweep index.
+    """
+    onset_ms = thalamic_fi_run.protocol.stimulus_window_ms[0]
+    bursts = analyze_run_bursts(thalamic_fi_run, sweep).analysis.bursts
+    assert any(onset_ms <= b.start_time <= onset_ms + 40.0 for b in bursts), (
+        f"sweep {sweep}: no onset burst after {onset_ms} ms, "
+        f"got {[(b.start_time, b.spike_count) for b in bursts]}"
     )

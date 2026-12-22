@@ -552,3 +552,142 @@ def test_oversized_tight_cluster_short_interburst_gap_rejected_as_tonic() -> Non
     assert result.threshold_method == "default-fixed"
     assert result.burst_count == 0
     assert result.unburst_spike_count == 20
+
+
+# ---------------------------------------------------------------------------
+# Quiescence rule on the default-fixed path
+# ---------------------------------------------------------------------------
+
+
+def test_purkinje_first_sweep_spike_pair_is_not_a_burst() -> None:
+    """A spontaneous spike pair 6.6 ms into the recording is not a burst.
+
+    The pair is close to the recording start, so there is no quiet before it
+    that is long compared with its 8 ms ISI.
+    """
+    ap = _make_ap_result([6.6, 14.6, 30.4, 57.3])
+    result = analyze_bursts(ap, recording_window_ms=(0.0, 70.0))
+    assert result.threshold_method == "default-fixed"
+    assert result.burst_count == 0
+    assert result.unburst_spike_count == 4
+
+
+def test_purkinje_second_sweep_start_train_is_not_a_burst() -> None:
+    """A tonic train that starts 6.6 ms into the recording is not a burst."""
+    isis = [6.4, 6.3, 7.0, 7.4, 7.7, 7.8, 7.9]
+    peak_times = list(np.cumsum([6.6, *isis]))
+    ap = _make_ap_result(peak_times)
+    result = analyze_bursts(ap, recording_window_ms=(0.0, 70.0))
+    assert result.burst_count == 0
+    assert result.unburst_spike_count == 8
+
+
+def test_quiet_after_just_below_ratio_rejected_and_at_ratio_accepted() -> None:
+    """The quiet after a cluster must reach the ratio times its mean ISI."""
+    mean_isi = 4.0
+    required = _BURST_QUIESCENCE_RATIO * mean_isi
+    for gap, expected_bursts in ((required - 0.1, 0), (required, 1)):
+        peak_times = [100.0, 104.0, 108.0, 108.0 + gap]
+        result = analyze_bursts(
+            _make_ap_result(peak_times), recording_window_ms=(0.0, 1000.0)
+        )
+        assert result.burst_count == expected_bursts
+        assert result.unburst_spike_count == 4 - 3 * expected_bursts
+
+
+def test_quiet_before_just_below_ratio_rejected_and_at_ratio_accepted() -> None:
+    """The quiet before a cluster must reach the ratio times its mean ISI."""
+    mean_isi = 4.0
+    required = _BURST_QUIESCENCE_RATIO * mean_isi
+    for gap, expected_bursts in ((required - 0.1, 0), (required, 1)):
+        start = 100.0 + gap
+        peak_times = [100.0, start, start + 4.0, start + 8.0]
+        result = analyze_bursts(
+            _make_ap_result(peak_times), recording_window_ms=(0.0, 1000.0)
+        )
+        assert result.burst_count == expected_bursts
+        assert result.unburst_spike_count == 4 - 3 * expected_bursts
+
+
+def test_short_cluster_near_recording_start_needs_only_the_ratio() -> None:
+    """A short cluster 18.9 ms in is a burst; one 6.6 ms in is not."""
+    onset = list(np.cumsum([18.9, 5.3, 5.3]))
+    accepted = analyze_bursts(_make_ap_result(onset), recording_window_ms=(0.0, 300.0))
+    assert accepted.burst_count == 1
+    assert accepted.bursts[0].spike_count == 3
+
+    early = list(np.cumsum([6.6, 5.3, 5.3]))
+    rejected = analyze_bursts(_make_ap_result(early), recording_window_ms=(0.0, 300.0))
+    assert rejected.burst_count == 0
+    assert rejected.unburst_spike_count == 3
+
+
+def test_tail_at_recording_end_needs_the_edge_minimum() -> None:
+    """A tail above the ratio but below the edge minimum is rejected."""
+    peak_times = [100.0, 104.0, 108.0]
+    tail_ratio = _BURST_QUIESCENCE_RATIO * 4.0
+    assert tail_ratio < 20.0 < _EDGE_QUIESCENCE_MIN_MS
+
+    short = analyze_bursts(
+        _make_ap_result(peak_times), recording_window_ms=(0.0, 108.0 + 20.0)
+    )
+    assert short.burst_count == 0
+
+    long = analyze_bursts(
+        _make_ap_result(peak_times),
+        recording_window_ms=(0.0, 108.0 + _EDGE_QUIESCENCE_MIN_MS),
+    )
+    assert long.burst_count == 1
+
+
+def test_oversized_cluster_at_recording_start_needs_edge_minimum_before() -> None:
+    """A 38-spike train needs 30 ms of silence before it at the recording start."""
+    isis = [2.0] * 37
+    early = list(np.cumsum([6.6, *isis]))
+    rejected = analyze_bursts(_make_ap_result(early), recording_window_ms=(0.0, 400.0))
+    assert rejected.burst_count == 0
+    assert rejected.unburst_spike_count == 38
+
+    late = list(np.cumsum([100.0, *isis]))
+    accepted = analyze_bursts(_make_ap_result(late), recording_window_ms=(0.0, 400.0))
+    assert accepted.burst_count == 1
+    assert accepted.bursts[0].spike_count == 38
+
+
+@pytest.mark.parametrize("spike_count", [2, 3, 5, 8, 9, 15, 30])
+def test_regular_pacemaker_train_has_no_bursts(spike_count: int) -> None:
+    """A regular train that fills the recording is tonic at any spike count."""
+    isi = 5.0
+    peak_times = [isi * (k + 1) for k in range(spike_count)]
+    ap = _make_ap_result(peak_times)
+    result = analyze_bursts(ap, recording_window_ms=(0.0, isi * (spike_count + 1)))
+    assert result.burst_count == 0
+    assert result.unburst_spike_count == spike_count
+
+
+def test_min_spikes_per_burst_one_keeps_isolated_single_spikes() -> None:
+    """Single-spike groups have no ISI to compare and are kept as bursts."""
+    ap = _make_ap_result([100.0, 300.0])
+    result = analyze_bursts(
+        ap, recording_window_ms=(0.0, 500.0), min_spikes_per_burst=1
+    )
+    assert result.threshold_method == "default-fixed"
+    assert result.burst_count == 2
+    assert [b.spike_count for b in result.bursts] == [1, 1]
+    assert result.unburst_spike_count == 0
+
+
+def test_recording_window_end_before_start_raises() -> None:
+    """A recording window whose end precedes its start is rejected."""
+    ap = _make_ap_result([100.0, 105.0])
+    with pytest.raises(ValueError, match="recording_window_ms"):
+        analyze_bursts(ap, recording_window_ms=(10.0, 5.0))
+
+
+def test_duty_cycle_divides_by_recording_window_length() -> None:
+    """The duty cycle denominator is the window length, not its end time."""
+    ap = _make_ap_result([100.0, 110.0, 120.0])
+    result = analyze_bursts(
+        ap, recording_window_ms=(50.0, 550.0), isi_threshold_ms=50.0
+    )
+    assert result.duty_cycle == pytest.approx(20.0 / 500.0)
