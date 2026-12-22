@@ -147,7 +147,7 @@ you are at the top level of the repository.
 #### Installing the development environment
 
 ```
-uv sync --frozen --group=dev --extra=agent
+uv sync --frozen --group=dev --extra=agent --extra=ui
 ```
 
 This creates a Python `venv` virtual environment under the name `.venv`

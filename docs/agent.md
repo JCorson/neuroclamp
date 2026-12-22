@@ -35,6 +35,9 @@ also compiles the Rust core and can exceed Claude Code's startup time limit:
 uv sync --frozen --extra=agent
 ```
 
+If you also run the web UI from the checkout, add `--extra=ui`: `uv sync` removes
+the packages of extras you do not name.
+
 Claude Code asks for approval the first time it finds a project's server. The
 `/mcp` command shows whether it is connected. After editing the Python code,
 reconnect the server from `/mcp` to load the changes.
