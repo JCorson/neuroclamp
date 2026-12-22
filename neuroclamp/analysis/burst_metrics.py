@@ -141,24 +141,6 @@ _EDGE_QUIESCENCE_MIN_MS: float = 30.0
 
 
 @dataclasses.dataclass(frozen=True)
-class _Cluster:
-    """A candidate burst with the silence on each side of it.
-
-    Attributes:
-        burst: Metrics of the candidate burst.
-        gap_before_ms: The ISI (ms) between the previous spike and the first
-            spike of the cluster, or ``None`` when the cluster starts the
-            spike list.
-        gap_after_ms: The ISI (ms) between the last spike of the cluster and
-            the next spike, or ``None`` when the cluster ends the spike list.
-    """
-
-    burst: BurstMetrics
-    gap_before_ms: float | None
-    gap_after_ms: float | None
-
-
-@dataclasses.dataclass(frozen=True)
 class BurstMetrics:
     """Metrics for a single detected burst.
 
@@ -182,6 +164,24 @@ class BurstMetrics:
     spike_count: int = dataclasses.field(metadata=UNITLESS)
     intra_burst_frequency: float | None = dataclasses.field(metadata=HZ)
     mean_intra_burst_isi: float | None = dataclasses.field(metadata=MS)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Cluster:
+    """A candidate burst with the silence on each side of it.
+
+    Attributes:
+        burst: Metrics of the candidate burst.
+        gap_before_ms: The ISI (ms) between the previous spike and the first
+            spike of the cluster, or ``None`` when the cluster starts the
+            spike list.
+        gap_after_ms: The ISI (ms) between the last spike of the cluster and
+            the next spike, or ``None`` when the cluster ends the spike list.
+    """
+
+    burst: BurstMetrics
+    gap_before_ms: float | None
+    gap_after_ms: float | None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -432,8 +432,7 @@ def _empty_result(
         isi_threshold_ms: Threshold that was applied (ms).
         threshold_method: How the threshold was chosen.
         unburst_spike_count: Number of spikes to surface as unburst.
-            Defaults to 0; the only caller is the zero-spike path in
-            :func:`analyze_bursts`, which always uses the default.
+            Defaults to 0 for a trace with no spikes.
 
     Returns:
         A :class:`BurstAnalysisResult` with ``burst_count`` of 0 and all
@@ -634,12 +633,8 @@ def analyze_bursts(
     # histogram-derived (``"auto-histogram"``) thresholds skip the check.
     survivors: list[BurstMetrics] = []
     for cluster in clusters:
-        if (
-            method == "default-fixed"
-            and isi_threshold_ms is None
-            and not _is_isolated_cluster(
-                cluster, (window_start, window_end), stimulus_window
-            )
+        if method == "default-fixed" and not _is_isolated_cluster(
+            cluster, (window_start, window_end), stimulus_window
         ):
             unburst += cluster.burst.spike_count
         else:
@@ -658,17 +653,7 @@ def analyze_bursts(
     ]
 
     if not bursts:
-        return BurstAnalysisResult(
-            burst_count=0,
-            bursts=[],
-            unburst_spike_count=unburst,
-            mean_spikes_per_burst=None,
-            mean_intra_burst_frequency=None,
-            mean_inter_burst_interval=None,
-            duty_cycle=None,
-            isi_threshold=threshold,
-            threshold_method=method,
-        )
+        return _empty_result(threshold, method, unburst)
 
     spike_counts = [b.spike_count for b in bursts]
     mean_spikes = float(np.mean(spike_counts))
