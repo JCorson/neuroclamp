@@ -1,11 +1,12 @@
 """The ``neuroclamp`` command-line interface.
 
-``neuroclamp ui`` starts the web UI from any directory. Each front end is a
+``neuroclamp ui`` starts the web UI from any directory, and ``neuroclamp mcp``
+serves the agent tools over the Model Context Protocol. Each front end is a
 subcommand.
 
 This module uses only the standard library at import time and loads a front end
 only when its subcommand runs, so ``neuroclamp --help`` works, and the "install
-the ui extra" message prints cleanly, when only the core library is installed.
+the extra" messages print cleanly, when only the core library is installed.
 
 Progress and errors are reported through :mod:`logging` on the loggers of this
 package and of ``neuroclamp_ui``, which :func:`main` sends to stderr: plain messages at
@@ -25,11 +26,19 @@ from pathlib import Path
 #: Printed when ``neuroclamp ui`` runs without the ``ui`` extra installed.
 UI_EXTRA_MESSAGE = 'The web UI requires the ui extra: pip install "neuroclamp[ui]"'
 
+#: Printed when ``neuroclamp mcp`` runs without the ``agent`` extra installed.
+AGENT_EXTRA_MESSAGE = (
+    'The MCP server requires the agent extra: pip install "neuroclamp[agent]"'
+)
+
 #: Environment variable that overrides the default working directory.
 WORKDIR_ENV_VAR = "NEUROCLAMP_WORKDIR"
 
 #: Modules the ``ui`` extra provides.
 _UI_MODULES: tuple[str, ...] = ("reflex", "plotly", "platformdirs")
+
+#: Modules the ``agent`` extra provides.
+_AGENT_MODULES: tuple[str, ...] = ("mcp",)
 
 #: Packages whose log messages are shown on the console.
 _CONSOLE_LOGGERS: tuple[str, ...] = ("neuroclamp_cli", "neuroclamp_ui")
@@ -100,16 +109,19 @@ def _package_version() -> str:
         return "0+unknown"
 
 
-def _ui_extra_installed() -> bool:
-    """Report whether the ``ui`` extra's modules are importable.
+def _installed(modules: Sequence[str]) -> bool:
+    """Report whether an extra's modules are importable.
 
     The modules are located without being imported, which keeps the check
     fast.
 
+    Args:
+        modules: Top-level modules the extra provides.
+
     Returns:
-        ``True`` if every module the web UI needs is installed.
+        ``True`` if every module is installed.
     """
-    return all(importlib.util.find_spec(name) is not None for name in _UI_MODULES)
+    return all(importlib.util.find_spec(name) is not None for name in modules)
 
 
 def _port(value: str) -> int:
@@ -139,7 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the argument parser for the ``neuroclamp`` command.
 
     Returns:
-        The configured parser, with a ``ui`` subcommand.
+        The configured parser, with one subcommand per front end.
     """
     parser = argparse.ArgumentParser(
         prog="neuroclamp",
@@ -191,6 +203,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="show detailed progress, including the command that runs the server",
     )
+
+    subparsers.add_parser(
+        "mcp",
+        help="start the MCP server for AI agents",
+        description=(
+            "Serve the neuroclamp agent tools over the Model Context Protocol, "
+            "on standard input and output. An MCP client such as Claude Code "
+            "starts this command itself."
+        ),
+    )
     return parser
 
 
@@ -203,7 +225,7 @@ def _run_ui(args: argparse.Namespace) -> int:
     Returns:
         The process exit code.
     """
-    if not _ui_extra_installed():
+    if not _installed(_UI_MODULES):
         logger.error(UI_EXTRA_MESSAGE)
         return 1
 
@@ -232,6 +254,25 @@ def _run_ui(args: argparse.Namespace) -> int:
         return 130
 
 
+def _run_mcp() -> int:
+    """Run the ``mcp`` subcommand until the client disconnects.
+
+    Returns:
+        The process exit code.
+    """
+    if not _installed(_AGENT_MODULES):
+        logger.error(AGENT_EXTRA_MESSAGE)
+        return 1
+
+    from neuroclamp_agent.mcp_server import create_server
+
+    try:
+        create_server().run()
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``neuroclamp`` command.
 
@@ -246,5 +287,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "ui":
         configure_logging(verbose=args.verbose)
         return _run_ui(args)
+    if args.command == "mcp":
+        configure_logging()
+        return _run_mcp()
     parser.print_help(sys.stderr)
     return 2

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "neuroclamp": {
+      "command": "uv",
+      "args": ["run", "--frozen", "--extra=agent", "neuroclamp", "mcp"]
+    }
+  }
+}

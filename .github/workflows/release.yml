@@ -196,7 +196,7 @@ jobs:
           result = simulate_current_clamp(neuron, current_external=protocol.stimulus[0])
           aps = neuroclamp.analyze_aps(result["time"], result["voltage"])
           assert aps.spike_count >= 1, aps.spike_count
-          for module in ("reflex", "plotly", "rxconfig"):
+          for module in ("reflex", "plotly", "mcp", "rxconfig"):
               assert importlib.util.find_spec(module) is None, module
           assert neuroclamp_agent.list_presets().presets
           print("core library OK:", aps.spike_count, "spikes")
@@ -209,6 +209,12 @@ jobs:
           fi
           grep -q 'pip install "neuroclamp\[ui\]"' ui.err
           if grep -q Traceback ui.err; then cat ui.err; exit 1; fi
+          if uv run --no-project --python "$VENV" neuroclamp mcp 2> mcp.err; then
+            echo "neuroclamp mcp should fail without the agent extra"
+            exit 1
+          fi
+          grep -q 'pip install "neuroclamp\[agent\]"' mcp.err
+          if grep -q Traceback mcp.err; then cat mcp.err; exit 1; fi
 
   smoke-ui:
     # The full app from the wheel with the ui extra, started from outside the
