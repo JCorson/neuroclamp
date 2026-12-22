@@ -27,7 +27,8 @@ from typing import Any
 
 import numpy as np
 
-#: Every unit symbol the analysis results declare, besides ``""``.
+#: Every unit symbol that the analysis results and the records of
+#: ``neuroclamp_agent`` declare, besides ``""``.
 _UNIT_SYMBOLS: frozenset[str] = frozenset(
     {
         "mV",
