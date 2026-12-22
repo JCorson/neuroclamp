@@ -114,9 +114,8 @@ def test_new_run_ids_are_short_and_distinct() -> None:
     assert {len(run_id) for run_id in ids} == {8}
 
 
-def test_to_jsonable_rejects_non_finite_values() -> None:
-    """A NaN cannot reach a JSON result."""
+def test_to_jsonable_turns_non_finite_values_into_null() -> None:
+    """A NaN reaches a JSON result as ``None``."""
     summary = RunSummary("a", 1, float("nan"), (), _record("a").summary.spec, ())
 
-    with pytest.raises(ValueError):
-        to_jsonable(summary)
+    assert to_jsonable(summary)["duration"] is None

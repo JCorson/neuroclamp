@@ -8,13 +8,15 @@ unit as field metadata, and :func:`to_jsonable` sends the units in a separate
 """
 
 import dataclasses
-import json
+import typing
 from dataclasses import dataclass, field
 from typing import Any
 
 # The agent package ships in the same distribution as the library, so it reads
 # the library's private unit constants rather than redeclaring them.
 from neuroclamp.analysis import _units as u
+from neuroclamp.analysis import result_units
+from neuroclamp.analysis import to_jsonable as to_jsonable_value
 
 
 @dataclass(frozen=True)
@@ -308,17 +310,73 @@ class RunSummary:
     ok: bool = True
 
 
+def _without_empty(units: dict[str, Any]) -> dict[str, Any]:
+    """Drop the nested blocks that hold no units.
+
+    Args:
+        units: A units block from ``result_units``.
+
+    Returns:
+        The block without entries that are empty dicts, at any depth.
+    """
+    pruned: dict[str, Any] = {}
+    for key, value in units.items():
+        if isinstance(value, dict):
+            value = _without_empty(value)
+            if not value:
+                continue
+        pruned[key] = value
+    return pruned
+
+
+def _runtime_units(record: Any) -> dict[str, Any]:
+    """Return the units block of a record instance.
+
+    ``result_units`` reads the declared field types.  A field typed with a
+    type variable, as in a generic envelope, takes the units of the record it
+    holds at run time.
+
+    Args:
+        record: A dataclass instance.
+
+    Returns:
+        The units block, nested like the record's JSON.
+    """
+    units = _without_empty(result_units(type(record)))
+    hints = typing.get_type_hints(type(record))
+    for field_ in dataclasses.fields(record):
+        if not isinstance(hints[field_.name], typing.TypeVar):
+            continue
+        held = getattr(record, field_.name)
+        if dataclasses.is_dataclass(held) and not isinstance(held, type):
+            nested = _runtime_units(held)
+            if nested:
+                units[field_.name] = nested
+    return units
+
+
 def to_jsonable(result: Any) -> dict[str, Any]:
-    """Convert a tool result to JSON-compatible builtins.
+    """Convert a tool result to JSON-compatible builtins with a units block.
+
+    The values come from ``neuroclamp.analysis.to_jsonable``, so NaN and
+    infinite floats become ``None``.  A numeric field carries no unit in its
+    name; the units are in a top-level ``"units"`` entry that has the same
+    keys and nesting as the values, with a unit symbol such as ``"mV"`` or
+    ``"mS/cm²"`` for each numeric field (``""`` for a count) given once per
+    record type.  The entry is omitted when the record has no numeric
+    fields with units, as for a :class:`ToolError`.
 
     Args:
         result: One of the records in this module.
 
     Returns:
-        The record as nested dicts and lists.
+        The record as nested dicts and lists, plus ``"units"`` when non-empty.
 
     Raises:
-        TypeError: If the record holds a value JSON cannot represent.
-        ValueError: If the record holds NaN or an infinity.
+        TypeError: If the record holds a value with no JSON form.
     """
-    return json.loads(json.dumps(dataclasses.asdict(result), allow_nan=False))
+    converted = to_jsonable_value(result)
+    units = _runtime_units(result)
+    if units:
+        converted["units"] = units
+    return converted
