@@ -372,6 +372,58 @@ class RunSummary(_ValueUnits):
         return {"sweeps": {"stimulus": stimulus_unit(self.spec.clamp_mode)}}
 
 
+@dataclass(frozen=True)
+class TraceSignal:
+    """One signal of a trace summary.
+
+    Attributes:
+        name: Signal name, such as ``"voltage"`` or a channel current.
+        unit: Unit of the values and of the window extremes: ``"mV"``,
+            ``"µA/cm²"``, ``"mM"``, or ``""`` for a dimensionless gate.
+        values: The signal at each time of the summary, to five significant
+            digits.
+        window_min: Lowest value over the whole window, from every sample.
+        window_max: Highest value over the whole window, from every sample.
+    """
+
+    name: str
+    unit: str
+    values: tuple[float, ...]
+    window_min: float
+    window_max: float
+
+
+@dataclass(frozen=True)
+class TraceSummary:
+    """A thinned view of part of one sweep's traces.
+
+    Attributes:
+        run_id: The run.
+        sweep_index: The sweep.
+        start: Start of the window in ms.
+        end: End of the window in ms.
+        source_sample_count: Samples in the window before thinning.
+        source_sample_interval: Interval between samples in ms.
+        method: ``"all samples"``, or ``"min-max per bucket"`` when the lowest
+            and highest sample of the first signal in each of equal time
+            buckets were kept, which keeps spikes that a fixed stride misses.
+        time: Time of each kept sample in ms.
+        signals: The signals at those times, each with its own unit.
+        ok: Always ``True``.
+    """
+
+    run_id: str
+    sweep_index: int = field(metadata=u.UNITLESS)
+    start: float = field(metadata=u.MS)
+    end: float = field(metadata=u.MS)
+    source_sample_count: int = field(metadata=u.UNITLESS)
+    source_sample_interval: float = field(metadata=u.MS)
+    method: str
+    time: tuple[float, ...] = field(metadata=u.MS)
+    signals: tuple[TraceSignal, ...]
+    ok: bool = True
+
+
 R = TypeVar("R")
 
 
