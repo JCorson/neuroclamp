@@ -42,6 +42,9 @@ _UNIT_SYMBOLS: frozenset[str] = frozenset(
         "pF",
         "cm²",
         "µM",
+        "mM",
+        "K",
+        "mM/(µA/cm²·ms)",
         "deg",
     }
 )
@@ -90,6 +93,13 @@ PF = _unit("pF")
 CM2 = _unit("cm²")
 #: Micromolar.
 UM = _unit("µM")
+#: Millimolar.
+MM = _unit("mM")
+#: Kelvin.
+KELVIN = _unit("K")
+#: Calcium conversion factor, millimolar per microampere per square centimeter
+#: and millisecond.
+MM_PER_UA_PER_CM2_MS = _unit("mM/(µA/cm²·ms)")
 #: Degrees of phase.
 DEG = _unit("deg")
 #: A count or a dimensionless ratio.
