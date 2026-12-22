@@ -9,18 +9,17 @@ import math
 
 import numpy as np
 
+from neuroclamp.analysis import units as u
 from neuroclamp.constants import CURRENT_CLAMP
 
 from .._limits import DEFAULT_TRACE_POINTS, MAX_TRACE_POINTS
+from .._parameter_units import stimulus_unit
 from ..registry import RunRecord
 from ..results import ToolError, TraceSignal, TraceSummary
 from ._analysis import check_sweep, find_run
 
 #: Most signals one summary returns.
 _MAX_SIGNALS: int = 4
-
-#: Unit of the injected current and of every ionic current.
-_CURRENT_UNIT = "µA/cm²"
 
 #: Decimal places of a returned time in ms; finer than the 0.025 ms sample
 #: interval at any time within the longest sweep.
@@ -49,20 +48,24 @@ def _signal_units(record: RunRecord) -> dict[str, str]:
         if name == "time":
             continue
         if name == "voltage":
-            units[name] = "mV"
+            units[name] = u.MV["unit"]
         elif name in currents:
-            units[name] = _CURRENT_UNIT
+            units[name] = u.UA_PER_CM2["unit"]
         elif name == "ca_i":
-            units[name] = "mM"
+            units[name] = u.MM["unit"]
         elif name in gates:
-            units[name] = ""
-    current_clamp = record.summary.spec.clamp_mode == CURRENT_CLAMP
-    units["stimulus"] = _CURRENT_UNIT if current_clamp else "mV"
+            units[name] = u.UNITLESS["unit"]
+    units["stimulus"] = stimulus_unit(record.summary.spec.clamp_mode)
     return units
 
 
 def _round(value: float) -> float:
     """Round a signal value to five significant digits.
+
+    Significant digits rather than the fixed decimal places of ``round``,
+    because the signals span many orders of magnitude: a gate or the calcium
+    concentration near rest can be 1e-5, which any fixed number of decimals
+    short enough for a voltage would round to zero.
 
     Args:
         value: The value.
