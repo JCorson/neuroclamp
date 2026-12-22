@@ -103,7 +103,8 @@ def passive_properties(
     Args:
         run_id: ID of a current-clamp Step run.
         sweep: Index of the sweep to measure, from 0, or ``None`` to measure
-            every sweep that can be measured.
+            the sweep with the smallest nonzero current that can be measured
+            (the hyperpolarizing one of two equal steps).
 
     Returns:
         The passive properties, or why they could not be measured.
