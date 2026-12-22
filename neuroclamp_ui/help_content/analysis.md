@@ -50,7 +50,8 @@ Two further tabs are available:
 
 When the protocol is the chirp (Frequency Response), the panel shows
 **Impedance Analysis**: the impedance magnitude versus frequency, with the
-resonance frequency and Q factor.
+resonance frequency and Q factor. If the chirp gives no impedance profile, for
+example because the cell fires throughout it, the panel says why.
 
 ## Voltage clamp
 

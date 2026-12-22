@@ -475,7 +475,7 @@ def analyze_passive_properties(
 
     Example::
 
-        neuron = neuroclamp.create_neuron_from_preset(CORTICAL_PYRAMIDAL)
+        neuron = neuroclamp.NEURON_PRESETS[CORTICAL_PYRAMIDAL]()
         protocol = neuroclamp.build_protocol_from_preset(
             HYPERPOLARIZATION_STEPS, CORTICAL_PYRAMIDAL
         )

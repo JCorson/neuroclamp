@@ -98,7 +98,7 @@ def impedance_tab() -> rx.Component:
             AnalysisState.impedance_unavailable_reason != "",
             rx.flex(
                 rx.text(
-                    "Impedance not computed: "
+                    "Impedance not computed. "
                     + AnalysisState.impedance_unavailable_reason,
                     size="1",
                     color="gray",

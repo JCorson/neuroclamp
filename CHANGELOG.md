@@ -176,14 +176,26 @@ listed under **Changed** or **Removed**.
   number. Its `rheobase` is the weakest firing step as before, or `None` when no
   step fires or the neuron fires spontaneously: a sweep fires before its
   stimulus, or a step of zero or negative current fires.
+- **Breaking:** `analyze_impedance()` takes a current-clamp Chirp `ClampRun`
+  instead of time, voltage and current arrays, a window, a band and an area,
+  which it reads from the run's protocol and neuron. Where it returned `None`,
+  it raises `ValueError` saying why: the run is not a Chirp run, the chirp's
+  end frequency is not above its start, the chirp lasts less than 50 ms, a
+  trace has NaN or infinite values, the cell fires throughout the chirp, the chirp injects no varying current in its
+  band, or too few FFT bins carry chirp power.
 - `compute_sag_point()` raises `ValueError` when the step, or the part of it
   used for the steady-state voltage, holds no samples.
+- In the app, the impedance panel says why there is no impedance profile in
+  every case, including a chirp of zero amplitude or one too short for its
+  band, where it showed a generic message.
 - In the app, the rheobase of a neuron that fires spontaneously, such as the
   Purkinje neuron, shows "—" instead of the weakest firing step, for a
   single sweep as for a family of steps.
 
 ### Removed
 
+- **Breaking:** `impedance_unavailable_reason()`. Catch the `ValueError` that
+  `analyze_impedance()` raises; its message gives the reason.
 - **Breaking:** `analyze_sfa()` and `SFAAnalysisResult`. Use
   `analyze_run_sfa(run)` for a run, or `compute_sfa()` on each
   `APAnalysisResult`.

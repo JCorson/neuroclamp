@@ -22,6 +22,7 @@ import pytest
 from neuroclamp import (
     ClampRun,
     SimulationResult,
+    analyze_impedance,
     build_current_protocol,
     build_voltage_protocol,
 )
@@ -431,6 +432,46 @@ def test_compute_impedance_data_of_a_chirp_filling_the_sweep() -> None:
     assert data["units"] == "kΩ·cm²"
     assert data["magnitude"] == pytest.approx([10.0] * len(data["magnitude"]), rel=0.05)
     assert data["resonance_frequency"] == "—"
+
+
+def test_compute_impedance_data_reports_why_a_chirp_has_no_profile() -> None:
+    """A chirp run the analysis refuses gives the analysis's reason as it is."""
+    chirp = build_current_protocol(
+        "Chirp",
+        pre_stimulus_duration=0.0,
+        stimulus_duration=1000.0,
+        post_stimulus_duration=0.0,
+        amplitude=0.5,
+        start_frequency=1.0,
+        end_frequency=100.0,
+    )
+    run = make_cc_run(chirp, [list(np.arange(2.0, 1000.0, 20.0))])
+
+    data = _compute_impedance_data(run)
+
+    with pytest.raises(ValueError) as excinfo:
+        analyze_impedance(run)
+    assert data == {"unavailable_reason": str(excinfo.value)}
+    assert data["unavailable_reason"].startswith("The cell fires throughout the chirp")
+
+
+def test_compute_impedance_data_reports_a_chirp_without_amplitude() -> None:
+    """A chirp of zero amplitude gets its own reason, not a generic message."""
+    chirp = build_current_protocol(
+        "Chirp",
+        pre_stimulus_duration=0.0,
+        stimulus_duration=1000.0,
+        post_stimulus_duration=0.0,
+        amplitude=0.0,
+        start_frequency=1.0,
+        end_frequency=100.0,
+    )
+    run = make_cc_run(chirp, [[]])
+
+    data = _compute_impedance_data(run)
+
+    assert list(data) == ["unavailable_reason"]
+    assert "injects no varying current" in data["unavailable_reason"]
 
 
 def test_compute_impedance_data_is_empty_for_a_run_without_a_chirp() -> None:

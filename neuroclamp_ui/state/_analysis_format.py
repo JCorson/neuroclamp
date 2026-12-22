@@ -486,11 +486,9 @@ def _build_phase_plane_data(sweeps: "list[Sweep]") -> dict[str, Any]:
 def _compute_impedance_data(run: "neuroclamp.ClampRun") -> dict[str, Any]:
     """Serialize a chirp current-clamp run into impedance data for AnalysisState.
 
-    Computes the FFT-based membrane impedance over the chirp's swept band via
-    :func:`neuroclamp.analyze_impedance`, restricting the analysis to the
-    protocol's stimulus window (which runs to the end of the sweep when the
-    chirp's duration is zero).  Absolute MΩ values are used when the neuron
-    declares a surface area, otherwise the per-area kΩ·cm² spectrum is
+    Computes the FFT-based membrane impedance over the chirp's swept band with
+    :func:`neuroclamp.analyze_impedance`.  Absolute MΩ values are used when the
+    neuron declares a surface area, otherwise the per-area kΩ·cm² spectrum is
     reported.
 
     Args:
@@ -506,43 +504,17 @@ def _compute_impedance_data(run: "neuroclamp.ClampRun") -> dict[str, Any]:
         a resonant cell this is ``|Z(f_R)|``, otherwise the ≈ DC / input
         impedance), and ``units`` — plus a ``caption`` string when the profile
         was recovered from a spike-free sub-window rather than the full chirp
-        window.  On failure, a dict with a single ``unavailable_reason`` key
-        carrying a human-readable sentence.
+        window.  When the analysis raises ``ValueError``, a dict with a single
+        ``unavailable_reason`` key carrying the exception's message.
     """
-    protocol = run.protocol
-    if not isinstance(protocol, neuroclamp.ChirpProtocol):
+    # Only a chirp run has an impedance tab; any other run gets no panel
+    # content rather than an "unavailable" message.
+    if not isinstance(run.protocol, neuroclamp.ChirpProtocol):
         return {}
-    time_arr = np.asarray(run.results["time"][0], dtype=float)
-    voltage_arr = np.asarray(run.results["voltage"][0], dtype=float)
-    current_arr = np.asarray(protocol.stimulus[0], dtype=float)
-    stim_start_ms, stim_end_ms = protocol.stimulus_window_ms
-    profile = neuroclamp.analyze_impedance(
-        time_arr,
-        voltage_arr,
-        current_arr,
-        stim_start_ms,
-        stim_end_ms,
-        protocol.start_frequency,
-        protocol.end_frequency,
-        area_cm2=run.neuron.area_cm2,
-    )
-    if profile is None:
-        # impedance_unavailable_reason covers the cheap pre-FFT failures; if it
-        # is silent, the FFT itself rejected the band (no stimulus power, too
-        # few in-band bins after trimming) — fall back to a generic message.
-        reason = (
-            neuroclamp.impedance_unavailable_reason(
-                time_arr,
-                voltage_arr,
-                current_arr,
-                stim_start_ms,
-                stim_end_ms,
-                protocol.start_frequency,
-                protocol.end_frequency,
-            )
-            or "the chirp produced too little usable signal in the swept band."
-        )
-        return {"unavailable_reason": reason}
+    try:
+        profile = neuroclamp.analyze_impedance(run)
+    except ValueError as exc:
+        return {"unavailable_reason": str(exc)}
     if profile.magnitude_mohm is not None:
         magnitude = profile.magnitude_mohm
         peak = profile.max_impedance_mohm
