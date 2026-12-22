@@ -84,6 +84,10 @@ listed under **Changed** or **Removed**.
   impedance of a stored chirp run, with the resonance frequency, quality factor
   and largest impedance. The magnitude and phase spectrum, at up to 100
   frequencies, is returned only when `spectrum` is set.
+- Agent `membrane_test` tool in `neuroclamp_agent`: runs the membrane test on
+  the neuron of any stored run, with its parameter overrides, and returns the
+  input resistance, time constant and capacitance of its passive membrane. A
+  neuron left with no leak conductance gives an `incompatible_run` error.
 - `start_at_rest()`, `find_starting_point()` and `StartingPoint`: set a neuron to
   start a current-clamp run at its resting potential, as the web app does.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol

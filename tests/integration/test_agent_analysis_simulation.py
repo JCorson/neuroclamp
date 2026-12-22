@@ -9,6 +9,7 @@ import pytest
 from neuroclamp import ClampRun
 from neuroclamp.analysis import (
     ImpedanceProfile,
+    PassiveProperties,
     RunAPAnalysisResult,
     analyze_fi,
     analyze_gv,
@@ -23,6 +24,7 @@ from neuroclamp.analysis import (
     analyze_tau_v,
     estimate_rheobase,
     result_units,
+    run_membrane_test,
 )
 from neuroclamp.analysis import to_jsonable as library_jsonable
 from neuroclamp.constants import (
@@ -54,6 +56,7 @@ from neuroclamp_agent import (
     impedance,
     inactivation,
     iv_curve,
+    membrane_test,
     passive_properties,
     run_current_clamp,
     run_voltage_clamp,
@@ -379,6 +382,69 @@ def test_impedance_spectrum_of_a_long_chirp_is_thinned() -> None:
     assert len(report.result.magnitude) == len(report.result.phase) == len(frequencies)
     assert report.result.max_impedance == profile.max_impedance
     assert any("thinned" in note for note in report.notes)
+
+
+@pytest.mark.parametrize("neuron", _NEURONS)
+def test_membrane_test_matches_the_library(neuron: str) -> None:
+    """The report holds the library's membrane test of the run's neuron.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    run_id, run = _stored(run_current_clamp(neuron, SUBTHRESHOLD_RESPONSE))
+    expected = library_jsonable(run_membrane_test(run.neuron))
+
+    _check(membrane_test(run_id), {"result": expected}, PassiveProperties, run_id)
+
+
+def test_membrane_test_measures_the_neuron_as_it_was_run() -> None:
+    """A leak override changes the input resistance the test measures."""
+    base_id, base = _stored(run_current_clamp(SQUID_GIANT_AXON, SUBTHRESHOLD_RESPONSE))
+    g_kl = next(ch.g_max for ch in base.neuron.channels if ch.name == "KL")
+    leaky_id, _ = _stored(
+        run_current_clamp(
+            SQUID_GIANT_AXON,
+            SUBTHRESHOLD_RESPONSE,
+            parameter_overrides={"g_KL": 4 * g_kl},
+        )
+    )
+
+    base_report = membrane_test(base_id)
+    leaky_report = membrane_test(leaky_id)
+
+    assert not isinstance(base_report, ToolError), base_report
+    assert not isinstance(leaky_report, ToolError), leaky_report
+    assert leaky_report.result.input_resistance < base_report.result.input_resistance
+
+
+def test_membrane_test_keeps_a_protocol_block_of_a_leak_channel() -> None:
+    """A run that blocked a leak channel is tested without it, with a note.
+
+    The Na+ Channel Activation preset blocks the K⁺ leak, and the squid axon
+    keeps its Na⁺ leak.
+    """
+    run_id, run = _stored(run_voltage_clamp(SQUID_GIANT_AXON, NA_CHANNEL_ACTIVATION))
+
+    report = membrane_test(run_id)
+
+    assert not isinstance(report, ToolError), report
+    assert report.result == run_membrane_test(run.neuron)
+    assert any("blocked KL" in note for note in report.notes)
+
+
+def test_membrane_test_names_a_protocol_block_that_left_no_leak() -> None:
+    """A block of a neuron's only leak channel is named in the error.
+
+    The thalamic relay neuron's only leak channel is the K⁺ leak, which the
+    Na+ Channel Activation preset blocks.
+    """
+    run_id, _ = _stored(run_voltage_clamp(THALAMIC_RELAY, NA_CHANNEL_ACTIVATION))
+
+    result = membrane_test(run_id)
+
+    assert isinstance(result, ToolError)
+    assert result.error == "incompatible_run"
+    assert "blocked KL" in result.message
 
 
 def _jsonable_report(report: Any) -> dict[str, Any]:

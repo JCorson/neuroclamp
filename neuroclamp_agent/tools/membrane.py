@@ -1,7 +1,9 @@
 """Tools that measure the membrane of a stored run's neuron.
 
 ``impedance`` analyzes a stored chirp run and returns its spectrum only when
-asked for, thinned to ``MAX_SPECTRUM_POINTS`` frequencies.
+asked for, thinned to ``MAX_SPECTRUM_POINTS`` frequencies.  ``membrane_test``
+runs the library's membrane test on the neuron of any stored run, which
+measures the passive membrane alone, as channel blockers would leave it.
 """
 
 import dataclasses
@@ -10,7 +12,9 @@ import numpy as np
 
 from neuroclamp.analysis import (
     ImpedanceProfile,
+    PassiveProperties,
     analyze_impedance,
+    run_membrane_test,
 )
 from neuroclamp.constants import FREQUENCY_RESPONSE
 
@@ -105,3 +109,53 @@ def impedance(
         )
     profile, spectrum_notes = _spectrum_trimmed(profile, spectrum)
     return AnalysisReport(record.summary.run_id, profile, (*notes, *spectrum_notes))
+
+
+def membrane_test(run_id: str) -> AnalysisReport[PassiveProperties] | ToolError:
+    """Measure the passive membrane of a run's neuron, as with channel blockers.
+
+    Every voltage-gated channel is removed, as TTX and TEA would block them,
+    and a small hyperpolarizing step is applied from the leak reversal
+    potential.  The result is the input resistance, time constant and
+    capacitance of the passive membrane of the neuron as it was run, with any
+    parameter overrides.  Any run of the neuron will do, in either clamp mode;
+    ``passive_properties`` instead measures the full model's response to one
+    of the run's own steps, voltage-gated currents included.  A leak channel
+    the run's protocol blocked stays blocked.
+
+    Args:
+        run_id: ID of any run of the neuron.
+
+    Returns:
+        The passive properties; or an error when the neuron has no leak
+        conductance to measure.
+    """
+    record = find_run(run_id)
+    if isinstance(record, ToolError):
+        return record
+    neuron = record.run.neuron
+    passive = [ch for ch in neuron.channels if not ch.gating_variables]
+    blocked = ", ".join(
+        ch.name for ch in passive if ch.name in record.summary.spec.blocked_channels
+    )
+    if not any(ch.g_max > 0 for ch in passive):
+        remedy = (
+            f"The run's protocol blocked {blocked}; run membrane_test on a run "
+            "without that block."
+            if blocked
+            else "Run the neuron with a nonzero leak conductance."
+        )
+        return ToolError(
+            "incompatible_run",
+            f"The neuron of run {record.summary.run_id!r} has no leak "
+            "conductance, so its input resistance is unbounded and the membrane "
+            f"test has nothing to measure.  {remedy}",
+        )
+    notes = list(record.summary.notes)
+    if blocked:
+        notes.append(
+            f"The run's protocol blocked {blocked}, and the test keeps that block."
+        )
+    return AnalysisReport(
+        record.summary.run_id, run_membrane_test(neuron), tuple(notes)
+    )

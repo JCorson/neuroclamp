@@ -1,5 +1,6 @@
 """Tests for the agent's analysis tools that need no simulation."""
 
+import dataclasses
 from collections.abc import Callable, Iterator
 from typing import Any, cast
 
@@ -17,6 +18,7 @@ from neuroclamp_agent.tools import (
     impedance,
     inactivation,
     iv_curve,
+    membrane_test,
     passive_properties,
     tau_v,
 )
@@ -73,6 +75,7 @@ _ALL_TOOLS: list[Callable[..., Any]] = [
     inactivation,
     tau_v,
     impedance,
+    membrane_test,
 ]
 
 
@@ -151,6 +154,29 @@ def test_impedance_of_a_step_run_suggests_the_chirp_preset() -> None:
     assert result.error == "incompatible_run"
     assert "Chirp" in result.message
     assert result.suggested_protocol_presets == (FREQUENCY_RESPONSE,)
+
+
+def test_membrane_test_of_a_neuron_without_leak_is_refused() -> None:
+    """A neuron with no leak conductance has an unbounded input resistance."""
+    registry = default_registry()
+    record = registry.get(_RUN_ID)
+    assert record is not None
+    neuron = record.run.neuron
+    no_leak = dataclasses.replace(
+        neuron,
+        channels=tuple(
+            ch if ch.gating_variables else dataclasses.replace(ch, g_max=0.0)
+            for ch in neuron.channels
+        ),
+    )
+    summary = dataclasses.replace(record.summary, run_id="no-leak")
+    registry.add(RunRecord(dataclasses.replace(record.run, neuron=no_leak), summary))
+
+    result = membrane_test("no-leak")
+
+    assert isinstance(result, ToolError)
+    assert result.error == "incompatible_run"
+    assert "no leak conductance" in result.message
 
 
 def test_incompatible_run_carries_the_library_message_and_presets() -> None:
