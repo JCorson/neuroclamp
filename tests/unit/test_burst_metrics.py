@@ -114,7 +114,7 @@ def test_no_spikes_returns_empty_result() -> None:
     assert result.mean_intra_burst_frequency is None
     assert result.mean_inter_burst_interval is None
     assert result.duty_cycle is None
-    assert result.isi_threshold_ms == pytest.approx(_DEFAULT_THRESHOLD_MS)
+    assert result.isi_threshold == pytest.approx(_DEFAULT_THRESHOLD_MS)
     assert result.threshold_method == "default-fixed"
 
 
@@ -221,7 +221,7 @@ def test_identical_isis_fall_back_to_default_threshold() -> None:
     ap = _make_ap_result(peak_times)
     result = analyze_bursts(ap, total_duration_ms=200.0)
     assert result.threshold_method == "default-fixed"
-    assert result.isi_threshold_ms == pytest.approx(_DEFAULT_THRESHOLD_MS)
+    assert result.isi_threshold == pytest.approx(_DEFAULT_THRESHOLD_MS)
     assert result.burst_count == 1
 
 
@@ -245,7 +245,7 @@ def test_default_threshold_used_when_few_isis() -> None:
     peak_times = [10.0, 20.0, 30.0]
     ap = _make_ap_result(peak_times)
     result = analyze_bursts(ap, total_duration_ms=200.0)
-    assert result.isi_threshold_ms == pytest.approx(_DEFAULT_THRESHOLD_MS)
+    assert result.isi_threshold == pytest.approx(_DEFAULT_THRESHOLD_MS)
     assert result.threshold_method == "default-fixed"
     assert result.burst_count == 1
 
@@ -259,7 +259,7 @@ def test_auto_histogram_threshold_detects_bimodal_distribution() -> None:
     ap = _make_ap_result(peak_times)
     result = analyze_bursts(ap, total_duration_ms=2000.0)
     assert result.threshold_method == "auto-histogram"
-    assert 5.0 < result.isi_threshold_ms < 200.0
+    assert 5.0 < result.isi_threshold < 200.0
 
 
 def test_unimodal_isis_fall_back_to_default() -> None:
@@ -276,7 +276,7 @@ def test_unimodal_isis_fall_back_to_default() -> None:
     ap = _make_ap_result(peak_times)
     result = analyze_bursts(ap, total_duration_ms=2000.0)
     assert result.threshold_method == "default-fixed"
-    assert result.isi_threshold_ms == pytest.approx(_DEFAULT_THRESHOLD_MS)
+    assert result.isi_threshold == pytest.approx(_DEFAULT_THRESHOLD_MS)
     assert result.burst_count == 0
     assert result.unburst_spike_count == ap.spike_count
 
@@ -297,7 +297,7 @@ def test_uniform_short_isis_group_as_one_burst_via_default_fixed() -> None:
     ap = _make_ap_result(peak_times)
     result = analyze_bursts(ap, total_duration_ms=500.0)
     assert result.threshold_method == "default-fixed"
-    assert result.isi_threshold_ms == pytest.approx(_DEFAULT_THRESHOLD_MS)
+    assert result.isi_threshold == pytest.approx(_DEFAULT_THRESHOLD_MS)
     assert result.burst_count == 1
     assert result.bursts[0].spike_count == 5
     assert result.unburst_spike_count == 0
@@ -372,7 +372,7 @@ def test_user_supplied_threshold_overrides_auto() -> None:
     ap = _make_ap_result(peak_times)
     result = analyze_bursts(ap, total_duration_ms=500.0, isi_threshold_ms=30.0)
     assert result.threshold_method == "user"
-    assert result.isi_threshold_ms == pytest.approx(30.0)
+    assert result.isi_threshold == pytest.approx(30.0)
 
 
 # ---------------------------------------------------------------------------

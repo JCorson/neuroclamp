@@ -58,7 +58,7 @@ def test_tau_v_integration_hh_neuron(hh_model):
 
     strong_steps = [p for p in tau_result.points if p.voltage_step >= 30.0]
     activated_taus = [
-        p.tau_activation_ms for p in strong_steps if p.tau_activation_ms is not None
+        p.tau_activation for p in strong_steps if p.tau_activation is not None
     ]
     # Strongly depolarized steps should produce convergent activation fits
     # for the rising phase of the K⁺-dominated total current.
@@ -109,5 +109,5 @@ def test_compute_tau_v_point_failed_sweep_does_not_break_pipeline():
         stim_start_ms=pre_ms,
         stim_end_ms=pre_ms + stim_ms,
     )
-    assert pt.tau_inactivation_ms is None
+    assert pt.tau_inactivation is None
     assert pt.inactivation_converged is False

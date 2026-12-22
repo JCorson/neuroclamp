@@ -350,7 +350,7 @@ def test_no_spikes_returns_empty_burst_result_on_simulation(
     analysis = analyze_bursts_from_result(result)
     assert analysis.burst_count == 0
     assert analysis.duty_cycle is None
-    assert analysis.isi_threshold_ms > 0.0
+    assert analysis.isi_threshold > 0.0
 
 
 def test_user_supplied_threshold_changes_grouping() -> None:

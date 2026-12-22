@@ -263,7 +263,7 @@ def test_serialize_burst_summary_always_emits_threshold_and_method() -> None:
         mean_intra_burst_frequency=None,
         mean_inter_burst_interval=None,
         duty_cycle=None,
-        isi_threshold_ms=12.0,
+        isi_threshold=12.0,
         threshold_method="default-fixed",
     )
     out = _serialize_burst_summary(result)

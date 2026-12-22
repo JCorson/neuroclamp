@@ -379,10 +379,10 @@ def test_recovers_profile_from_spike_free_segment() -> None:
         time, voltage, current, 0.0, _window_end(time), _F_START, _F_END
     )
 
-    assert result.analyzed_window_ms is not None
+    assert result.analyzed_window is not None
     # The recovered window covers everything past the spike + guard padding,
     # which on a 4000 ms trace is well over 3500 ms.
-    assert result.analyzed_window_ms > _DURATION_MS - 200.0
+    assert result.analyzed_window > _DURATION_MS - 200.0
     # ``f_start`` / ``f_end`` report the requested band; the actually-covered
     # band lives in ``frequencies``.
     assert result.f_start == _F_START

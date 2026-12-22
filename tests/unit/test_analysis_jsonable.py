@@ -160,7 +160,7 @@ def test_units_keep_case_and_micro_sign() -> None:
     """Millisiemens and milliseconds, and micromolar, keep distinct symbols."""
     gv = result_units(GVAnalysisResult)
     assert "mS/cm²" in _symbols(gv)
-    assert result_units(ExponentialFit)["tau_ms"] == "ms"
+    assert result_units(ExponentialFit)["tau"] == "ms"
     profile = result_units(ImpedanceProfile)
     assert profile["magnitude"] == "kΩ·cm²"
     assert profile["magnitude_mohm"] == "MΩ"
@@ -207,7 +207,7 @@ def test_properties_are_left_out() -> None:
 def test_failed_fit_residual_becomes_none() -> None:
     """A failed fit's infinite residual converts to ``None``."""
     fit = ExponentialFit(
-        amplitude=0.0, tau_ms=0.0, offset=0.0, converged=False, rss=math.inf
+        amplitude=0.0, tau=0.0, offset=0.0, converged=False, rss=math.inf
     )
     assert to_jsonable(fit)["rss"] is None
     assert result_units(ExponentialFit)["rss"] == "(µA/cm²)²"

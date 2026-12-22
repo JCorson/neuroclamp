@@ -188,11 +188,11 @@ class BurstAnalysisResult:
         duty_cycle: Fraction of the recording window spent inside a burst
             (``sum(burst.duration) / total_duration``).  ``None`` when no
             bursts were detected.
-        isi_threshold_ms: The inter-spike interval threshold (ms) used to
+        isi_threshold: The inter-spike interval threshold (ms) used to
             separate intra-burst ISIs from inter-burst gaps.  Always set,
             even when no bursts were detected, so downstream consumers can
             display the threshold that was applied.
-        threshold_method: How :attr:`isi_threshold_ms` was determined.  One
+        threshold_method: How :attr:`isi_threshold` was determined.  One
             of ``"auto-histogram"``, ``"default-fixed"``, or ``"user"``.
             ``"default-fixed"`` carries the tight-cluster intra-burst cap
             (12 ms): the grouper finds bursts whenever a contiguous run of
@@ -211,7 +211,7 @@ class BurstAnalysisResult:
     mean_intra_burst_frequency: float | None = dataclasses.field(metadata=HZ)
     mean_inter_burst_interval: float | None = dataclasses.field(metadata=MS)
     duty_cycle: float | None = dataclasses.field(metadata=UNITLESS)
-    isi_threshold_ms: float = dataclasses.field(metadata=MS)
+    isi_threshold: float = dataclasses.field(metadata=MS)
     threshold_method: str
 
 
@@ -438,7 +438,7 @@ def _empty_result(
         mean_intra_burst_frequency=None,
         mean_inter_burst_interval=None,
         duty_cycle=None,
-        isi_threshold_ms=isi_threshold_ms,
+        isi_threshold=isi_threshold_ms,
         threshold_method=threshold_method,
     )
 
@@ -600,7 +600,7 @@ def analyze_bursts(
             mean_intra_burst_frequency=None,
             mean_inter_burst_interval=None,
             duty_cycle=None,
-            isi_threshold_ms=threshold,
+            isi_threshold=threshold,
             threshold_method=method,
         )
 
@@ -636,7 +636,7 @@ def analyze_bursts(
         mean_intra_burst_frequency=mean_freq,
         mean_inter_burst_interval=mean_ibi,
         duty_cycle=duty_cycle,
-        isi_threshold_ms=threshold,
+        isi_threshold=threshold,
         threshold_method=method,
     )
 
