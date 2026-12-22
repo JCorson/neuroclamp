@@ -6,7 +6,7 @@ from typing import Any, cast
 import pytest
 
 from neuroclamp import Neuron, build_current_protocol
-from neuroclamp.constants import FI_CURVE, IV_CURVE
+from neuroclamp.constants import FI_CURVE, FREQUENCY_RESPONSE, IV_CURVE
 from neuroclamp_agent import ToolError, default_registry
 from neuroclamp_agent.registry import RunRecord
 from neuroclamp_agent.results import RunSpec, RunSummary
@@ -14,6 +14,7 @@ from neuroclamp_agent.tools import (
     fi_curve,
     gv_curve,
     hyperpolarization,
+    impedance,
     inactivation,
     iv_curve,
     passive_properties,
@@ -71,6 +72,7 @@ _ALL_TOOLS: list[Callable[..., Any]] = [
     gv_curve,
     inactivation,
     tau_v,
+    impedance,
 ]
 
 
@@ -131,6 +133,24 @@ def test_tau_v_rejects_a_flag_that_is_not_a_bool() -> None:
 
     assert isinstance(result, ToolError)
     assert result.error == "invalid_argument"
+
+
+def test_impedance_rejects_a_spectrum_flag_that_is_not_a_bool() -> None:
+    """``spectrum`` must be a bool."""
+    result = impedance(_RUN_ID, spectrum=cast(Any, 1))
+
+    assert isinstance(result, ToolError)
+    assert result.error == "invalid_argument"
+
+
+def test_impedance_of_a_step_run_suggests_the_chirp_preset() -> None:
+    """A run that is not a chirp is reported with the chirp preset."""
+    result = impedance(_RUN_ID)
+
+    assert isinstance(result, ToolError)
+    assert result.error == "incompatible_run"
+    assert "Chirp" in result.message
+    assert result.suggested_protocol_presets == (FREQUENCY_RESPONSE,)
 
 
 def test_incompatible_run_carries_the_library_message_and_presets() -> None:

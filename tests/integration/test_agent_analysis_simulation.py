@@ -8,10 +8,12 @@ import pytest
 
 from neuroclamp import ClampRun
 from neuroclamp.analysis import (
+    ImpedanceProfile,
     RunAPAnalysisResult,
     analyze_fi,
     analyze_gv,
     analyze_hyperpolarization,
+    analyze_impedance,
     analyze_inactivation,
     analyze_iv,
     analyze_passive_properties,
@@ -25,8 +27,11 @@ from neuroclamp.analysis import (
 from neuroclamp.analysis import to_jsonable as library_jsonable
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
+    CA1_PYRAMIDAL,
+    CORTICAL_PYRAMIDAL,
     FAST_SPIKING_INTERNEURON,
     FI_CURVE,
+    FREQUENCY_RESPONSE,
     HYPERPOLARIZATION_STEPS,
     IV_CURVE,
     NA_CHANNEL_ACTIVATION,
@@ -46,6 +51,7 @@ from neuroclamp_agent import (
     fi_curve,
     gv_curve,
     hyperpolarization,
+    impedance,
     inactivation,
     iv_curve,
     passive_properties,
@@ -56,6 +62,7 @@ from neuroclamp_agent import (
     to_jsonable,
     trace_summary,
 )
+from neuroclamp_agent._limits import MAX_SPECTRUM_POINTS
 
 _NEURONS = [FAST_SPIKING_INTERNEURON, THALAMIC_RELAY]
 
@@ -326,6 +333,52 @@ def test_trace_summary_uses_millivolts_for_a_voltage_clamp_stimulus() -> None:
         ("Itotal", "µA/cm²"),
         ("stimulus", "mV"),
     ]
+
+
+@pytest.mark.parametrize("neuron", [CA1_PYRAMIDAL, CORTICAL_PYRAMIDAL])
+def test_impedance_matches_the_library(neuron: str) -> None:
+    """The report holds the library's profile, its spectrum only when asked.
+
+    CA1 pyramidal cells resonate in the theta band and cortical pyramidal
+    cells do not, so the two cover a profile with and without a resonance.
+
+    Args:
+        neuron: Neuron preset name.
+    """
+    run_id, run = _stored(run_current_clamp(neuron, FREQUENCY_RESPONSE))
+    expected = library_jsonable(analyze_impedance(run))
+
+    _check(
+        impedance(run_id, spectrum=True), {"result": expected}, ImpedanceProfile, run_id
+    )
+    default = _jsonable_report(impedance(run_id))
+
+    spectra = ("frequencies", "magnitude", "phase", "magnitude_mohm")
+    assert {k: v for k, v in default["result"].items() if k not in spectra} == {
+        k: v for k, v in expected.items() if k not in spectra
+    }
+    assert default["result"]["frequencies"] == []
+    assert any("spectrum" in note for note in default["notes"])
+
+
+def test_impedance_spectrum_of_a_long_chirp_is_thinned() -> None:
+    """A long chirp's spectrum is cut to the cap, keeping both band edges."""
+    run_id, run = _stored(
+        run_current_clamp(CA1_PYRAMIDAL, FREQUENCY_RESPONSE, stimulus_duration=5000.0)
+    )
+    profile = analyze_impedance(run)
+    assert len(profile.frequencies) > MAX_SPECTRUM_POINTS
+
+    report = impedance(run_id, spectrum=True)
+
+    assert not isinstance(report, ToolError), report
+    frequencies = report.result.frequencies
+    assert len(frequencies) == MAX_SPECTRUM_POINTS
+    assert frequencies[0] == profile.frequencies[0]
+    assert frequencies[-1] == profile.frequencies[-1]
+    assert len(report.result.magnitude) == len(report.result.phase) == len(frequencies)
+    assert report.result.max_impedance == profile.max_impedance
+    assert any("thinned" in note for note in report.notes)
 
 
 def _jsonable_report(report: Any) -> dict[str, Any]:
