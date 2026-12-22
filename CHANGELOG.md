@@ -263,8 +263,8 @@ listed under **Changed** or **Removed**.
   curve with no firing rates.
 - In the web app, the AP summary of a family of only hyperpolarizing current
   steps with rebound spikes shows "—" for the rheobase. It showed
-  "undefined µA/cm²". A missing AP summary value, such as a rheobase that
-  cannot be measured, now shows "—" without its unit.
+  "undefined µA/cm²". A missing AP summary value, such as a rheobase or a
+  half-width that cannot be measured, shows "—" without a unit.
 
 ### Security
 

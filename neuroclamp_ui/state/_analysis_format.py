@@ -607,10 +607,9 @@ def _compute_cc_multi_sweep_analysis(
     When every step is negative, the sag and rebound analysis of
     :func:`neuroclamp.analyze_hyperpolarization` is given in place of the F-I
     curve, which is not meaningful for negative currents.  Only the F-I curve
-    gives a rheobase; without one (hyperpolarizing steps, a protocol that is
-    not a step family, or an analysis that rejects the run, such as one whose
-    step has no duration) the rheobase is an em-dash and the rejected
-    analysis's data is empty.
+    gives a rheobase; without one (hyperpolarizing steps, or an analysis that
+    rejects the run, such as one whose step has no duration) the rheobase is
+    an em-dash and the rejected analysis's data is empty.
 
     Args:
         run: A current-clamp run with two or more sweeps.
