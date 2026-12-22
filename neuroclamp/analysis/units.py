@@ -6,7 +6,8 @@ as ``SpikeMetrics.peak_voltage`` is declared as
 ``dataclasses.field(metadata=MV)``, and its unit is read back with
 ``dataclasses.fields(SpikeMetrics)``. An empty unit (``""``) marks a count or
 a dimensionless ratio. Fields that are not numbers (flags, labels and nested
-records) declare no unit.
+records) declare no unit. The unit constants, such as ``MV`` and ``MS``, can
+declare the units of any other dataclass in the same way.
 
 :func:`to_jsonable` converts a result to builtin values that ``json.dumps``
 accepts, and :func:`result_units` gives the units of a result type's fields
@@ -27,7 +28,8 @@ from typing import Any
 
 import numpy as np
 
-#: Every unit symbol the analysis results declare, besides ``""``.
+#: Every unit symbol that the analysis results and the records of
+#: ``neuroclamp_agent`` declare, besides ``""``.
 _UNIT_SYMBOLS: frozenset[str] = frozenset(
     {
         "mV",
@@ -42,6 +44,9 @@ _UNIT_SYMBOLS: frozenset[str] = frozenset(
         "pF",
         "cm²",
         "µM",
+        "mM",
+        "K",
+        "mM/(µA/cm²·ms)",
         "deg",
     }
 )
@@ -90,6 +95,13 @@ PF = _unit("pF")
 CM2 = _unit("cm²")
 #: Micromolar.
 UM = _unit("µM")
+#: Millimolar.
+MM = _unit("mM")
+#: Kelvin.
+KELVIN = _unit("K")
+#: Calcium conversion factor, millimolar per microampere per square centimeter
+#: and millisecond.
+MM_PER_UA_PER_CM2_MS = _unit("mM/(µA/cm²·ms)")
 #: Degrees of phase.
 DEG = _unit("deg")
 #: A count or a dimensionless ratio.

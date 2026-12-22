@@ -39,9 +39,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from neuroclamp.analysis._run_checks import _require_step_family
-from neuroclamp.analysis._units import MV, UA_PER_CM2, UNITLESS
 from neuroclamp.analysis.ap_metrics import APAnalysisResult, _count_spikes_before
 from neuroclamp.analysis.run_spikes import RunAPAnalysisResult, _every_sweep_aps
+from neuroclamp.analysis.units import MV, UA_PER_CM2, UNITLESS
 
 if TYPE_CHECKING:
     from neuroclamp.runs import ClampRun

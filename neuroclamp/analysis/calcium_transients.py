@@ -29,7 +29,7 @@ import numpy as np
 from scipy.optimize import curve_fit
 from scipy.signal import find_peaks
 
-from neuroclamp.analysis._units import MS, UM, UNITLESS
+from neuroclamp.analysis.units import MS, UM, UNITLESS
 
 if TYPE_CHECKING:
     from neuroclamp.clamp_simulations import SimulationResult

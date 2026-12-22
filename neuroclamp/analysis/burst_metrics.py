@@ -46,11 +46,11 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from neuroclamp.analysis._units import HZ, MS, UNITLESS
 from neuroclamp.analysis.ap_metrics import (
     APAnalysisResult,
     analyze_aps_from_result,
 )
+from neuroclamp.analysis.units import HZ, MS, UNITLESS
 
 if TYPE_CHECKING:
     from neuroclamp.clamp_simulations import SimulationResult

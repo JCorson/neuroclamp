@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import dataclasses
 
-from neuroclamp.analysis._units import HZ, UNITLESS
 from neuroclamp.analysis.ap_metrics import APAnalysisResult
+from neuroclamp.analysis.units import HZ, UNITLESS
 
 
 @dataclasses.dataclass(frozen=True)

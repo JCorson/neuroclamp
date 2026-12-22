@@ -29,9 +29,9 @@ def _record(run_id: str, samples: int = 4) -> RunRecord:
         protocol_params={},
         blocked_channels=(),
         noise_seed=None,
-        sampling_frequency_hz=40_000.0,
-        initial_voltage_mv=-65.0,
-        initial_ca_i_mm=None,
+        sampling_frequency=40_000.0,
+        initial_voltage=-65.0,
+        initial_ca_i=None,
         neuroclamp_version="0",
     )
     summary = RunSummary(run_id, 1, 0.1, (), spec, ())
@@ -114,9 +114,8 @@ def test_new_run_ids_are_short_and_distinct() -> None:
     assert {len(run_id) for run_id in ids} == {8}
 
 
-def test_to_jsonable_rejects_non_finite_values() -> None:
-    """A NaN cannot reach a JSON result."""
+def test_to_jsonable_turns_non_finite_values_into_null() -> None:
+    """A NaN reaches a JSON result as ``None``."""
     summary = RunSummary("a", 1, float("nan"), (), _record("a").summary.spec, ())
 
-    with pytest.raises(ValueError):
-        to_jsonable(summary)
+    assert to_jsonable(summary)["duration"] is None

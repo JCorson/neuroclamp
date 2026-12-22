@@ -23,7 +23,7 @@ import numpy as np
 from scipy.optimize import curve_fit, least_squares
 
 from neuroclamp.analysis._run_checks import _require_step_run, _step_levels
-from neuroclamp.analysis._units import MS, MV, UA_PER_CM2, UA_PER_CM2_SQ
+from neuroclamp.analysis.units import MS, MV, UA_PER_CM2, UA_PER_CM2_SQ
 from neuroclamp.runs import ClampRun
 
 logger = logging.getLogger(__name__)

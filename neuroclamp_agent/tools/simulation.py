@@ -126,10 +126,10 @@ def _summarize_sweep(
         index=index,
         stimulus=level,
         spike_count=analyze_aps_from_result(result).spike_count if current else None,
-        v_min_mv=float(voltage.min()),
-        v_max_mv=float(voltage.max()),
-        i_total_min_ua_per_cm2=None if current else float(result["Itotal"].min()),
-        i_total_max_ua_per_cm2=None if current else float(result["Itotal"].max()),
+        v_min=float(voltage.min()),
+        v_max=float(voltage.max()),
+        i_total_min=None if current else float(result["Itotal"].min()),
+        i_total_max=None if current else float(result["Itotal"].max()),
     )
 
 
@@ -316,13 +316,21 @@ def _run(
             "Inject less current, or override conductances and capacitance less.",
         )
 
+    if clamp_mode == VOLTAGE_CLAMP and not np.all(np.isfinite(run.results["Itotal"])):
+        return ToolError(
+            "simulation_failed",
+            "The total ionic current is not finite, so the run has no usable "
+            "result. Override conductances and concentrations less, or use a "
+            "narrower range of command voltages.",
+        )
+
     cd = neuron.calcium_dynamics
     current = clamp_mode == CURRENT_CLAMP
     registry = default_registry()
     summary = RunSummary(
         run_id=registry.new_run_id(),
         sweep_count=run.protocol.n_sweeps,
-        duration_ms=params["pre_stimulus_duration"]
+        duration=params["pre_stimulus_duration"]
         + params["stimulus_duration"]
         + params["post_stimulus_duration"],
         sweeps=tuple(
@@ -340,11 +348,11 @@ def _run(
             protocol_params=params,
             blocked_channels=blocked,
             noise_seed=noise.get("seed"),
-            sampling_frequency_hz=float(SIM_SAMPLING_FREQ),
-            initial_voltage_mv=float(
+            sampling_frequency=float(SIM_SAMPLING_FREQ),
+            initial_voltage=float(
                 neuron.v_rest if current else run.protocol.stimulus[0, 0]
             ),
-            initial_ca_i_mm=None
+            initial_ca_i=None
             if not current or cd is None
             else float(cd.ca_rest if cd.ca_init is None else cd.ca_init),
             neuroclamp_version=_simulator_version(),

@@ -19,11 +19,11 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 
 from neuroclamp.analysis._run_checks import _require_protocol
-from neuroclamp.analysis._units import CM2, DEG, HZ, KOHM_CM2, MOHM, MS, UNITLESS
 from neuroclamp.analysis.passive_properties import (
     density_to_absolute_r_in,
     longest_subthreshold_run,
 )
+from neuroclamp.analysis.units import CM2, DEG, HZ, KOHM_CM2, MOHM, MS, UNITLESS
 from neuroclamp.protocols.clamp_protocol import ChirpProtocol
 
 if TYPE_CHECKING:

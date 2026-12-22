@@ -25,9 +25,9 @@ from neuroclamp.protocols import InactivationProtocol
 from neuroclamp.runs import ClampRun
 
 from ._run_checks import _require_protocol, _require_step_length, _require_sweeps
-from ._units import MV, UA_PER_CM2, UNITLESS
 from .gv_curve import BoltzmannFit, boltzmann
 from .iv_curve import IVAnalysisResult, _iv_points
+from .units import MV, UA_PER_CM2, UNITLESS
 
 logger = logging.getLogger(__name__)
 

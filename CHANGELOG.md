@@ -33,7 +33,8 @@ listed under **Changed** or **Removed**.
   `"Hz"`, or `""` for a count or ratio) as dataclass field metadata under the
   key `"unit"`. `result_units()` returns the units of a result type's fields,
   nested like the result, for example
-  `{"firing_rate": "Hz", "spikes": {"peak_voltage": "mV", ...}, ...}`.
+  `{"firing_rate": "Hz", "spikes": {"peak_voltage": "mV", ...}, ...}`. The
+  constants that declare the units are in `neuroclamp.analysis.units`.
 - `to_jsonable()` converts any analysis result to plain dicts, lists, numbers,
   strings and `None`, ready for `json.dumps(..., allow_nan=False)`. NaN and
   infinite values become `None`. Keys are the field names; send
@@ -61,6 +62,12 @@ listed under **Changed** or **Removed**.
 - The `neuroclamp_agent` package, installed with the `agent` extra: tool
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.
+  `to_jsonable()` converts a result to JSON with a top-level `"units"` block,
+  nested like the values, that gives the unit of each number (for example
+  `"mS/cm²"` or `"mV"`), including each protocol value and parameter override;
+  an overridable parameter names its unit in its own entry. Field names carry
+  no units, and NaN and infinite values become `null`. A voltage-clamp run
+  whose current is not finite returns a `simulation_failed` error.
 - `start_at_rest()`, `find_starting_point()` and `StartingPoint`: set a neuron to
   start a current-clamp run at its resting potential, as the web app does.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol
