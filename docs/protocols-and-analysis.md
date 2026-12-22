@@ -266,7 +266,7 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   profile of a current-clamp Chirp (ZAP) `ClampRun`, reading the chirp's
   window, its swept band and the neuron's membrane area from the run. When the
   response has spikes, it uses the longest spike-free segment and gives its
-  duration as `analyzed_window_ms`. It raises `ValueError`, saying why, when
+  duration as `analyzed_window`. It raises `ValueError`, saying why, when
   the run is not a Chirp run, the chirp's end frequency is not above its
   start, the chirp lasts less than 50 ms, a trace has NaN or infinite values,
   the cell fires throughout the chirp (no spike-free segment of at least

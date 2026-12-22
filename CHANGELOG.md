@@ -130,6 +130,17 @@ listed under **Changed** or **Removed**.
   `PassiveProperties`) are frozen, so assigning to a field raises
   `dataclasses.FrozenInstanceError`. Build a changed copy with
   `dataclasses.replace`.
+- **Breaking:** analysis result fields in milliseconds no longer end in `_ms`,
+  like the other result fields; `result_units()` gives their unit. Function
+  arguments such as `isi_threshold_ms` keep their names.
+  - `ExponentialFit.tau_ms` is now `tau`.
+  - `DoubleExponentialFit.tau_fast_ms` and `tau_slow_ms` are now `tau_fast` and
+    `tau_slow`.
+  - `TauVPoint.tau_activation_ms`, `tau_inactivation_ms` and
+    `tau_inactivation_slow_ms` are now `tau_activation`, `tau_inactivation` and
+    `tau_inactivation_slow`.
+  - `BurstAnalysisResult.isi_threshold_ms` is now `isi_threshold`.
+  - `ImpedanceProfile.analyzed_window_ms` is now `analyzed_window`.
 - **Breaking:** `build_current_protocol()`, `build_voltage_protocol()` and
   `build_protocol_from_preset()` return the protocol record for the protocol
   type instead of an array; the array is its `stimulus`. A Noise protocol built

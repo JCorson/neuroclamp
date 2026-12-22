@@ -319,7 +319,7 @@ def _serialize_burst_summary(
             result.mean_inter_burst_interval, ".1f"
         ),
         "duty_cycle": _fmt_optional(result.duty_cycle, ".3f"),
-        "isi_threshold_ms": f"{result.isi_threshold_ms:.1f}",
+        "isi_threshold_ms": f"{result.isi_threshold:.1f}",
         "threshold_method": result.threshold_method,
     }
 
@@ -430,7 +430,7 @@ def _compute_multi_sweep_burst_data(
     # every sweep agreed, otherwise a "mixed: ..." breakdown.  This avoids
     # silently masking auto/fixed disagreement that would happen if we just
     # picked one sweep's threshold as representative.
-    thresholds = [r.isi_threshold_ms for _, r in per_sweep_results]
+    thresholds = [r.isi_threshold for _, r in per_sweep_results]
     methods = [r.threshold_method for _, r in per_sweep_results]
     median_threshold = float(np.median(thresholds))
     unique_methods = sorted(set(methods))
@@ -532,9 +532,9 @@ def _compute_impedance_data(run: "neuroclamp.ClampRun") -> dict[str, Any]:
         "peak_impedance": _fmt_optional(peak, ".3g"),
         "units": units,
     }
-    if profile.analyzed_window_ms is not None and profile.frequencies:
+    if profile.analyzed_window is not None and profile.frequencies:
         result["caption"] = (
-            f"Computed from a {profile.analyzed_window_ms:.0f} ms spike-free "
+            f"Computed from a {profile.analyzed_window:.0f} ms spike-free "
             f"segment of the chirp ({profile.frequencies[0]:.1f}–"
             f"{profile.frequencies[-1]:.1f} Hz)."
         )

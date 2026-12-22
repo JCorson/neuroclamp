@@ -114,7 +114,7 @@ class ImpedanceProfile:
             analysis band.
         f_end: The chirp's end frequency in Hz, the upper edge of the analysis
             band.
-        analyzed_window_ms: ``None`` when the full chirp window was analyzed.
+        analyzed_window: ``None`` when the full chirp window was analyzed.
             Otherwise the duration in ms of the spike-free sub-window that was
             analyzed instead (the chirp contained spikes; impedance was
             recovered from the longest contiguous spike-free segment, which
@@ -136,7 +136,7 @@ class ImpedanceProfile:
     area_cm2: float | None = dataclasses.field(default=None, metadata=CM2)
     f_start: float = dataclasses.field(default=0.0, metadata=HZ)
     f_end: float = dataclasses.field(default=0.0, metadata=HZ)
-    analyzed_window_ms: float | None = dataclasses.field(default=None, metadata=MS)
+    analyzed_window: float | None = dataclasses.field(default=None, metadata=MS)
 
 
 def _half_power_crossing(
@@ -357,7 +357,7 @@ def analyze_impedance(run: ClampRun) -> ImpedanceProfile:
     are excluded: when the chirp's response contains spikes the analysis uses
     the longest contiguous spike-free sub-window.  A linear chirp's frequency
     changes with time, so the profile then covers only a sub-band of
-    ``[f_start, f_end]``, and :attr:`ImpedanceProfile.analyzed_window_ms` gives
+    ``[f_start, f_end]``, and :attr:`ImpedanceProfile.analyzed_window` gives
     the sub-window's duration.
 
     Example::
@@ -560,5 +560,5 @@ def _impedance_profile(
         area_cm2=area_cm2,
         f_start=float(f_start),
         f_end=float(f_end),
-        analyzed_window_ms=analyzed_window_ms,
+        analyzed_window=analyzed_window_ms,
     )

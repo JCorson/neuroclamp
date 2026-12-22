@@ -95,7 +95,7 @@ class ExponentialFit:
         amplitude: Pre-exponential coefficient ``A`` (µA/cm²).  Sign
             convention follows the chosen model (positive for
             ``single_exp_rise``, signed for ``single_exp_decay``).
-        tau_ms: Time constant τ in ms.
+        tau: Time constant τ in ms.
         offset: Baseline / asymptote ``C`` (µA/cm²).
         converged: ``True`` when ``scipy.optimize.curve_fit`` succeeded.
         rss: Residual sum of squares of the fit ((µA/cm²)²); used to compare
@@ -103,7 +103,7 @@ class ExponentialFit:
     """
 
     amplitude: float = dataclasses.field(metadata=UA_PER_CM2)
-    tau_ms: float = dataclasses.field(metadata=MS)
+    tau: float = dataclasses.field(metadata=MS)
     offset: float = dataclasses.field(metadata=UA_PER_CM2)
     converged: bool
     rss: float = dataclasses.field(metadata=UA_PER_CM2_SQ)
@@ -118,9 +118,9 @@ class DoubleExponentialFit:
 
     Attributes:
         amplitude_fast: Fast component pre-exponential (µA/cm²).
-        tau_fast_ms: Faster of the two time constants (ms).
+        tau_fast: Faster of the two time constants (ms).
         amplitude_slow: Slow component pre-exponential (µA/cm²).
-        tau_slow_ms: Slower of the two time constants (ms).
+        tau_slow: Slower of the two time constants (ms).
         offset: Baseline / asymptote ``C`` (µA/cm²).
         converged: ``True`` when the fit converged with amplitudes and
             offset inside their limits.
@@ -128,9 +128,9 @@ class DoubleExponentialFit:
     """
 
     amplitude_fast: float = dataclasses.field(metadata=UA_PER_CM2)
-    tau_fast_ms: float = dataclasses.field(metadata=MS)
+    tau_fast: float = dataclasses.field(metadata=MS)
     amplitude_slow: float = dataclasses.field(metadata=UA_PER_CM2)
-    tau_slow_ms: float = dataclasses.field(metadata=MS)
+    tau_slow: float = dataclasses.field(metadata=MS)
     offset: float = dataclasses.field(metadata=UA_PER_CM2)
     converged: bool
     rss: float = dataclasses.field(metadata=UA_PER_CM2_SQ)
@@ -148,12 +148,12 @@ class TauVPoint:
 
     Attributes:
         voltage_step: Command voltage applied during the step (mV).
-        tau_activation_ms: Time constant of the rising phase (ms), or
+        tau_activation: Time constant of the rising phase (ms), or
             ``None`` when no fit was produced.
-        tau_inactivation_ms: Fast time constant of the decaying phase
+        tau_inactivation: Fast time constant of the decaying phase
             (ms), or ``None``.  When ``inactivation_is_double`` is ``True``,
             this is the fast component of the double-exponential fit.
-        tau_inactivation_slow_ms: Slow time constant of the decaying phase
+        tau_inactivation_slow: Slow time constant of the decaying phase
             (ms).  Populated only when ``inactivation_is_double`` is ``True``.
         activation_converged: ``True`` when the activation fit succeeded.
         inactivation_converged: ``True`` when the inactivation fit succeeded.
@@ -162,9 +162,9 @@ class TauVPoint:
     """
 
     voltage_step: float = dataclasses.field(metadata=MV)
-    tau_activation_ms: float | None = dataclasses.field(metadata=MS)
-    tau_inactivation_ms: float | None = dataclasses.field(metadata=MS)
-    tau_inactivation_slow_ms: float | None = dataclasses.field(metadata=MS)
+    tau_activation: float | None = dataclasses.field(metadata=MS)
+    tau_inactivation: float | None = dataclasses.field(metadata=MS)
+    tau_inactivation_slow: float | None = dataclasses.field(metadata=MS)
     activation_converged: bool
     inactivation_converged: bool
     inactivation_is_double: bool
@@ -190,7 +190,7 @@ class TauVAnalysisResult:
     @property
     def tau_activation_values(self) -> list[float | None]:
         """Activation τ (ms) at each voltage step (``None`` for skipped/failed fits)."""
-        return [p.tau_activation_ms for p in self.points]
+        return [p.tau_activation for p in self.points]
 
     @property
     def tau_inactivation_values(self) -> list[float | None]:
@@ -200,12 +200,12 @@ class TauVAnalysisResult:
         fast component; the slow component is in
         :attr:`tau_inactivation_slow_values`.
         """
-        return [p.tau_inactivation_ms for p in self.points]
+        return [p.tau_inactivation for p in self.points]
 
     @property
     def tau_inactivation_slow_values(self) -> list[float | None]:
         """Slow inactivation τ (ms) at each step where a double-exp fit was accepted."""
-        return [p.tau_inactivation_slow_ms for p in self.points]
+        return [p.tau_inactivation_slow for p in self.points]
 
 
 def single_exp_rise(
@@ -544,7 +544,7 @@ def _fit_single_exp(
         logger.debug("single-exp fit failed: %s", exc)
         return ExponentialFit(
             amplitude=0.0,
-            tau_ms=0.0,
+            tau=0.0,
             offset=0.0,
             converged=False,
             rss=float("inf"),
@@ -553,7 +553,7 @@ def _fit_single_exp(
     rss = float(np.sum(residuals * residuals))
     return ExponentialFit(
         amplitude=float(popt[0]),
-        tau_ms=float(popt[1]),
+        tau=float(popt[1]),
         offset=float(popt[2]),
         converged=True,
         rss=rss,
@@ -569,9 +569,9 @@ def _failed_double_fit() -> DoubleExponentialFit:
     """
     return DoubleExponentialFit(
         amplitude_fast=0.0,
-        tau_fast_ms=0.0,
+        tau_fast=0.0,
         amplitude_slow=0.0,
-        tau_slow_ms=0.0,
+        tau_slow=0.0,
         offset=0.0,
         converged=False,
         rss=float("inf"),
@@ -601,7 +601,7 @@ def _fit_double_exp_decay(
     stops without converging, when the result is not finite, or when an
     amplitude exceeds ``amplitude_limit`` in magnitude or the offset leaves
     ``offset_bounds``; those limits keep the solution physically plausible
-    for the window.  On success ``tau_fast_ms <= tau_slow_ms``, with the
+    for the window.  On success ``tau_fast <= tau_slow``, with the
     amplitudes ordered to match.
 
     Args:
@@ -674,9 +674,9 @@ def _fit_double_exp_decay(
         amp_fast, tau_fast, amp_slow, tau_slow = a2, tau2, a1, tau1
     return DoubleExponentialFit(
         amplitude_fast=amp_fast,
-        tau_fast_ms=tau_fast,
+        tau_fast=tau_fast,
         amplitude_slow=amp_slow,
-        tau_slow_ms=tau_slow,
+        tau_slow=tau_slow,
         offset=c,
         converged=True,
         rss=rss,
@@ -718,7 +718,7 @@ def compute_tau_v_point(
         stim_start_ms: Start of the stimulus window in ms.
         stim_end_ms: End of the stimulus window in ms.
         fit_inactivation: When ``False``, skip the inactivation fit entirely
-            and report ``tau_inactivation_ms=None``.
+            and report ``tau_inactivation=None``.
 
     Returns:
         A :class:`TauVPoint` with the activation and (optional) inactivation
@@ -730,9 +730,9 @@ def compute_tau_v_point(
     if i_win.size < _MIN_FIT_POINTS or stim_duration <= 0.0:
         return TauVPoint(
             voltage_step=voltage_step,
-            tau_activation_ms=None,
-            tau_inactivation_ms=None,
-            tau_inactivation_slow_ms=None,
+            tau_activation=None,
+            tau_inactivation=None,
+            tau_inactivation_slow=None,
             activation_converged=False,
             inactivation_converged=False,
             inactivation_is_double=False,
@@ -776,8 +776,8 @@ def compute_tau_v_point(
         fit = _fit_single_exp(
             single_exp_rise, _single_exp_rise_jac, t_act, i_act, p0, bounds
         )
-        if fit.converged and not _tau_is_bound_pinned(fit.tau_ms):
-            tau_act = fit.tau_ms
+        if fit.converged and not _tau_is_bound_pinned(fit.tau):
+            tau_act = fit.tau
             activation_converged = True
 
     # ---- inactivation fit ---------------------------------------------- #
@@ -807,8 +807,8 @@ def compute_tau_v_point(
                 single_exp_decay, _single_exp_decay_jac, t_inact, i_inact, p0, bounds
             )
 
-            if single_fit.converged and not _tau_is_bound_pinned(single_fit.tau_ms):
-                tau_inact = single_fit.tau_ms
+            if single_fit.converged and not _tau_is_bound_pinned(single_fit.tau):
+                tau_inact = single_fit.tau
                 inactivation_converged = True
 
                 # Try double-exp; accept only if it clearly improves the fit
@@ -820,8 +820,8 @@ def compute_tau_v_point(
                 sample_interval = float(t_inact[1] - t_inact[0])
                 double_floor = max(_TAU_FLOOR_MS, sample_interval)
                 double_lo_reject = double_floor * (1.0 + _TAU_BOUND_REJECT_FRACTION)
-                tau_fast_seed = max(_TAU_FLOOR_MS * 10.0, single_fit.tau_ms / 3.0)
-                tau_slow_seed = min(tau_max / 2.0, single_fit.tau_ms * 3.0)
+                tau_fast_seed = max(_TAU_FLOOR_MS * 10.0, single_fit.tau / 3.0)
+                tau_slow_seed = min(tau_max / 2.0, single_fit.tau * 3.0)
                 if tau_slow_seed <= tau_fast_seed:
                     tau_slow_seed = min(tau_max / 2.0, tau_fast_seed * 3.0)
                 double_fit = _fit_double_exp_decay(
@@ -834,8 +834,8 @@ def compute_tau_v_point(
                 )
                 if double_fit.converged and single_fit.rss > 0.0:
                     rss_drop = (single_fit.rss - double_fit.rss) / single_fit.rss
-                    tau_fast = double_fit.tau_fast_ms
-                    tau_slow = double_fit.tau_slow_ms
+                    tau_fast = double_fit.tau_fast
+                    tau_slow = double_fit.tau_slow
                     if (
                         rss_drop >= _DOUBLE_FIT_IMPROVEMENT
                         and tau_fast > double_lo_reject
@@ -848,9 +848,9 @@ def compute_tau_v_point(
 
     return TauVPoint(
         voltage_step=voltage_step,
-        tau_activation_ms=tau_act,
-        tau_inactivation_ms=tau_inact,
-        tau_inactivation_slow_ms=tau_inact_slow,
+        tau_activation=tau_act,
+        tau_inactivation=tau_inact,
+        tau_inactivation_slow=tau_inact_slow,
         activation_converged=activation_converged,
         inactivation_converged=inactivation_converged,
         inactivation_is_double=is_double,

@@ -246,7 +246,7 @@ def test_single_exp_fits_match_finite_difference_fit():
         reference, _ = curve_fit(model, t, y, p0=p0, bounds=bounds, maxfev=_MAXFEV)
         fit = _fit_single_exp(model, jac, t, y, p0, bounds)
         assert fit.converged is True
-        assert fit.tau_ms == pytest.approx(reference[1], rel=1e-5)
+        assert fit.tau == pytest.approx(reference[1], rel=1e-5)
         assert fit.amplitude == pytest.approx(reference[0], rel=1e-5)
         assert fit.offset == pytest.approx(reference[2], rel=1e-5, abs=1e-8)
 
@@ -298,8 +298,8 @@ def test_double_exp_fit_matches_full_parameter_curve_fit():
     )
     fit = _fit_double(t, y, tau_seed=(1.0, 20.0))
     assert fit.converged is True
-    assert fit.tau_fast_ms == pytest.approx(tau_fast, rel=1e-5)
-    assert fit.tau_slow_ms == pytest.approx(tau_slow, rel=1e-5)
+    assert fit.tau_fast == pytest.approx(tau_fast, rel=1e-5)
+    assert fit.tau_slow == pytest.approx(tau_slow, rel=1e-5)
     assert fit.amplitude_fast == pytest.approx(amp_fast, rel=1e-5)
     assert fit.amplitude_slow == pytest.approx(amp_slow, rel=1e-5)
     assert fit.offset == pytest.approx(reference[4], rel=1e-5, abs=1e-8)
@@ -313,8 +313,8 @@ def test_double_exp_fit_resolves_closely_spaced_taus():
     y = np.asarray(double_exp_decay(t, -5.0, 3.0, -4.0, 9.0, 0.2))
     fit = _fit_double(t, y, tau_seed=(1.5, 13.0))
     assert fit.converged is True
-    assert fit.tau_fast_ms == pytest.approx(3.0, rel=1e-4)
-    assert fit.tau_slow_ms == pytest.approx(9.0, rel=1e-4)
+    assert fit.tau_fast == pytest.approx(3.0, rel=1e-4)
+    assert fit.tau_slow == pytest.approx(9.0, rel=1e-4)
     assert fit.amplitude_fast == pytest.approx(-5.0, rel=1e-4)
     assert fit.amplitude_slow == pytest.approx(-4.0, rel=1e-4)
     assert fit.offset == pytest.approx(0.2, abs=1e-4)
@@ -326,8 +326,8 @@ def test_double_exp_fit_orders_components_when_seeds_are_reversed():
     y = np.asarray(double_exp_decay(t, -7.0, 1.0, -2.0, 15.0, 0.0))
     fit = _fit_double(t, y, tau_seed=(20.0, 0.5))
     assert fit.converged is True
-    assert fit.tau_fast_ms == pytest.approx(1.0, rel=1e-4)
-    assert fit.tau_slow_ms == pytest.approx(15.0, rel=1e-4)
+    assert fit.tau_fast == pytest.approx(1.0, rel=1e-4)
+    assert fit.tau_slow == pytest.approx(15.0, rel=1e-4)
     assert fit.amplitude_fast == pytest.approx(-7.0, rel=1e-4)
     assert fit.amplitude_slow == pytest.approx(-2.0, rel=1e-4)
 
@@ -483,8 +483,8 @@ def test_compute_tau_v_point_recovers_known_activation_tau():
         stim_end_ms=105.0,
     )
     assert pt.activation_converged is True
-    assert pt.tau_activation_ms is not None
-    assert pt.tau_activation_ms == pytest.approx(rise_tau, rel=0.05)
+    assert pt.tau_activation is not None
+    assert pt.tau_activation == pytest.approx(rise_tau, rel=0.05)
 
 
 def test_compute_tau_v_point_recovers_known_inactivation_tau():
@@ -504,8 +504,8 @@ def test_compute_tau_v_point_recovers_known_inactivation_tau():
         stim_end_ms=105.0,
     )
     assert pt.inactivation_converged is True
-    assert pt.tau_inactivation_ms is not None
-    assert pt.tau_inactivation_ms == pytest.approx(decay_tau, rel=0.05)
+    assert pt.tau_inactivation is not None
+    assert pt.tau_inactivation == pytest.approx(decay_tau, rel=0.05)
     assert pt.inactivation_is_double is False
 
 
@@ -522,7 +522,7 @@ def test_compute_tau_v_point_voltage_step_preserved():
 
 
 def test_compute_tau_v_point_no_inactivation_returns_none():
-    """Sustained current (peak ≈ end value) yields tau_inactivation_ms is None."""
+    """Sustained current (peak ≈ end value) yields tau_inactivation is None."""
     # decay_amp=0 makes the post-peak trace flat → no inactivation phase
     t, i = _make_synth_sweep(
         rise_amp=-10.0,
@@ -532,7 +532,7 @@ def test_compute_tau_v_point_no_inactivation_returns_none():
         rise_window_ms=5.0,
     )
     pt = compute_tau_v_point(t, i, -20.0, 5.0, 105.0)
-    assert pt.tau_inactivation_ms is None
+    assert pt.tau_inactivation is None
     assert pt.inactivation_converged is False
 
 
@@ -548,8 +548,8 @@ def test_compute_tau_v_point_window_too_short_returns_none_taus():
         stim_start_ms=0.50,
         stim_end_ms=0.55,
     )
-    assert pt.tau_activation_ms is None
-    assert pt.tau_inactivation_ms is None
+    assert pt.tau_activation is None
+    assert pt.tau_inactivation is None
     assert pt.activation_converged is False
     assert pt.inactivation_converged is False
 
@@ -560,14 +560,14 @@ def test_compute_tau_v_point_handles_constant_current_gracefully():
     i = np.full_like(t, -5.0)
     pt = compute_tau_v_point(t, i, -20.0, 5.0, 95.0)
     # No activation rise, no inactivation drop → both None
-    assert pt.tau_activation_ms is None
+    assert pt.tau_activation is None
     assert pt.activation_converged is False
-    assert pt.tau_inactivation_ms is None
+    assert pt.tau_inactivation is None
     assert pt.inactivation_converged is False
 
 
 def test_compute_tau_v_point_fit_inactivation_false_skips_decay():
-    """fit_inactivation=False reports tau_inactivation_ms as None for clean decay."""
+    """fit_inactivation=False reports tau_inactivation as None for clean decay."""
     t, i = _make_synth_sweep(rise_tau=0.5, decay_tau=8.0)
     pt = compute_tau_v_point(
         time=t,
@@ -577,7 +577,7 @@ def test_compute_tau_v_point_fit_inactivation_false_skips_decay():
         stim_end_ms=105.0,
         fit_inactivation=False,
     )
-    assert pt.tau_inactivation_ms is None
+    assert pt.tau_inactivation is None
     assert pt.inactivation_converged is False
     assert pt.activation_converged is True
 
@@ -658,10 +658,10 @@ def test_compute_tau_v_point_double_exp_accepted_when_clearly_biexponential():
     pt = compute_tau_v_point(t, i, -20.0, 5.0, 305.0)
     assert pt.inactivation_converged is True
     assert pt.inactivation_is_double is True
-    assert pt.tau_inactivation_ms is not None
-    assert pt.tau_inactivation_slow_ms is not None
-    assert pt.tau_inactivation_ms == pytest.approx(2.0, rel=0.10)
-    assert pt.tau_inactivation_slow_ms == pytest.approx(30.0, rel=0.10)
+    assert pt.tau_inactivation is not None
+    assert pt.tau_inactivation_slow is not None
+    assert pt.tau_inactivation == pytest.approx(2.0, rel=0.10)
+    assert pt.tau_inactivation_slow == pytest.approx(30.0, rel=0.10)
 
 
 def test_compute_tau_v_point_resolves_a_fast_component_hidden_in_a_slow_decay():
@@ -675,8 +675,8 @@ def test_compute_tau_v_point_resolves_a_fast_component_hidden_in_a_slow_decay():
     )
     pt = compute_tau_v_point(t, i, -40.0, 5.0, 105.0)
     assert pt.inactivation_is_double is True
-    assert pt.tau_inactivation_ms == pytest.approx(1.65, rel=0.02)
-    assert pt.tau_inactivation_slow_ms == pytest.approx(14.3, rel=0.02)
+    assert pt.tau_inactivation == pytest.approx(1.65, rel=0.02)
+    assert pt.tau_inactivation_slow == pytest.approx(14.3, rel=0.02)
 
 
 def test_compute_tau_v_point_never_reports_a_sub_sample_time_constant():
@@ -698,10 +698,10 @@ def test_compute_tau_v_point_never_reports_a_sub_sample_time_constant():
     )
     pt = compute_tau_v_point(t, i, 40.0, 5.0, 25.0)
     assert pt.inactivation_converged is True
-    assert pt.tau_inactivation_ms is not None
+    assert pt.tau_inactivation is not None
     assert pt.inactivation_is_double is False
-    assert pt.tau_inactivation_ms > sample_interval
-    assert pt.tau_inactivation_ms == pytest.approx(0.15, rel=0.15)
+    assert pt.tau_inactivation > sample_interval
+    assert pt.tau_inactivation == pytest.approx(0.15, rel=0.15)
 
 
 def test_compute_tau_v_point_double_exp_rejected_when_marginal():
@@ -715,7 +715,7 @@ def test_compute_tau_v_point_double_exp_rejected_when_marginal():
     pt = compute_tau_v_point(t, i, -20.0, 5.0, 105.0)
     assert pt.inactivation_converged is True
     assert pt.inactivation_is_double is False
-    assert pt.tau_inactivation_slow_ms is None
+    assert pt.tau_inactivation_slow is None
 
 
 # ---------------------------------------------------------------------------
@@ -789,8 +789,8 @@ def test_analyze_tau_v_handles_mixed_success_and_failure():
     result = analyze_tau_v(make_vc_run(_tau_v_protocol(), trace))
 
     points_by_v = {p.voltage_step: p for p in result.points}
-    assert points_by_v[-20.0].tau_activation_ms is not None
-    assert points_by_v[-40.0].tau_inactivation_ms is None
+    assert points_by_v[-20.0].tau_activation is not None
+    assert points_by_v[-40.0].tau_inactivation is None
 
 
 def test_analyze_tau_v_fit_inactivation_false_skips_decay_fits():
