@@ -126,3 +126,17 @@ def _out_of_range(message: str) -> ToolError:
         The error.
     """
     return ToolError("out_of_range", message)
+
+
+#: Most spikes, inter-spike intervals or bursts a spike-analysis tool lists
+#: for one sweep when asked for per-sweep detail.  A spike record is about
+#: 250 bytes of JSON, so ten per sweep keeps the detail of a few sweeps to a
+#: few kilobytes; counts and means still cover every spike, and a caller that
+#: needs more of one sweep narrows the run to it.
+MAX_SPIKES_PER_SWEEP: int = 10
+
+#: Points a trace summary returns unless asked for another number.
+DEFAULT_TRACE_POINTS: int = 200
+
+#: Most points a trace summary returns.
+MAX_TRACE_POINTS: int = 500
