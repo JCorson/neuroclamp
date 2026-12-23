@@ -240,7 +240,26 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   h-infinity curve from a two-pulse Inactivation run: the peak inward current
   in the test pulse against each sweep's conditioning prepulse voltage.
 - **Bursting** — `analyze_bursts` detects bursts and reports `BurstMetrics`
-  (intra-burst rate, spikes per burst, burst duration).
+  (intra-burst rate, spikes per burst, burst duration). It takes the recording
+  window `recording_window_ms=(start, end)`, whose length is the duty-cycle
+  denominator, and optionally the stimulus window `stimulus_window_ms=(start,
+  end)`; `analyze_run_bursts` passes the protocol's. When the inter-spike
+  intervals have no bimodal split, a group of fast spikes is a burst only when
+  quiet sets it apart on both sides: the silence before its first spike and
+  after its last must each be at least 3.5 times its mean inter-spike
+  interval. At a recording edge the distance to the edge stands in for the
+  silence, and the end of the recording needs at least 30 ms, since a
+  recording can end mid-train. The end of the stimulus is an edge too: a group
+  that ends inside the stimulus window must end at least 3.5 mean intervals
+  (and 30 ms) before the stimulus does, so a train that stops when a step ends
+  is stimulus-driven, not a burst. The stimulus start is not an edge, since
+  low-threshold bursts begin just after a step starts. Steady tonic firing
+  therefore has no bursts. One limit remains: a step-driven train that stops
+  well before the step ends, such as one that enters depolarization block, can
+  still be reported when it is short. A threshold you supply or one found in a
+  bimodal split skips these checks.
+  `min_spikes_per_burst` must be at least 2, since a burst is defined by the
+  intervals between its spikes.
 - **Calcium transients** — `analyze_calcium_transients` detects calcium
   transients and fits their decay (for presets with calcium dynamics). Each
   transient is measured from the trough just before it, found after the

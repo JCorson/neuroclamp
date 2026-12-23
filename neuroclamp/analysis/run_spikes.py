@@ -353,8 +353,10 @@ def analyze_run_bursts(
     By default the sweep is the one with the most spikes; a tie goes to the
     later sweep, and when no sweep fires the last sweep is used. The whole
     sweep, from its first to its last sample, is the recording window for the
-    duty cycle and for the quiescence check on a terminating cluster. A sweep
-    with no spikes or one spike has no bursts; that is a result, not an error.
+    duty cycle and for the quiet checks on both sides of each cluster, and the
+    protocol's stimulus window marks where a train that the stimulus drives
+    ends. A sweep with no spikes or one spike has no bursts; that is a
+    result, not an error.
 
     Args:
         run: A current-clamp run.
@@ -364,7 +366,7 @@ def analyze_run_bursts(
             ``None`` to estimate it; see
             :func:`~neuroclamp.analysis.analyze_bursts`.
         min_spikes_per_burst: Minimum spike count for a group to count as a
-            burst.
+            burst; at least 2.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
         min_spike_height: Minimum peak voltage for a valid spike (mV).
 
@@ -372,8 +374,8 @@ def analyze_run_bursts(
         A :class:`RunBurstAnalysisResult`.
 
     Raises:
-        ValueError: If the run is not a current-clamp run, or ``sweep`` is
-            outside the run.
+        ValueError: If the run is not a current-clamp run, ``sweep`` is
+            outside the run, or ``min_spikes_per_burst`` is less than 2.
         TypeError: If ``sweep`` is not an integer.
     """
     _require_current_clamp(run, "analyze_run_bursts")
@@ -381,10 +383,10 @@ def analyze_run_bursts(
     duration_ms = run.protocol.duration_ms
     analysis = analyze_bursts(
         ap,
-        total_duration_ms=duration_ms,
+        recording_window_ms=(0.0, duration_ms),
+        stimulus_window_ms=run.protocol.stimulus_window_ms,
         isi_threshold_ms=isi_threshold_ms,
         min_spikes_per_burst=min_spikes_per_burst,
-        _trace_end_time_ms=duration_ms,
     )
     return RunBurstAnalysisResult(
         sweep_index=index, spike_count=ap.spike_count, analysis=analysis

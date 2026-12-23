@@ -492,14 +492,14 @@ async def test_trn_hyperpolarization_burst_via_ui_build_neuron() -> None:
         v_arr = np.asarray(result["voltage"])
         ap_result = neuroclamp.analyze_aps(time_arr, v_arr)
         analysis = neuroclamp.analyze_bursts(
-            ap_result, total_duration_ms=float(time_arr[-1] - time_arr[0])
+            ap_result,
+            recording_window_ms=(float(time_arr[0]), float(time_arr[-1])),
         )
 
-        # Pipeline smoke check on the UI burst path.  The default-fixed
-        # size cap (issue #290) reclassifies the full LTS rebound as tonic,
-        # so the rebound itself is pinned from the spike train below — a
-        # phenotype-matching cold-start cluster must not be allowed to mask
-        # a regression in _build_neuron propagation.
+        # Pipeline smoke check on the UI burst path.  The rebound itself is
+        # also pinned from the spike train below — a phenotype-matching
+        # cold-start cluster must not be allowed to mask a regression in
+        # _build_neuron propagation.
         assert analysis.burst_count >= 1, (
             f"UI-build-path sweep {sweep_idx}: expected analyze_bursts to "
             f"resolve ≥1 cluster, got burst_count={analysis.burst_count}, "
