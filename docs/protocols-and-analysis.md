@@ -160,8 +160,10 @@ held = neuroclamp.start_at_rest(neuron, protocol.holding_current)
 family = neuroclamp.simulate_current_clamp(held, protocol.stimulus)
 ```
 
-If the neuron still fires at that current, it has no stable resting state, and
-the run starts from the preset's voltage. `min_stimulus`, `max_stimulus`,
+If the neuron has no stable resting state at that current, for example because it
+still fires, the run starts from the preset's voltage. It also starts there when
+a positive current would make the neuron fire on its way to a stable voltage,
+such as a depolarization block. `min_stimulus`, `max_stimulus`,
 `step_levels` and the currents in the analysis results are the steps themselves,
 not the total current, so a rheobase measured with a hold is the current to add
 to it.

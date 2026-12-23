@@ -2,6 +2,7 @@
 
 import dataclasses
 import logging
+import math
 
 import pytest
 
@@ -174,3 +175,53 @@ def test_a_hold_does_not_change_the_start_without_one() -> None:
     neuron = NEURON_PRESETS[SQUID_GIANT_AXON]()
     held = find_starting_point(neuron, -2.0)
     assert held.v < find_starting_point(neuron).v
+
+
+@pytest.mark.parametrize(
+    ("preset_name", "hold", "expected"),
+    [(TRN, -3.0, -105.8), (CA1_PYRAMIDAL, -7.0, -107.6)],
+)
+def test_a_strong_hold_starts_below_the_unheld_search_range(
+    preset_name: str, hold: float, expected: float
+) -> None:
+    """A strong hyperpolarizing hold settles the cell below -100 mV.
+
+    Args:
+        preset_name: Name of a neuron preset.
+        hold: Holding current in µA/cm².
+        expected: Resting potential under that current in mV.
+    """
+    point = find_starting_point(NEURON_PRESETS[preset_name](), hold)
+    assert point.stable
+    assert point.v == pytest.approx(expected, abs=0.2)
+
+
+def test_a_depolarizing_hold_does_not_start_in_depolarization_block() -> None:
+    """A cell that fires under the hold starts from its preset voltage.
+
+    At 6 µA/cm² the cortical cell's only stable voltage is a block near -25 mV,
+    which it does not reach from rest.
+    """
+    neuron = NEURON_PRESETS[CORTICAL_PYRAMIDAL]()
+    assert find_resting_equilibrium(neuron, holding_current=6.0).stable
+    assert not find_starting_point(neuron, 6.0).stable
+    assert start_at_rest(neuron, 6.0).v_rest == neuron.v_rest
+
+
+def test_a_subthreshold_depolarizing_hold_starts_settled() -> None:
+    """A cell that a weak depolarizing hold leaves silent starts at its held rest."""
+    neuron = NEURON_PRESETS[SQUID_GIANT_AXON]()
+    point = find_starting_point(neuron, 4.0)
+    assert point.stable
+    assert point.v == pytest.approx(-62.3, abs=0.1)
+
+
+@pytest.mark.parametrize("hold", [math.nan, math.inf, -math.inf])
+def test_a_non_finite_hold_is_rejected(hold: float) -> None:
+    """A hold that is not a finite number is an error, not a missing rest.
+
+    Args:
+        hold: A non-finite holding current.
+    """
+    with pytest.raises(ValueError, match="must be finite"):
+        find_starting_point(NEURON_PRESETS[STN](), hold)

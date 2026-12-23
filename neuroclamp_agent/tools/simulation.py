@@ -302,9 +302,9 @@ def _run(
         if not find_starting_point(neuron, hold).stable:
             held = f" at a holding current of {hold:g} µA/cm²" if hold else ""
             notes.append(
-                f"This neuron has no stable resting potential{held}, so the run "
-                f"started from {neuron.v_rest:g} mV and it may fire without a "
-                "stimulus."
+                f"The run started from {neuron.v_rest:g} mV, because no stable "
+                f"resting potential{held} was found that this neuron reaches "
+                "without firing. It may fire or drift without a stimulus."
             )
         neuron = start_at_rest(neuron, hold)
 

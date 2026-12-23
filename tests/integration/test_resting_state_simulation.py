@@ -19,6 +19,7 @@ from neuroclamp.constants import (
     SIM_SAMPLING_FREQ,
     SQUID_GIANT_AXON,
     STN,
+    TRN,
 )
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS
@@ -166,3 +167,18 @@ def test_input_resistance_under_a_hold_uses_the_step_amplitude() -> None:
         for hold in (0.0, -0.5)
     ]
     assert resistances[1] == pytest.approx(resistances[0], rel=0.25)
+
+
+def test_strongly_held_cell_is_settled_below_minus_100_mv() -> None:
+    """A TRN neuron held at -3 µA/cm² is flat before the step, near -106 mV."""
+    run = _held_run(TRN, -3.0, -0.5)
+    before = run.protocol.time_ms < run.protocol.stimulus_window_ms[0]
+    voltage = run.results["voltage"][:, before]
+    assert np.ptp(voltage) < 1e-3
+    assert voltage[0, 0] < -100.0
+
+
+def test_cell_that_fires_under_a_depolarizing_hold_is_not_started_silent() -> None:
+    """A cortical cell held at 6 µA/cm² fires before the step, as it does from rest."""
+    result = analyze_hyperpolarization(_held_run(CORTICAL_PYRAMIDAL, 6.0, -0.5))
+    assert result.fires_spontaneously

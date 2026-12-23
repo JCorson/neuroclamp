@@ -610,15 +610,15 @@ def _passive_sweep(
 
     Raises:
         TypeError: If ``sweep`` is a ``bool`` or not an integer.
-        ValueError: If ``sweep`` is out of range, injects no current or fires;
-            or, when ``sweep`` is ``None``, if no sweep injects current or
-            every sweep that does fires.
+        ValueError: If ``sweep`` is out of range, has a step of zero or fires;
+            or, when ``sweep`` is ``None``, if every step is zero or
+            every sweep with a nonzero step fires.
     """
     if sweep is not None:
         sweep = _check_sweep(run, sweep)
         if levels[sweep] == 0.0:
             raise ValueError(
-                f"Sweep {sweep} injects no current, so it has no passive response."
+                f"Sweep {sweep} has a step of 0 µA/cm², so it has no passive response."
             )
         if _disqualifying_spikes(run, sweep, levels[sweep], end_ms):
             when = "before its step ends" if levels[sweep] < 0.0 else "with its step"
@@ -634,7 +634,8 @@ def _passive_sweep(
     )
     if not candidates:
         raise ValueError(
-            "Every sweep of the run injects no current, so none has a passive response."
+            "Every sweep of the run has a step of 0 µA/cm², so none has a passive "
+            "response."
         )
     first_spikes: list[float] = []
     for index in candidates:

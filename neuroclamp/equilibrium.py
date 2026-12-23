@@ -365,11 +365,12 @@ def find_equilibria(
     step: float = 1.0,
     holding_current: float = 0.0,
 ) -> tuple[Equilibrium, ...]:
-    """Find every zero-current equilibrium of a neuron in a voltage range.
+    """Find every equilibrium of a neuron in a voltage range.
 
-    The total ionic current, with every gate and Ca²⁺ at its steady state
-    (as in :func:`find_coupled_equilibrium`), is sampled on a grid spanning
-    the range with a spacing of at most *step*.  Each grid interval over
+    An equilibrium is a voltage at which the total ionic current is zero, or
+    equals *holding_current*.  The current, with every gate and Ca²⁺ at its
+    steady state (as in :func:`find_coupled_equilibrium`), is sampled on a grid
+    spanning the range with a spacing of at most *step*.  Each grid interval over
     which the current changes sign is solved with Brent's method, and each
     root is checked with :func:`is_stable_equilibrium`.
 
@@ -455,7 +456,7 @@ def find_resting_equilibrium(
     step: float = 1.0,
     holding_current: float = 0.0,
 ) -> Equilibrium:
-    """Find the zero-current equilibrium that is the neuron's resting state.
+    """Find the equilibrium that is the neuron's resting state.
 
     Lists the equilibria with :func:`find_equilibria` and picks the one
     nearest ``neuron.v_rest`` among the stable ones.  When none is stable, as

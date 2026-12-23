@@ -477,7 +477,7 @@ def test_reports_a_numpy_sweep_index_as_a_plain_int(hh_model: Neuron) -> None:
 def test_rejects_a_given_sweep_without_current(hh_model: Neuron) -> None:
     """The zero-current sweep has no passive response to measure."""
     run = _rc_run(hh_model, _step_protocol(-2.0, 2.0))
-    with pytest.raises(ValueError, match="Sweep 2 injects no current"):
+    with pytest.raises(ValueError, match="Sweep 2 has a step of 0"):
         analyze_passive_properties(run, 2)
 
 
@@ -524,9 +524,9 @@ def test_rejects_a_step_that_is_too_short(hh_model: Neuron) -> None:
 
 
 def test_rejects_a_run_without_current(hh_model: Neuron) -> None:
-    """A run whose only sweep injects no current has nothing to measure."""
+    """A run whose only step is zero has nothing to measure."""
     run = _rc_run(hh_model, _step_protocol(0.0, 0.0))
-    with pytest.raises(ValueError, match="Every sweep of the run injects no current"):
+    with pytest.raises(ValueError, match="Every sweep of the run has a step of 0"):
         analyze_passive_properties(run)
 
 

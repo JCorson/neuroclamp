@@ -36,8 +36,8 @@ class FIPoint:
             protocol's holding current.
         spike_count: Number of spikes detected within the stimulus window.
         pre_stimulus_spike_count: Number of spikes that cross threshold before
-            the stimulus window. With no current injected before the step,
-            and a run that starts at rest, these are spontaneous.
+            the stimulus window. In a run that starts at rest, the neuron fires
+            these without a step: spontaneously, or under the holding current.
         mean_firing_rate: Mean firing rate in Hz (``1000 / mean_ISI``), or
             ``None`` when fewer than two spikes were detected.
         initial_firing_rate: Initial firing rate in Hz (``1000 / first_ISI``),
@@ -73,7 +73,7 @@ class FIAnalysisResult:
 
     @property
     def current_steps(self) -> list[float]:
-        """Injected current amplitudes in µA/cm², sorted ascending."""
+        """Step amplitudes in µA/cm², sorted ascending."""
         return [p.current_step for p in self.points]
 
     @property
@@ -151,7 +151,8 @@ def compute_fi_point(
     Args:
         ap_result: The spike analysis of the sweep, from
             :func:`~neuroclamp.analysis.analyze_aps`.
-        current_step: Injected current amplitude during the step (µA/cm²).
+        current_step: Amplitude of the current step (µA/cm²), relative to the
+            holding current.
         stim_start_ms: Start of the stimulus window in ms.
         stim_end_ms: End of the stimulus window in ms.
 

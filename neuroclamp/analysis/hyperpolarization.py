@@ -89,8 +89,8 @@ class SagPoint:
             mechanism-agnostic: spikes from ICaT de-inactivation, Ih overshoot,
             or HH anode-break excitation are all counted.
         pre_stimulus_spike_count: Number of spikes that cross threshold before
-            the step. With no current injected before the step, and a run that
-            starts at rest, these are spontaneous.
+            the step. In a run that starts at rest, the neuron fires these
+            without a step: spontaneously, or under the holding current.
     """
 
     current_step: float = dataclasses.field(metadata=UA_PER_CM2)
@@ -119,7 +119,7 @@ class HyperpolarizationAnalysisResult:
 
     @property
     def current_steps(self) -> list[float]:
-        """Injected current amplitudes (µA/cm²), most negative first."""
+        """Step amplitudes (µA/cm²), most negative first."""
         return [p.current_step for p in self.points]
 
     @property
@@ -199,7 +199,8 @@ def compute_sag_point(
         voltage: Membrane voltage array in mV, same length as ``time``.
         ap_result: The spike analysis of the sweep, from
             :func:`~neuroclamp.analysis.analyze_aps`.
-        current_step: Injected current amplitude during the step (µA/cm²).
+        current_step: Amplitude of the current step (µA/cm²), relative to the
+            holding current.
         stim_start_ms: Start of the current step in ms.
         stim_end_ms: End of the current step in ms.
         rebound_window_ms: Duration of the post-step window in which rebound
