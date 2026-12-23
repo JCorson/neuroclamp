@@ -22,7 +22,7 @@ from neuroclamp import (
     estimate_rheobase,
     resolve_protocol_preset,
     simulate_current_clamp,
-    start_at_rest,
+    starting_state,
     to_jsonable,
 )
 from neuroclamp.constants import (
@@ -48,9 +48,11 @@ def _simulate_preset_run(neuron_preset: str, protocol_preset: str) -> ClampRun:
     Returns:
         The run.
     """
-    neuron = start_at_rest(NEURON_PRESETS[neuron_preset]())
+    neuron = NEURON_PRESETS[neuron_preset]()
     protocol = build_protocol_from_preset(protocol_preset, neuron_preset)
-    results = simulate_current_clamp(neuron, protocol.stimulus)
+    results = simulate_current_clamp(
+        neuron, protocol.stimulus, initial_state=starting_state(neuron)
+    )
     return ClampRun(neuron=neuron, protocol=protocol, results=results)
 
 

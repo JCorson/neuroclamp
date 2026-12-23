@@ -8,48 +8,66 @@ import pytest
 pytest.importorskip("reflex")
 
 import neuroclamp  # noqa: E402
-from neuroclamp.constants import CURRENT_CLAMP, VOLTAGE_CLAMP  # noqa: E402
+from neuroclamp.constants import CURRENT_CLAMP, STN, VOLTAGE_CLAMP  # noqa: E402
 from neuroclamp_ui.state.simulation import _continuous_run  # noqa: E402
 
 _HH = "Squid Giant Axon (Classic HH)"
 
 
-@pytest.mark.parametrize(
-    ("mode", "stimulus", "fresh"),
-    [
-        (CURRENT_CLAMP, np.full(400, 5.0), neuroclamp.simulate_current_clamp),
-        (VOLTAGE_CLAMP, np.full(400, -20.0), neuroclamp.simulate_voltage_clamp),
-    ],
-)
-def test_first_iteration_runs_the_usual_simulation(mode, stimulus, fresh) -> None:
-    """Without a prior state, an iteration is an ordinary run of its clamp mode.
+def _step(clamp_mode: str) -> neuroclamp.ClampProtocol:
+    """Return a one-sweep Step protocol.
 
     Args:
-        mode: Clamp mode.
-        stimulus: Injected current or command voltage.
-        fresh: The library runner for that mode.
+        clamp_mode: Clamp mode of the protocol.
+
+    Returns:
+        A 5 µA/cm² current step or a step to -20 mV.
     """
+    if clamp_mode == CURRENT_CLAMP:
+        return neuroclamp.build_current_protocol(
+            "Step", min_stimulus=5.0, max_stimulus=5.0
+        )
+    return neuroclamp.build_voltage_protocol(
+        "Step", min_stimulus=-20.0, max_stimulus=-20.0
+    )
+
+
+def test_first_current_clamp_iteration_starts_at_rest_under_the_hold() -> None:
+    """Without a prior state, a held neuron starts settled at its held rest."""
+    neuron = neuroclamp.NEURON_PRESETS[STN]()
+    protocol = neuroclamp.build_current_protocol(
+        "Step", min_stimulus=0.0, max_stimulus=0.0, holding_current=-2.0
+    )
+    voltage = _continuous_run(neuron, protocol, protocol.stimulus[0], None)()["voltage"]
+    assert voltage[0] == neuroclamp.starting_state(neuron, -2.0).V
+    assert np.ptp(voltage) < 1e-3
+
+
+def test_first_voltage_clamp_iteration_is_an_ordinary_run() -> None:
+    """Without a prior state, voltage clamp starts at its first command voltage."""
     neuron = neuroclamp.NEURON_PRESETS[_HH]()
-    result = _continuous_run(mode, neuron, stimulus, None)()
-    np.testing.assert_array_equal(result, fresh(neuron, stimulus))
+    protocol = _step(VOLTAGE_CLAMP)
+    stimulus = protocol.stimulus[0]
+    np.testing.assert_array_equal(
+        _continuous_run(neuron, protocol, stimulus, None)(),
+        neuroclamp.simulate_voltage_clamp(neuron, stimulus),
+    )
 
 
-@pytest.mark.parametrize(
-    ("mode", "stimulus"),
-    [(CURRENT_CLAMP, np.full(400, 5.0)), (VOLTAGE_CLAMP, np.full(400, -20.0))],
-)
-def test_later_iterations_resume_where_the_previous_one_ended(mode, stimulus) -> None:
+@pytest.mark.parametrize("mode", [CURRENT_CLAMP, VOLTAGE_CLAMP])
+def test_later_iterations_resume_where_the_previous_one_ended(mode: str) -> None:
     """An iteration with a prior state starts from exactly that state.
 
     Args:
         mode: Clamp mode.
-        stimulus: Injected current or command voltage.
     """
     neuron = neuroclamp.NEURON_PRESETS[_HH]()
-    first = _continuous_run(mode, neuron, stimulus, None)()
+    protocol = _step(mode)
+    stimulus = protocol.stimulus[0]
+    first = _continuous_run(neuron, protocol, stimulus, None)()
     end = neuroclamp.final_state(first, neuron)
 
-    second = _continuous_run(mode, neuron, stimulus, end)()
+    second = _continuous_run(neuron, protocol, stimulus, end)()
 
     for name, value in end.gating.items():
         assert second[name][0] == pytest.approx(value)

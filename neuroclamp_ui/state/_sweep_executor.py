@@ -147,6 +147,31 @@ class _PhaseTimes:
     figure_ms: float = 0.0
 
 
+def _starting_state(
+    neuron: "neuroclamp.Neuron", protocol: "neuroclamp.ClampProtocol"
+) -> "neuroclamp.ClampState | None":
+    """Return the state a run of *protocol* starts from.
+
+    Args:
+        neuron: The neuron to simulate.
+        protocol: The protocol that is run.
+
+    Returns:
+        For current clamp, the neuron's resting state under the protocol's
+        holding current, if it has one (see :func:`neuroclamp.starting_state`).
+        For voltage clamp, ``None``: each sweep starts settled at its first
+        command voltage.
+    """
+    if protocol.clamp_mode != CURRENT_CLAMP:
+        return None
+    hold = (
+        protocol.holding_current
+        if isinstance(protocol, neuroclamp.CurrentStepProtocol)
+        else 0.0
+    )
+    return neuroclamp.starting_state(neuron, hold)
+
+
 def _compute_simulation(
     neuron: "neuroclamp.Neuron",
     protocol: "neuroclamp.ClampProtocol",
@@ -307,9 +332,14 @@ def _simulate_and_analyze(
         else neuroclamp.simulate_voltage_clamp
     )
     start = time.perf_counter()
-    results = simulate(neuron, np.stack([p for p, _ in protocols]))
+    initial_state = _starting_state(neuron, protocol)
+    results = simulate(
+        neuron, np.stack([p for p, _ in protocols]), initial_state=initial_state
+    )
     times.simulation_ms = (time.perf_counter() - start) * 1000.0
-    run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
+    run = neuroclamp.ClampRun(
+        neuron=neuron, protocol=protocol, results=results, initial_state=initial_state
+    )
 
     if len(protocols) > 1:
         new_sweeps: list[Sweep] = []

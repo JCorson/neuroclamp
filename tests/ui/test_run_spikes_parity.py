@@ -9,7 +9,7 @@ from neuroclamp import (
     analyze_run_aps,
     build_protocol_from_preset,
     simulate_current_clamp,
-    start_at_rest,
+    starting_state,
 )
 from neuroclamp.constants import CORTICAL_PYRAMIDAL, FI_CURVE
 from neuroclamp.presets import NEURON_PRESETS
@@ -25,9 +25,11 @@ from neuroclamp_ui.state._analysis_format import (  # noqa: E402
 
 def test_simulated_family_summary_formats_the_run_metrics() -> None:
     """A simulated F-I family's summary and spike rows show its pooled metrics."""
-    neuron = start_at_rest(NEURON_PRESETS[CORTICAL_PYRAMIDAL]())
+    neuron = NEURON_PRESETS[CORTICAL_PYRAMIDAL]()
     protocol = build_protocol_from_preset(FI_CURVE, CORTICAL_PYRAMIDAL)
-    results = simulate_current_clamp(neuron, protocol.stimulus)
+    results = simulate_current_clamp(
+        neuron, protocol.stimulus, initial_state=starting_state(neuron)
+    )
     run = ClampRun(neuron=neuron, protocol=protocol, results=results)
 
     data = _compute_cc_multi_sweep_analysis(run)

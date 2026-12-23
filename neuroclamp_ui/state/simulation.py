@@ -58,7 +58,11 @@ from neuroclamp_ui.state._figure_js import (
     _render_stored_traces_js,
     _render_sweep_highlight_js,
 )
-from neuroclamp_ui.state._sweep_executor import _compute_simulation, _SimResult
+from neuroclamp_ui.state._sweep_executor import (
+    _compute_simulation,
+    _SimResult,
+    _starting_state,
+)
 from neuroclamp_ui.state.analysis import AnalysisState
 from neuroclamp_ui.state.log import LogState
 from neuroclamp_ui.state.neuron import NeuronState
@@ -162,21 +166,22 @@ def _protocol_export_params(proto_st: "ProtocolState") -> dict[str, float]:
 
 
 def _continuous_run(
-    mode: str,
     neuron: neuroclamp.Neuron,
+    protocol: neuroclamp.ClampProtocol,
     stimulus: np.ndarray,
     prior_state: neuroclamp.ClampState | None,
 ) -> Callable[[], neuroclamp.SimulationResult]:
     """Return the simulation one continuous-mode iteration runs.
 
-    The first iteration (or one after a neuron change) starts each clamp mode
-    from its usual initial state; later ones resume from where the previous
+    The first iteration (or one after a neuron change) starts where an ordinary
+    run of the protocol does; later ones resume from where the previous
     iteration ended.
 
     Args:
-        mode: CURRENT_CLAMP or VOLTAGE_CLAMP.
         neuron: The neuron to simulate.
-        stimulus: Injected current (µA/cm²) or command voltage (mV).
+        protocol: The protocol that is run.
+        stimulus: The protocol's single sweep: injected current (µA/cm²) or
+            command voltage (mV).
         prior_state: State at the end of the previous iteration, or ``None`` to
             start fresh.
 
@@ -185,10 +190,11 @@ def _continuous_run(
     """
     run = (
         neuroclamp.simulate_current_clamp
-        if mode == CURRENT_CLAMP
+        if protocol.clamp_mode == CURRENT_CLAMP
         else neuroclamp.simulate_voltage_clamp
     )
-    return functools.partial(run, neuron, stimulus, initial_state=prior_state)
+    state = _starting_state(neuron, protocol) if prior_state is None else prior_state
+    return functools.partial(run, neuron, stimulus, initial_state=state)
 
 
 class SimulationState(rx.State):
@@ -665,6 +671,9 @@ class SimulationState(rx.State):
             protocol_type=ptype,
             protocol_params=protocol_params,
             sweep_labels=[s.label for s in self._current_sweeps],
+            initial_voltage=float(self._current_sweeps[0].voltage[0])
+            if mode == CURRENT_CLAMP
+            else None,
             continuous=continuous,
         )
         self._export_neuron_name = neuron_preset
@@ -796,7 +805,8 @@ class SimulationState(rx.State):
                     ptype = proto_st.protocol_type
                     neuron_st = await self.get_state(NeuronState)
                     neuron = neuron_st._build_neuron()
-                    stimulus = proto_st._build_protocol().stimulus[0]
+                    protocol = proto_st._build_protocol()
+                    stimulus = protocol.stimulus[0]
                     neuron_preset = neuron_st.active_neuron_type
                     protocol_preset = proto_st.active_protocol_preset
                     export_params = _protocol_export_params(proto_st)
@@ -846,7 +856,7 @@ class SimulationState(rx.State):
                 try:
                     result = await loop.run_in_executor(
                         None,
-                        _continuous_run(mode, neuron, stimulus, prior_state),
+                        _continuous_run(neuron, protocol, stimulus, prior_state),
                     )
                 except ValueError as exc:
                     logger.exception("Continuous simulation error: %s", exc)

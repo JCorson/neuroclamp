@@ -59,19 +59,21 @@ def _run_hyperpolarization_sweeps(
         A :class:`HyperpolarizationAnalysisResult` from the final multi-sweep run.
     """
     neuron = NEURON_PRESETS[preset_name]()
+    initial_state = None
     if blocked_channel is not None:
         assert blocked_channel in [c.name for c in neuron.channels]
         channels = tuple(
             dataclasses.replace(c, g_max=0.0) if c.name == blocked_channel else c
             for c in neuron.channels
         )
-        neuron = neuroclamp.start_at_rest(
-            dataclasses.replace(neuron, channels=channels)
-        )
+        neuron = dataclasses.replace(neuron, channels=channels)
+        initial_state = neuroclamp.starting_state(neuron)
     protocol = neuroclamp.build_protocol_from_preset(
         HYPERPOLARIZATION_STEPS, preset_name
     )
-    results = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus)
+    results = neuroclamp.simulate_current_clamp(
+        neuron, protocol.stimulus, initial_state=initial_state
+    )
     run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
     return analyze_hyperpolarization(run)
 

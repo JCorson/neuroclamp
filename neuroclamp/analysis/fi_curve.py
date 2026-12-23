@@ -202,7 +202,7 @@ def estimate_rheobase(fi_result: FIAnalysisResult) -> RheobaseEstimate:
     A neuron that fires spontaneously has no rheobase: it fires with no
     injected current. It is reported as spontaneous when any sweep has a spike
     before its stimulus window, or when a step of zero or negative current
-    fires. Start the run at rest (see :func:`~neuroclamp.start_at_rest`): a
+    fires. Start the run at rest (see :func:`~neuroclamp.starting_state`): a
     run that starts away from rest can fire at onset, and that spike would
     hide the rheobase.
 

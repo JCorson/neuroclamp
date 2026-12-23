@@ -412,7 +412,7 @@ def detect_spontaneous_firing(
     within the short pre-stimulus periods of the protocol presets.
 
     Spikes are counted from the first sample, so the run should start at rest
-    (see :func:`~neuroclamp.start_at_rest`): a run that starts away from rest
+    (see :func:`~neuroclamp.starting_state`): a run that starts away from rest
     can fire at onset, and that spike would be counted as spontaneous.
 
     Args:

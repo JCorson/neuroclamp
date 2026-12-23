@@ -20,7 +20,7 @@ from neuroclamp.constants import (
 )
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS
-from neuroclamp.resting_state import find_starting_point, start_at_rest
+from neuroclamp.starting_point import find_starting_point, starting_state
 
 _QUIESCENT = [
     SQUID_GIANT_AXON,
@@ -41,11 +41,10 @@ def test_quiescent_preset_starts_at_its_resting_equilibrium(preset_name: str) ->
     """
     neuron = NEURON_PRESETS[preset_name]()
     eq = find_resting_equilibrium(neuron)
-    started = start_at_rest(neuron)
-    assert started.v_rest == pytest.approx(eq.v, abs=1e-6)
-    if neuron.calcium_dynamics is not None:
-        assert started.calcium_dynamics is not None
-        assert started.calcium_dynamics.ca_init == pytest.approx(eq.ca_i)
+    state = starting_state(neuron)
+    assert state.V == pytest.approx(eq.v, abs=1e-6)
+    assert state.ca_i == pytest.approx(eq.ca_i)
+    assert set(state.gating) == {g.name for g in neuron.all_gating_variables}
 
 
 @pytest.mark.parametrize("preset_name", _SPONTANEOUS)
@@ -58,9 +57,11 @@ def test_spontaneously_firing_preset_keeps_its_preset_voltage(
         preset_name: Name of a pacemaking neuron preset.
     """
     neuron = NEURON_PRESETS[preset_name]()
-    started = start_at_rest(neuron)
-    assert started.v_rest == neuron.v_rest
-    assert started.calcium_dynamics == neuron.calcium_dynamics
+    state = starting_state(neuron)
+    assert state.V == neuron.v_rest
+    cd = neuron.calcium_dynamics
+    if cd is not None:
+        assert state.ca_i == (cd.ca_rest if cd.ca_init is None else cd.ca_init)
 
 
 def test_no_zero_current_point_falls_back_and_logs_once(
@@ -75,11 +76,11 @@ def test_no_zero_current_point_falls_back_and_logs_once(
     """
     neuron = dataclasses.replace(NEURON_PRESETS[CORTICAL_PYRAMIDAL](), K_out=50.0)
     find_starting_point.cache_clear()
-    with caplog.at_level(logging.DEBUG, logger="neuroclamp.resting_state"):
-        first = start_at_rest(neuron)
-        second = start_at_rest(neuron)
-    assert first.v_rest == second.v_rest == neuron.v_rest
-    records = [r for r in caplog.records if r.name == "neuroclamp.resting_state"]
+    with caplog.at_level(logging.DEBUG, logger="neuroclamp.starting_point"):
+        first = starting_state(neuron)
+        second = starting_state(neuron)
+    assert first.V == second.V == neuron.v_rest
+    records = [r for r in caplog.records if r.name == "neuroclamp.starting_point"]
     assert len(records) == 1
     assert "No zero-current potential" in records[0].getMessage()
 
@@ -135,11 +136,9 @@ def test_bistable_calcium_cell_starts_at_its_stable_rest() -> None:
     below two unstable zero-current points.
     """
     neuron = _stn_with_doubled_k_leak()
-    started = start_at_rest(neuron)
-    assert started.v_rest == pytest.approx(-67.58, abs=0.01)
-    eq = find_resting_equilibrium(neuron)
-    assert started.calcium_dynamics is not None
-    assert started.calcium_dynamics.ca_init == pytest.approx(eq.ca_i)
+    state = starting_state(neuron)
+    assert state.V == pytest.approx(-67.58, abs=0.01)
+    assert state.ca_i == pytest.approx(find_resting_equilibrium(neuron).ca_i)
 
 
 def test_stn_reports_the_zero_current_potential_nearest_its_preset_voltage() -> None:
@@ -157,17 +156,16 @@ def test_a_hold_gives_a_pacemaker_a_resting_state() -> None:
     assert point.stable
     assert point.v == pytest.approx(-69.1, abs=0.5)
 
-    started = start_at_rest(neuron, -2.0)
-    assert started.v_rest == point.v
-    assert started.calcium_dynamics is not None
-    assert started.calcium_dynamics.ca_init == point.ca_i
+    state = starting_state(neuron, -2.0)
+    assert state.V == point.v
+    assert state.ca_i == point.ca_i
 
 
 def test_a_hold_too_weak_to_silence_a_pacemaker_keeps_its_preset_voltage() -> None:
     """At -1 µA/cm² the STN neuron still fires, so it has no resting state."""
     neuron = NEURON_PRESETS[STN]()
     assert not find_starting_point(neuron, -1.0).stable
-    assert start_at_rest(neuron, -1.0).v_rest == neuron.v_rest
+    assert starting_state(neuron, -1.0).V == neuron.v_rest
 
 
 def test_a_hold_does_not_change_the_start_without_one() -> None:
@@ -205,7 +203,7 @@ def test_a_depolarizing_hold_does_not_start_in_depolarization_block() -> None:
     neuron = NEURON_PRESETS[CORTICAL_PYRAMIDAL]()
     assert find_resting_equilibrium(neuron, holding_current=6.0).stable
     assert not find_starting_point(neuron, 6.0).stable
-    assert start_at_rest(neuron, 6.0).v_rest == neuron.v_rest
+    assert starting_state(neuron, 6.0).V == neuron.v_rest
 
 
 def test_a_subthreshold_depolarizing_hold_starts_settled() -> None:

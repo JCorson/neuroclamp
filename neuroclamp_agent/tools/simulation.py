@@ -16,13 +16,14 @@ import numpy as np
 
 from neuroclamp import (
     ClampRun,
+    ClampState,
     CurrentStepProtocol,
     SimulationResult,
     analyze_aps_from_result,
     find_starting_point,
     simulate_current_clamp,
     simulate_voltage_clamp,
-    start_at_rest,
+    starting_state,
 )
 from neuroclamp.constants import CURRENT_CLAMP, SIM_SAMPLING_FREQ, VOLTAGE_CLAMP
 from neuroclamp.neuron import Neuron
@@ -90,21 +91,22 @@ def _builder_defaults(clamp_mode: str) -> dict[str, float]:
 
 
 def _simulate(
-    clamp_mode: str, neuron: Neuron, protocol: ClampProtocol
+    neuron: Neuron, protocol: ClampProtocol, initial_state: ClampState | None
 ) -> SimulationResult:
     """Run every sweep of a protocol.
 
     Args:
-        clamp_mode: ``"Current Clamp"`` or ``"Voltage Clamp"``.
         neuron: The neuron to simulate.
         protocol: The protocol whose stimulus is simulated.
+        initial_state: State every sweep starts from, or ``None`` for the clamp
+            mode's default.
 
     Returns:
         One result per sweep, of shape ``(n_sweeps, n_samples)``.
     """
-    current = clamp_mode == CURRENT_CLAMP
+    current = protocol.clamp_mode == CURRENT_CLAMP
     simulate = simulate_current_clamp if current else simulate_voltage_clamp
-    return simulate(neuron, protocol.stimulus)
+    return simulate(neuron, protocol.stimulus, initial_state=initial_state)
 
 
 def _summarize_sweep(
@@ -293,6 +295,7 @@ def _run(
     blocked = tuple(name for name in blocked if f"g_{name}" not in overrides)
 
     notes: list[str] = []
+    initial_state = None
     if clamp_mode == CURRENT_CLAMP:
         hold = (
             protocol.holding_current
@@ -306,13 +309,15 @@ def _run(
                 f"resting potential{held} was found that this neuron reaches "
                 "without firing. It may fire or drift without a stimulus."
             )
-        neuron = start_at_rest(neuron, hold)
+        initial_state = starting_state(neuron, hold)
 
     try:
-        results = _simulate(clamp_mode, neuron, protocol)
+        results = _simulate(neuron, protocol, initial_state)
     except (TypeError, ValueError) as exc:
         return ToolError("simulation_failed", str(exc))
-    run = ClampRun(neuron=neuron, protocol=protocol, results=results)
+    run = ClampRun(
+        neuron=neuron, protocol=protocol, results=results, initial_state=initial_state
+    )
 
     if clamp_mode == CURRENT_CLAMP and not np.all(
         np.abs(run.results["voltage"]) < VOLTAGE_BOUND_MV
@@ -332,8 +337,6 @@ def _run(
             "narrower range of command voltages.",
         )
 
-    cd = neuron.calcium_dynamics
-    current = clamp_mode == CURRENT_CLAMP
     registry = default_registry()
     summary = RunSummary(
         run_id=registry.new_run_id(),
@@ -358,11 +361,13 @@ def _run(
             noise_seed=noise.get("seed"),
             sampling_frequency=float(SIM_SAMPLING_FREQ),
             initial_voltage=float(
-                neuron.v_rest if current else run.protocol.stimulus[0, 0]
+                run.protocol.stimulus[0, 0]
+                if initial_state is None
+                else initial_state.V
             ),
             initial_ca_i=None
-            if not current or cd is None
-            else float(cd.ca_rest if cd.ca_init is None else cd.ca_init),
+            if initial_state is None or neuron.calcium_dynamics is None
+            else initial_state.ca_i,
             neuroclamp_version=_simulator_version(),
         ),
         notes=tuple(notes),

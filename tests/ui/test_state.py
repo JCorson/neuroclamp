@@ -24,7 +24,12 @@ os.environ.setdefault("PYTEST_CURRENT_TEST", "test_state.py::setup")
 
 pytest.importorskip("reflex")
 
-from neuroclamp import NEURON_PRESETS, find_coupled_equilibrium  # noqa: E402
+from neuroclamp import (  # noqa: E402
+    NEURON_PRESETS,
+    build_current_protocol,
+    find_coupled_equilibrium,
+    starting_state,
+)
 from neuroclamp.channels import carries_sodium  # noqa: E402
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
@@ -56,7 +61,10 @@ from neuroclamp_ui.presets import (  # noqa: E402
 )
 from neuroclamp_ui.state import SimulationState  # noqa: E402
 from neuroclamp_ui.state._figure_js import _HOVER_READOUT_JS  # noqa: E402
-from neuroclamp_ui.state._sweep_executor import _AnalysisFigures  # noqa: E402
+from neuroclamp_ui.state._sweep_executor import (  # noqa: E402
+    _AnalysisFigures,
+    _starting_state,
+)
 from neuroclamp_ui.state.analysis import AnalysisState  # noqa: E402
 from neuroclamp_ui.state.log import LogState  # noqa: E402
 from neuroclamp_ui.state.neuron import NeuronState  # noqa: E402
@@ -482,7 +490,9 @@ async def test_trn_hyperpolarization_burst_via_ui_build_neuron() -> None:
     protocol = build_protocol_from_preset(
         HYPERPOLARIZATION_STEPS, neuron_preset=TRN
     ).stimulus
-    results = simulate_current_clamp(neuron, protocol)
+    results = simulate_current_clamp(
+        neuron, protocol, initial_state=starting_state(neuron)
+    )
 
     # The deeper sweeps (indices 0, 1, 2 — currents -2.0, -1.6, -1.2 µA/cm²)
     # must each produce a post-release LTS rebound burst.
@@ -1947,7 +1957,9 @@ async def test_stn_recovers_from_depol_block_via_ui_build_neuron() -> None:
             np.zeros(n_samples(700.0) + 1),
         ]
     )
-    result = simulate_current_clamp(neuron, current_external=current)
+    result = simulate_current_clamp(
+        neuron, current_external=current, initial_state=starting_state(neuron)
+    )
     post = np.asarray(result["voltage"][n_samples(10.0) + n_samples(200.0) :])
     last_200ms = post[-n_samples(200.0) :]
 
@@ -2041,7 +2053,9 @@ async def test_cp_recovers_from_depol_block_via_ui_build_neuron() -> None:
             np.zeros(n_samples(700.0) + 1),
         ]
     )
-    result = simulate_current_clamp(neuron, current_external=current)
+    result = simulate_current_clamp(
+        neuron, current_external=current, initial_state=starting_state(neuron)
+    )
     last_200ms = np.asarray(result["voltage"][-n_samples(200.0) :])
     assert last_200ms.mean() < -50.0, (
         f"Cortical pyramidal failed to recover via UI build path: mean V "
@@ -2129,7 +2143,9 @@ async def test_ca1_recovers_from_depol_block_via_ui_build_neuron() -> None:
             np.zeros(n_samples(700.0) + 1),
         ]
     )
-    result = simulate_current_clamp(neuron, current_external=current)
+    result = simulate_current_clamp(
+        neuron, current_external=current, initial_state=starting_state(neuron)
+    )
     last_200ms = np.asarray(result["voltage"][-n_samples(200.0) :])
     assert last_200ms.mean() < -50.0, (
         f"CA1 pyramidal failed to recover via UI build path: mean V "
@@ -2218,7 +2234,9 @@ async def test_purkinje_recovers_from_depol_block_via_ui_build_neuron() -> None:
             np.zeros(n_samples(700.0) + 1),
         ]
     )
-    result = simulate_current_clamp(neuron, current_external=current)
+    result = simulate_current_clamp(
+        neuron, current_external=current, initial_state=starting_state(neuron)
+    )
     last_200ms = np.asarray(result["voltage"][-n_samples(200.0) :])
     assert last_200ms.mean() < -50.0, (
         f"Purkinje failed to recover via UI build path: mean V "
@@ -2499,6 +2517,8 @@ def test_record_export_context_captures_run_provenance() -> None:
     assert meta["stimulus_duration_ms"] == f"{ps.stimulus_duration:g}"
     assert meta["sweep s02"] == "b"
     assert meta["continuous_mode"] == "false"
+    assert meta["initial_voltage_mV"] == "0"
+    assert float(meta["v_rest"]) == NEURON_PRESETS[SQUID_GIANT_AXON]().v_rest
     assert st._export_neuron_name == SQUID_GIANT_AXON
     assert st._export_protocol_name == "Step"
 
@@ -2573,17 +2593,29 @@ def test_effective_leak_reversal_without_leak_is_preset_start_voltage() -> None:
     assert ns.E_L == pytest.approx(NEURON_PRESETS[THALAMIC_RELAY]().v_rest)
 
 
-def test_build_neuron_starts_at_the_rest_set_by_the_sliders() -> None:
-    """The built neuron starts at the zero-current potential of the sliders.
+def test_run_starts_at_the_rest_set_by_the_sliders() -> None:
+    """A run starts at the zero-current potential of the sliders.
 
-    Raising K_out depolarizes rest; the run's starting voltage follows it.
+    Raising K_out depolarizes rest; the run's starting voltage follows it, and
+    the neuron keeps its preset's ``v_rest``.
     """
     ns = _make_neuron_state()
     ns.K_out = 10.0
     neuron = ns._build_neuron()
+    state = _starting_state(neuron, build_current_protocol("Step"))
+    assert state is not None
     v_eq, _ = find_coupled_equilibrium(neuron)
-    assert neuron.v_rest == pytest.approx(v_eq, abs=1e-6)
-    assert neuron.v_rest > -63.0  # depolarized from the preset's −65 mV
+    assert state.V == pytest.approx(v_eq, abs=1e-6)
+    assert state.V > -63.0  # depolarized from the preset's −65 mV
+    assert neuron.v_rest == NEURON_PRESETS[ns.active_neuron_type]().v_rest
+
+
+def test_run_starts_at_the_rest_under_the_protocols_hold() -> None:
+    """A Step protocol's holding current sets where the run starts."""
+    neuron = NEURON_PRESETS[STN]()
+    held = _starting_state(neuron, build_current_protocol("Step", holding_current=-2.0))
+    assert held == starting_state(neuron, -2.0)
+    assert held != _starting_state(neuron, build_current_protocol("Ramp"))
 
 
 def test_zero_current_potential_display_follows_the_sliders() -> None:

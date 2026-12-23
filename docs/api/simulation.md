@@ -44,7 +44,7 @@ electrochemistry and equilibrium helpers.
 
 ## Resting start
 
-::: neuroclamp.start_at_rest
+::: neuroclamp.starting_state
 
 ::: neuroclamp.find_starting_point
 

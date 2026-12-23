@@ -103,9 +103,10 @@ listed under **Changed** or **Removed**.
   use every `neuroclamp_agent` tool. Each result is sent as JSON with its units,
   and arguments a tool does not have are rejected. The repository's `.mcp.json`
   sets it up for Claude Code.
-- `start_at_rest()`, `find_starting_point()` and `StartingPoint`: set a neuron to
-  start a current-clamp run at its resting potential, as the web app does. Give
-  them a `holding_current` for the resting state under a steady current;
+- `starting_state()`, `find_starting_point()` and `StartingPoint`: compute the
+  resting state that a current-clamp run starts from, as the web app does. Pass
+  the state to `simulate_current_clamp()` as `initial_state`. Give them a
+  `holding_current` for the resting state under a steady current;
   `find_equilibria()` and `find_resting_equilibrium()` take one too.
 - `holding_current` for current-clamp Step protocols, in `CurrentStepProtocol`
   and `build_current_protocol()`: a steady current throughout the sweep, for
@@ -269,6 +270,8 @@ listed under **Changed** or **Removed**.
 - In the app, the rheobase of a neuron that fires spontaneously, such as the
   Purkinje neuron, shows "—" instead of the weakest firing step, for a
   single sweep as for a family of steps.
+- Exported CSV metadata of a current-clamp run records the voltage it started
+  from as `initial_voltage_mV`. `v_rest` is now the neuron preset's own value.
 
 ### Removed
 

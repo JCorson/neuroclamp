@@ -134,12 +134,30 @@ constructor parameters and the channel factory functions available under
 
 ## Starting voltage and resting potential
 
-A neuron's `v_rest` is the voltage a current-clamp run starts from, with every
-gate at its steady state for that voltage. It does not set the resting
-potential. The cell settles wherever its membrane currents cancel, a voltage
-fixed by its conductances and reversal potentials. So after you change a
-concentration or a conductance, a run that starts from the preset's `v_rest`
-drifts at the start.
+A neuron's `v_rest` is the voltage a current-clamp run starts from when you give
+it no `initial_state`, with every gate at its steady state for that voltage. It
+does not set the resting potential. The cell settles wherever its membrane
+currents cancel, a voltage fixed by its conductances and reversal potentials. So
+after you change a concentration or a conductance, a run that starts from the
+preset's `v_rest` drifts at the start. To start at the resting state instead,
+compute it with `starting_state`, as the web app does:
+
+```python
+import dataclasses
+
+import neuroclamp
+
+neuron = dataclasses.replace(
+    neuroclamp.NEURON_PRESETS["Squid Giant Axon (Classic HH)"](), K_out=8.0
+)
+protocol = neuroclamp.build_current_protocol("Step", max_stimulus=10.0)
+result = neuroclamp.simulate_current_clamp(
+    neuron, protocol.stimulus, initial_state=neuroclamp.starting_state(neuron)
+)
+```
+
+A neuron with no resting state starts from its `v_rest`. The rest of this section
+explains how the resting state is found.
 
 `find_coupled_equilibrium` finds the voltage, and with Ca²⁺ dynamics the
 intracellular Ca²⁺, at which the currents cancel. `is_stable_equilibrium`
@@ -161,24 +179,9 @@ and only the most hyperpolarized one is stable. `find_coupled_equilibrium`
 returns whichever one its search lands on, which depends on the search range.
 `find_equilibria` lists them all, each with its Ca²⁺ and its stability, and
 `find_resting_equilibrium` picks the stable one nearest the neuron's `v_rest`
-(or, when none is stable, the unstable one nearest it):
+(or, when none is stable, the unstable one nearest it).
 
-```python
-import dataclasses
-
-import neuroclamp
-
-neuron = dataclasses.replace(
-    neuroclamp.NEURON_PRESETS["Squid Giant Axon (Classic HH)"](), K_out=8.0
-)
-eq = neuroclamp.find_resting_equilibrium(neuron)
-if eq.stable:
-    neuron = dataclasses.replace(neuron, v_rest=eq.v)
-```
-
-For a neuron with Ca²⁺ dynamics, also set the dynamics' `ca_init` to `eq.ca_i`.
-`ca_init` applies to current clamp only: a voltage-clamp run starts Ca²⁺,
-like the gates, at steady state at its first command voltage.
+A Ca²⁺ dynamics' `ca_init` applies to current clamp only: a voltage-clamp run
+starts Ca²⁺, like the gates, at steady state at its first command voltage.
 `find_resting_equilibrium` raises `ValueError` when the currents do not cancel
-anywhere in its search range (−100 to −20 mV by default); in that case, keep
-the preset's `v_rest`.
+anywhere in its search range (−100 to −20 mV by default).

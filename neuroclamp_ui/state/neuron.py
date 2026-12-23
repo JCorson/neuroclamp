@@ -193,7 +193,7 @@ class NeuronState(rx.State):
         potential".  When none is found, the row keeps the "Resting
         potential" label.
         """
-        point = neuroclamp.find_starting_point(self._configured_neuron())
+        point = neuroclamp.find_starting_point(self._build_neuron())
         if point.zero_current_v is not None and not point.stable:
             return "Zero-current potential"
         return "Resting potential"
@@ -206,7 +206,7 @@ class NeuronState(rx.State):
         firing cell's zero-current potential is marked "(unstable)", and an
         em dash stands for no zero-current potential found.
         """
-        point = neuroclamp.find_starting_point(self._configured_neuron())
+        point = neuroclamp.find_starting_point(self._build_neuron())
         if point.zero_current_v is None:
             return "—"
         suffix = "" if point.stable else " (unstable)"
@@ -417,7 +417,7 @@ class NeuronState(rx.State):
     # ------------------------------------------------------------------ #
     # Simulation helpers                                                 #
     # ------------------------------------------------------------------ #
-    def _configured_neuron(self) -> "neuroclamp.Neuron":
+    def _build_neuron(self) -> "neuroclamp.Neuron":
         """Construct the Neuron the sliders describe, with the preset's ``v_rest``.
 
         Calls the active preset's factory to obtain a fully-configured
@@ -426,7 +426,8 @@ class NeuronState(rx.State):
         :func:`dataclasses.replace`.  Per-channel ``g_max`` slider values are
         also overlaid onto the baseline's channels so the user can scale
         individual conductances; channel composition and kinetics remain
-        preset-baked.
+        preset-baked.  The state a run starts from is not part of the neuron:
+        see :func:`~neuroclamp_ui.state._sweep_executor._starting_state`.
 
         Returns:
             A :class:`neuroclamp.Neuron` whose scalar fields and per-channel
@@ -448,20 +449,6 @@ class NeuronState(rx.State):
             channels=rebuilt_channels,
             **scalar_overrides,
         )
-
-    def _build_neuron(self) -> "neuroclamp.Neuron":
-        """Construct the Neuron to simulate from current state parameters.
-
-        The neuron the sliders describe (see :meth:`_configured_neuron`), set
-        to start at its stable resting state by
-        :func:`neuroclamp.start_at_rest`, or at the preset's
-        ``v_rest`` for a cell with no stable rest.
-
-        Returns:
-            A :class:`neuroclamp.Neuron` whose scalar fields and per-channel
-            ``g_max`` reflect the current sliders, set to start at rest.
-        """
-        return neuroclamp.start_at_rest(self._configured_neuron())
 
 
 # Register Neuron scalar fields as NeuronState vars
