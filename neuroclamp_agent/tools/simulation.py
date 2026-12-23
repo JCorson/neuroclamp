@@ -16,6 +16,7 @@ import numpy as np
 
 from neuroclamp import (
     ClampRun,
+    CurrentStepProtocol,
     SimulationResult,
     analyze_aps_from_result,
     find_starting_point,
@@ -293,12 +294,19 @@ def _run(
 
     notes: list[str] = []
     if clamp_mode == CURRENT_CLAMP:
-        if not find_starting_point(neuron).stable:
+        hold = (
+            protocol.holding_current
+            if isinstance(protocol, CurrentStepProtocol)
+            else 0.0
+        )
+        if not find_starting_point(neuron, hold).stable:
+            held = f" at a holding current of {hold:g} µA/cm²" if hold else ""
             notes.append(
-                "This neuron has no stable resting potential, so the run started "
-                f"from {neuron.v_rest:g} mV and it may fire without a stimulus."
+                f"The run started from {neuron.v_rest:g} mV, because no stable "
+                f"resting potential{held} was found that this neuron reaches "
+                "without firing. It may fire or drift without a stimulus."
             )
-        neuron = start_at_rest(neuron)
+        neuron = start_at_rest(neuron, hold)
 
     try:
         results = _simulate(clamp_mode, neuron, protocol)
@@ -385,6 +393,7 @@ def run_current_clamp(
     end_frequency: float | None = None,
     mean_current: float | None = None,
     std_current: float | None = None,
+    holding_current: float | None = None,
     noise_seed: int | None = None,
     parameter_overrides: dict[str, float] | None = None,
 ) -> RunSummary | ToolError:
@@ -421,6 +430,10 @@ def run_current_clamp(
         end_frequency: Chirp end frequency in Hz.
         mean_current: Noise mean in µA/cm².
         std_current: Noise standard deviation in µA/cm².
+        holding_current: Steady current in µA/cm² throughout a Step protocol, 0
+            when left out.  Each step is added to it, and the analyses report
+            currents relative to it.  A negative one can silence a neuron that
+            fires on its own; the run then starts from the held resting state.
         noise_seed: Seed of a Noise protocol; drawn and recorded when left out.
         parameter_overrides: Neuron parameters to replace, keyed as in the
             ``overridable_parameters`` of ``describe_preset``.
@@ -448,6 +461,7 @@ def run_current_clamp(
         "end_frequency": end_frequency,
         "mean_current": mean_current,
         "std_current": std_current,
+        "holding_current": holding_current,
     }
     return _run(
         CURRENT_CLAMP,

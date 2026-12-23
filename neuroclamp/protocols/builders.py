@@ -98,6 +98,7 @@ def build_current_protocol(
     mean_current: float = 8.0,
     std_current: float = 2.0,
     seed: int | None = None,
+    holding_current: float = 0.0,
 ) -> ClampProtocol:
     """Build a current clamp protocol from explicit parameters.
 
@@ -131,6 +132,9 @@ def build_current_protocol(
         seed: Random seed for the "Noise" protocol.  ``None`` draws a new
             seed on every call, which the returned protocol records as its
             ``seed`` so the noise can be rebuilt.
+        holding_current: Steady current in µA/cm² injected throughout every
+            sweep of a "Step" protocol, for example to keep a pacemaking
+            neuron silent.  Each step is added to it.  Other types ignore it.
 
     Returns:
         The protocol record for ``protocol_type``, such as a
@@ -157,6 +161,7 @@ def build_current_protocol(
             "min_stimulus": min_stimulus,
             "max_stimulus": max_stimulus,
             "stimulus_step": stimulus_step,
+            "holding_current": holding_current,
             "start_current": start_current,
             "end_current": end_current,
             "pulse_amplitude": pulse_amplitude,

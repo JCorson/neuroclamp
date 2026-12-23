@@ -320,8 +320,9 @@ class SweepSummary:
     Attributes:
         index: Position of the sweep in the run, from 0.
         stimulus: Level that distinguishes this sweep of a step family, in
-            µA/cm² (current clamp) or mV (voltage clamp; the conditioning
-            voltage for inactivation).  ``None`` for other waveforms.
+            µA/cm² (current clamp, not counting a holding current) or mV
+            (voltage clamp; the conditioning voltage for inactivation).
+            ``None`` for other waveforms.
         spike_count: Spikes in the whole current-clamp sweep, including any
             before or after the stimulus; ``None`` in voltage clamp.
         v_min: Lowest membrane voltage in mV.

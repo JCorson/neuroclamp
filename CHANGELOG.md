@@ -104,7 +104,15 @@ listed under **Changed** or **Removed**.
   and arguments a tool does not have are rejected. The repository's `.mcp.json`
   sets it up for Claude Code.
 - `start_at_rest()`, `find_starting_point()` and `StartingPoint`: set a neuron to
-  start a current-clamp run at its resting potential, as the web app does.
+  start a current-clamp run at its resting potential, as the web app does. Give
+  them a `holding_current` for the resting state under a steady current;
+  `find_equilibria()` and `find_resting_equilibrium()` take one too.
+- `holding_current` for current-clamp Step protocols, in `CurrentStepProtocol`
+  and `build_current_protocol()`: a steady current throughout the sweep, for
+  example to silence a pacemaking neuron. Each step is added to it, and the
+  currents in the analysis results are relative to it. The agent's
+  `run_current_clamp` tool takes it too, and starts the run from the held
+  resting state.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol
   preset blocks, such as every non-Na⁺ channel for Na+ Channel Activation.
 - `gv_sodium_channel()`: the Na⁺ channel whose reversal potential a sodium

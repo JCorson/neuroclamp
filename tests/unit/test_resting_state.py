@@ -2,6 +2,7 @@
 
 import dataclasses
 import logging
+import math
 
 import pytest
 
@@ -147,3 +148,80 @@ def test_stn_reports_the_zero_current_potential_nearest_its_preset_voltage() -> 
     assert not point.stable
     assert point.zero_current_v == pytest.approx(-60.38, abs=0.01)
     assert point.v == NEURON_PRESETS[STN]().v_rest
+
+
+def test_a_hold_gives_a_pacemaker_a_resting_state() -> None:
+    """Held at -2 µA/cm², the STN neuron starts settled below its preset voltage."""
+    neuron = NEURON_PRESETS[STN]()
+    point = find_starting_point(neuron, -2.0)
+    assert point.stable
+    assert point.v == pytest.approx(-69.1, abs=0.5)
+
+    started = start_at_rest(neuron, -2.0)
+    assert started.v_rest == point.v
+    assert started.calcium_dynamics is not None
+    assert started.calcium_dynamics.ca_init == point.ca_i
+
+
+def test_a_hold_too_weak_to_silence_a_pacemaker_keeps_its_preset_voltage() -> None:
+    """At -1 µA/cm² the STN neuron still fires, so it has no resting state."""
+    neuron = NEURON_PRESETS[STN]()
+    assert not find_starting_point(neuron, -1.0).stable
+    assert start_at_rest(neuron, -1.0).v_rest == neuron.v_rest
+
+
+def test_a_hold_does_not_change_the_start_without_one() -> None:
+    """The cached starting point of a held neuron is separate from its rest."""
+    neuron = NEURON_PRESETS[SQUID_GIANT_AXON]()
+    held = find_starting_point(neuron, -2.0)
+    assert held.v < find_starting_point(neuron).v
+
+
+@pytest.mark.parametrize(
+    ("preset_name", "hold", "expected"),
+    [(TRN, -3.0, -105.8), (CA1_PYRAMIDAL, -7.0, -107.6)],
+)
+def test_a_strong_hold_starts_below_the_unheld_search_range(
+    preset_name: str, hold: float, expected: float
+) -> None:
+    """A strong hyperpolarizing hold settles the cell below -100 mV.
+
+    Args:
+        preset_name: Name of a neuron preset.
+        hold: Holding current in µA/cm².
+        expected: Resting potential under that current in mV.
+    """
+    point = find_starting_point(NEURON_PRESETS[preset_name](), hold)
+    assert point.stable
+    assert point.v == pytest.approx(expected, abs=0.2)
+
+
+def test_a_depolarizing_hold_does_not_start_in_depolarization_block() -> None:
+    """A cell that fires under the hold starts from its preset voltage.
+
+    At 6 µA/cm² the cortical cell's only stable voltage is a block near -25 mV,
+    which it does not reach from rest.
+    """
+    neuron = NEURON_PRESETS[CORTICAL_PYRAMIDAL]()
+    assert find_resting_equilibrium(neuron, holding_current=6.0).stable
+    assert not find_starting_point(neuron, 6.0).stable
+    assert start_at_rest(neuron, 6.0).v_rest == neuron.v_rest
+
+
+def test_a_subthreshold_depolarizing_hold_starts_settled() -> None:
+    """A cell that a weak depolarizing hold leaves silent starts at its held rest."""
+    neuron = NEURON_PRESETS[SQUID_GIANT_AXON]()
+    point = find_starting_point(neuron, 4.0)
+    assert point.stable
+    assert point.v == pytest.approx(-62.3, abs=0.1)
+
+
+@pytest.mark.parametrize("hold", [math.nan, math.inf, -math.inf])
+def test_a_non_finite_hold_is_rejected(hold: float) -> None:
+    """A hold that is not a finite number is an error, not a missing rest.
+
+    Args:
+        hold: A non-finite holding current.
+    """
+    with pytest.raises(ValueError, match="must be finite"):
+        find_starting_point(NEURON_PRESETS[STN](), hold)

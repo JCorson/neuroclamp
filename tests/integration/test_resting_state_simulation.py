@@ -5,7 +5,13 @@ import dataclasses
 import numpy as np
 import pytest
 
-from neuroclamp import simulate_current_clamp
+from neuroclamp import (
+    ClampRun,
+    analyze_hyperpolarization,
+    analyze_passive_properties,
+    build_current_protocol,
+    simulate_current_clamp,
+)
 from neuroclamp.constants import (
     CORTICAL_PYRAMIDAL,
     DOPAMINERGIC,
@@ -13,6 +19,7 @@ from neuroclamp.constants import (
     SIM_SAMPLING_FREQ,
     SQUID_GIANT_AXON,
     STN,
+    TRN,
 )
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS
@@ -101,3 +108,77 @@ def test_pacemaker_still_fires_spontaneously(preset_name: str) -> None:
     """
     neuron = start_at_rest(NEURON_PRESETS[preset_name]())
     assert _count_spikes(_run_without_stimulus(neuron, 1000.0)) >= 2
+
+
+def _held_run(preset_name: str, hold: float, step: float) -> ClampRun:
+    """Run a family of two hyperpolarizing steps from a held resting state.
+
+    Args:
+        preset_name: Name of a neuron preset.
+        hold: Holding current in µA/cm².
+        step: Amplitude of the weaker step in µA/cm²; the other is double it.
+
+    Returns:
+        The run, with a 50 ms lead-in and 300 ms steps.
+    """
+    protocol = build_current_protocol(
+        "Step",
+        pre_stimulus_duration=50.0,
+        stimulus_duration=300.0,
+        post_stimulus_duration=100.0,
+        min_stimulus=2.0 * step,
+        max_stimulus=step,
+        stimulus_step=abs(step),
+        holding_current=hold,
+    )
+    neuron = start_at_rest(NEURON_PRESETS[preset_name](), hold)
+    results = simulate_current_clamp(neuron, protocol.stimulus)
+    return ClampRun(neuron=neuron, protocol=protocol, results=results)
+
+
+@pytest.mark.parametrize(("preset_name", "hold"), [(STN, -2.0), (PURKINJE, -3.0)])
+def test_held_pacemaker_is_settled_and_shows_sag(preset_name: str, hold: float) -> None:
+    """A held pacemaker is flat before the step, so its sag can be measured.
+
+    Args:
+        preset_name: Name of a pacemaking neuron preset.
+        hold: Holding current in µA/cm² that silences it.
+    """
+    run = _held_run(preset_name, hold, -2.0)
+    before = run.protocol.time_ms < run.protocol.stimulus_window_ms[0]
+    assert np.ptp(run.results["voltage"][:, before]) < 1e-3
+    result = analyze_hyperpolarization(run)
+    assert not result.fires_spontaneously
+    assert result.current_steps == pytest.approx([-4.0, -2.0])
+    for ratio in result.sag_ratios:
+        assert ratio is not None
+        assert 0.4 < ratio < 0.9
+
+
+def test_input_resistance_under_a_hold_uses_the_step_amplitude() -> None:
+    """A small hold leaves the squid axon's input resistance nearly unchanged.
+
+    Dividing by the total current instead would make it about a third.
+    """
+    resistances = [
+        analyze_passive_properties(
+            _held_run(SQUID_GIANT_AXON, hold, -0.25)
+        ).properties.input_resistance
+        for hold in (0.0, -0.5)
+    ]
+    assert resistances[1] == pytest.approx(resistances[0], rel=0.25)
+
+
+def test_strongly_held_cell_is_settled_below_minus_100_mv() -> None:
+    """A TRN neuron held at -3 µA/cm² is flat before the step, near -106 mV."""
+    run = _held_run(TRN, -3.0, -0.5)
+    before = run.protocol.time_ms < run.protocol.stimulus_window_ms[0]
+    voltage = run.results["voltage"][:, before]
+    assert np.ptp(voltage) < 1e-3
+    assert voltage[0, 0] < -100.0
+
+
+def test_cell_that_fires_under_a_depolarizing_hold_is_not_started_silent() -> None:
+    """A cortical cell held at 6 µA/cm² fires before the step, as it does from rest."""
+    result = analyze_hyperpolarization(_held_run(CORTICAL_PYRAMIDAL, 6.0, -0.5))
+    assert result.fires_spontaneously

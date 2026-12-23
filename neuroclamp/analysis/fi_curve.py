@@ -32,11 +32,12 @@ class FIPoint:
     """Firing rate measurements for a single current step in an F-I protocol.
 
     Attributes:
-        current_step: Injected current amplitude during the step (µA/cm²).
+        current_step: Amplitude of the current step (µA/cm²), relative to the
+            protocol's holding current.
         spike_count: Number of spikes detected within the stimulus window.
         pre_stimulus_spike_count: Number of spikes that cross threshold before
-            the stimulus window. With no current injected before the step,
-            and a run that starts at rest, these are spontaneous.
+            the stimulus window. In a run that starts at rest, the neuron fires
+            these without a step: spontaneously, or under the holding current.
         mean_firing_rate: Mean firing rate in Hz (``1000 / mean_ISI``), or
             ``None`` when fewer than two spikes were detected.
         initial_firing_rate: Initial firing rate in Hz (``1000 / first_ISI``),
@@ -72,7 +73,7 @@ class FIAnalysisResult:
 
     @property
     def current_steps(self) -> list[float]:
-        """Injected current amplitudes in µA/cm², sorted ascending."""
+        """Step amplitudes in µA/cm², sorted ascending."""
         return [p.current_step for p in self.points]
 
     @property
@@ -99,6 +100,9 @@ class RheobaseEstimate:
     ``(highest_silent_step, lowest_firing_step]``. For one that does, the
     steps are still reported, but a step may be silent only because it
     hyperpolarized the neuron, so they bracket no threshold.
+
+    Under a holding current every current here is relative to it, and
+    ``fires_spontaneously`` means that the held neuron fires.
 
     Attributes:
         rheobase: The estimated rheobase (µA/cm²), equal to
@@ -147,7 +151,8 @@ def compute_fi_point(
     Args:
         ap_result: The spike analysis of the sweep, from
             :func:`~neuroclamp.analysis.analyze_aps`.
-        current_step: Injected current amplitude during the step (µA/cm²).
+        current_step: Amplitude of the current step (µA/cm²), relative to the
+            holding current.
         stim_start_ms: Start of the stimulus window in ms.
         stim_end_ms: End of the stimulus window in ms.
 
@@ -200,6 +205,9 @@ def estimate_rheobase(fi_result: FIAnalysisResult) -> RheobaseEstimate:
     fires. Start the run at rest (see :func:`~neuroclamp.start_at_rest`): a
     run that starts away from rest can fire at onset, and that spike would
     hide the rheobase.
+
+    Steps are measured from the protocol's holding current, so for a held neuron
+    this is the current to add to the hold, not the total injected current.
 
     Steps above the lowest firing step are ignored, so a curve that falls
     silent again at strong currents (depolarization block) does not change the

@@ -30,6 +30,7 @@ _LEVELS = frozenset(
         "start_voltage",
         "end_voltage",
         "holding_voltage",
+        "holding_current",
         "test_pulse_voltage",
         "pulse_amplitude",
         "dc_offset",

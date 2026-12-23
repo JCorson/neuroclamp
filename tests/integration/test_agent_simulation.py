@@ -21,6 +21,7 @@ from neuroclamp.constants import (
     PURKINJE,
     SQUID_GIANT_AXON,
     STEADY_STATE_INACTIVATION,
+    STN,
     THALAMIC_RELAY,
     VOLTAGE_CLAMP,
 )
@@ -233,3 +234,46 @@ def test_voltage_run_with_a_non_finite_current_is_rejected(
 
     assert isinstance(result, ToolError)
     assert result.error == "simulation_failed"
+
+
+def test_holding_current_silences_a_pacemaker() -> None:
+    """A held STN run starts at the held rest, without the no-rest note."""
+    free = run_current_clamp(
+        STN, pre_stimulus_duration=200.0, min_stimulus=0.0, max_stimulus=0.0
+    )
+    held = run_current_clamp(
+        STN,
+        pre_stimulus_duration=200.0,
+        min_stimulus=0.0,
+        max_stimulus=0.0,
+        holding_current=-2.0,
+    )
+
+    assert isinstance(free, RunSummary) and isinstance(held, RunSummary)
+    assert free.sweeps[0].spike_count != 0
+    assert any("no stable resting potential" in note for note in free.notes)
+    assert held.sweeps[0].spike_count == 0
+    assert held.notes == ()
+    assert held.spec.protocol_params["holding_current"] == -2.0
+    assert held.spec.initial_voltage == pytest.approx(-69.1, abs=0.5)
+
+
+def test_holding_current_too_weak_is_noted() -> None:
+    """The note names the hold when the neuron has no stable rest under it."""
+    summary = run_current_clamp(
+        STN, min_stimulus=0.0, max_stimulus=0.0, holding_current=-1.0
+    )
+
+    assert isinstance(summary, RunSummary)
+    assert any("holding current of -1 µA/cm²" in note for note in summary.notes)
+
+
+def test_holding_current_is_ignored_by_other_waveforms() -> None:
+    """A ramp has no hold, so its run starts at the resting state without one."""
+    summary = run_current_clamp(
+        SQUID_GIANT_AXON, protocol_type="Ramp", holding_current=-2.0
+    )
+
+    assert isinstance(summary, RunSummary)
+    resting = start_at_rest(NEURON_PRESETS[SQUID_GIANT_AXON]()).v_rest
+    assert summary.spec.initial_voltage == pytest.approx(resting)

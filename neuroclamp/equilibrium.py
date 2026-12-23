@@ -303,41 +303,47 @@ def _equilibrium_ca_i(neuron: "Neuron", v: float) -> float:
     return _steady_state_calcium(neuron, v)
 
 
-def _coupled_current(neuron: "Neuron") -> Callable[[float], float]:
-    """Return the total ionic current with Ca²⁺ at rest, as a function of V.
+def _coupled_current(
+    neuron: "Neuron", holding_current: float = 0.0
+) -> Callable[[float], float]:
+    """Return the net membrane current with Ca²⁺ at rest, as a function of V.
 
-    A voltage where this current is zero is an equilibrium of the whole
+    The net current is the total ionic current minus the injected holding
+    current.  A voltage where it is zero is an equilibrium of the whole
     current-clamp system: every gate and, with Ca²⁺ dynamics, Ca²⁺ itself
     sit at their steady state for that voltage.
 
     Args:
         neuron: The conductance-based neuron model.
+        holding_current: Steady injected current in µA/cm².
 
     Returns:
-        A function from membrane voltage in mV to total ionic current in
+        A function from membrane voltage in mV to net membrane current in
         µA/cm².
     """
 
     def current(V: float) -> float:
-        """Return the total ionic current at V with Ca²⁺ at rest.
+        """Return the net membrane current at V with Ca²⁺ at rest.
 
         Args:
             V: Membrane voltage in mV.
 
         Returns:
-            Total ionic current in µA/cm².
+            Ionic current minus holding current in µA/cm².
         """
-        return _total_ionic_current(neuron, V, _equilibrium_ca_i(neuron, V))
+        ionic = _total_ionic_current(neuron, V, _equilibrium_ca_i(neuron, V))
+        return ionic - holding_current
 
     return current
 
 
 @dataclass(frozen=True)
 class Equilibrium:
-    """A zero-current equilibrium of the current-clamp system.
+    """An equilibrium of the current-clamp system.
 
     Attributes:
-        v: Membrane voltage in mV at which the total ionic current is zero.
+        v: Membrane voltage in mV at which the total ionic current is zero, or
+            equals the holding current when there is one.
         ca_i: Intracellular Ca²⁺ in mM at rest at *v*: the Ca²⁺ steady state
             with Ca²⁺ dynamics, otherwise ``neuron.Ca_in``.
         stable: Whether the equilibrium is stable, as reported by
@@ -357,12 +363,14 @@ def find_equilibria(
     v_max: float = -20.0,
     tol: float = 1e-6,
     step: float = 1.0,
+    holding_current: float = 0.0,
 ) -> tuple[Equilibrium, ...]:
-    """Find every zero-current equilibrium of a neuron in a voltage range.
+    """Find every equilibrium of a neuron in a voltage range.
 
-    The total ionic current, with every gate and Ca²⁺ at its steady state
-    (as in :func:`find_coupled_equilibrium`), is sampled on a grid spanning
-    the range with a spacing of at most *step*.  Each grid interval over
+    An equilibrium is a voltage at which the total ionic current is zero, or
+    equals *holding_current*.  The current, with every gate and Ca²⁺ at its
+    steady state (as in :func:`find_coupled_equilibrium`), is sampled on a grid
+    spanning the range with a spacing of at most *step*.  Each grid interval over
     which the current changes sign is solved with Brent's method, and each
     root is checked with :func:`is_stable_equilibrium`.
 
@@ -385,14 +393,16 @@ def find_equilibria(
         v_max: Upper bound of the voltage range in mV.
         tol: Convergence tolerance of each root in mV.
         step: Largest spacing of the scan grid in mV.
+        holding_current: Steady injected current in µA/cm².  The equilibria are
+            then the voltages at which the ionic current equals it.
 
     Returns:
         The equilibria in order of increasing voltage; empty if the current
         does not change sign in the range.
 
     Raises:
-        ValueError: If *v_min* or *v_max* is not finite, if *v_min* >= *v_max*,
-            or if *step* is not positive.
+        ValueError: If *v_min*, *v_max* or *holding_current* is not finite, if
+            *v_min* >= *v_max*, or if *step* is not positive.
         RuntimeError: If the root search in an interval does not converge.
 
     Example:
@@ -404,8 +414,10 @@ def find_equilibria(
     _check_range(v_min, v_max)
     if not step > 0.0:
         raise ValueError(f"step ({step}) must be positive.")
+    if not math.isfinite(holding_current):
+        raise ValueError(f"holding_current ({holding_current}) must be finite.")
 
-    current = _coupled_current(neuron)
+    current = _coupled_current(neuron, holding_current)
     n_intervals = max(1, math.ceil((v_max - v_min) / step))
     grid = np.linspace(v_min, v_max, n_intervals + 1)
     values = np.array([current(float(v)) for v in grid])
@@ -442,8 +454,9 @@ def find_resting_equilibrium(
     v_max: float = -20.0,
     tol: float = 1e-6,
     step: float = 1.0,
+    holding_current: float = 0.0,
 ) -> Equilibrium:
-    """Find the zero-current equilibrium that is the neuron's resting state.
+    """Find the equilibrium that is the neuron's resting state.
 
     Lists the equilibria with :func:`find_equilibria` and picks the one
     nearest ``neuron.v_rest`` among the stable ones.  When none is stable, as
@@ -459,14 +472,16 @@ def find_resting_equilibrium(
         tol: Convergence tolerance of each root in mV.
         step: Largest spacing of the scan grid in mV; see
             :func:`find_equilibria`.
+        holding_current: Steady injected current in µA/cm²; see
+            :func:`find_equilibria`.
 
     Returns:
         The chosen equilibrium.
 
     Raises:
-        ValueError: If the range holds no equilibrium, if *v_min* or *v_max*
-            is not finite, if *v_min* >= *v_max*, or if *step* is not
-            positive.
+        ValueError: If the range holds no equilibrium, if *v_min*, *v_max* or
+            *holding_current* is not finite, if *v_min* >= *v_max*, or if *step*
+            is not positive.
         RuntimeError: If the root search in an interval does not converge.
 
     Example:
@@ -476,12 +491,11 @@ def find_resting_equilibrium(
             neuron = replace(neuron, v_rest=eq.v)
         ```
     """
-    equilibria = find_equilibria(neuron, v_min, v_max, tol, step)
+    equilibria = find_equilibria(neuron, v_min, v_max, tol, step, holding_current)
     if not equilibria:
         raise ValueError(
-            f"The total ionic current does not change sign between "
-            f"{v_min} and {v_max} mV, so there is no zero-current "
-            "equilibrium in that range."
+            f"The net membrane current does not change sign between "
+            f"{v_min} and {v_max} mV, so there is no equilibrium in that range."
         )
     stable = [eq for eq in equilibria if eq.stable]
     candidates = stable or list(equilibria)
@@ -491,19 +505,21 @@ def find_resting_equilibrium(
 def is_stable_equilibrium(neuron: "Neuron", v: float, ca_i: float) -> bool:
     """Return whether an equilibrium of the current-clamp system is stable.
 
-    Linearizes the full current-clamp ODE (membrane voltage, every gating
-    variable and, with Ca²⁺ dynamics, intracellular Ca²⁺) with no injected
-    current around the point where every gate sits at its steady state for
-    *v* and *ca_i*, and reports whether every eigenvalue of the Jacobian has
-    a negative real part.  A stable equilibrium is a true resting potential:
-    a cell started there stays there.  An unstable one is the zero-current
-    point of a spontaneously active cell (a pacemaker), which fires away
-    from it.
+    Linearizes the full current-clamp ODE (membrane voltage, every gating variable and,
+    with Ca²⁺ dynamics, intracellular Ca²⁺) around the point where every gate sits at
+    its steady state for *v* and *ca_i*, and reports whether every eigenvalue of the
+    Jacobian has a negative real part.  A stable equilibrium is a true resting
+    potential: a cell started there stays there.  An unstable one is the zero-current
+    point of a spontaneously active cell (a pacemaker), which fires away from it.
 
     The Jacobian is built by central differences, with a step of ``1e-6``
     times the size of each state variable (at least ``1e-6`` for voltage and
     gates).  An eigenvalue with a real part of exactly zero counts as
     unstable; there is no tolerance.
+
+    A steady injected current shifts where the equilibria are but adds only a
+    constant to dV/dt, so it does not enter the Jacobian and the answer also
+    holds for an equilibrium under a holding current.
 
     The point is assumed to be an equilibrium, such as the pair returned by
     :func:`find_coupled_equilibrium`; at any other point the answer describes
