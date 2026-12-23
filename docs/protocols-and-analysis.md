@@ -163,9 +163,9 @@ family = neuroclamp.simulate_current_clamp(
 ```
 
 Without that starting state the voltage drifts toward the held one during the
-sweep, and a baseline measured from it, and so a sag ratio, is wrong. The STN
-and Purkinje presets' Hyperpolarization Steps protocols have a hold, so start
-those neurons this way too.
+sweep, and a baseline measured from it, and so a sag ratio, is wrong. The STN,
+Purkinje and TRN presets' Hyperpolarization Steps protocols have a hold, so
+start those neurons this way too.
 
 If the neuron has no stable resting state at that current, for example because it
 still fires, the run starts from the preset's voltage. It also starts there when
@@ -332,8 +332,8 @@ The result objects are frozen dataclasses: assigning to a field raises, and
       the spike. It is also `None` when the neuron spikes during the step, when
       there are no samples before the step, or when the step does not
       hyperpolarize the neuron. To measure a neuron that fires on its own,
-      silence it with a [holding current](#holding-current), as the Purkinje and
-      STN presets' Hyperpolarization Steps protocols do.
+      silence it with a [holding current](#holding-current), as the Purkinje,
+      STN and TRN presets' Hyperpolarization Steps protocols do.
     - Spikes during the step leave no ratio, and they also distort
       `sag_amplitude`.
     - It varies with the size of the step, so compare it at matched steps and

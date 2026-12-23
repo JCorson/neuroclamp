@@ -268,6 +268,12 @@ listed under **Changed** or **Removed**.
   sag can be measured from a steady baseline. The steps are added to the hold.
   When you run them from the library, start from the held resting state: pass
   `starting_state(neuron, protocol.holding_current)` as `initial_state`.
+- The thalamic reticular nucleus preset's Hyperpolarization Steps protocol
+  holds the neuron at -0.25 µA/cm², for the same reason, and its steps last
+  1000 ms instead of 500. Its sag ratio is about 0.25 instead of 0.30 to 0.40
+  and no longer depends on the time before the step. The rebound burst is
+  slightly smaller and starts later, so fewer of its spikes are counted, and
+  none after the weakest step. Start it from the held resting state too.
 - The app's sag and rebound plot shows the sag ratio instead of the sag
   amplitude, which is now shown on hover.
 - In the app, the impedance panel says why there is no impedance profile in

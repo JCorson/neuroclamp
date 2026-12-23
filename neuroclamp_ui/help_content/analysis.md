@@ -30,6 +30,9 @@ For most current-clamp protocols the panel shows **AP Analysis**:
 - For steps that are all negative, a **sag and rebound** plot in place of the
   F-I curve: the sag ratio and the number of rebound spikes vs. injected
   current. Hover over a point for the sag amplitude in mV.
+  Rebound spikes are counted for 50 ms after the step ends, so a burst that
+  starts late or lasts long, as in the thalamic reticular neuron, is counted
+  only in part or not at all.
   The **sag ratio** is the fraction of the peak voltage deflection that relaxes
   back by the end of the step, (steady state − peak) / (baseline − peak). 0
   means no sag, and a larger ratio means more. Some papers use the steady-state
