@@ -142,8 +142,8 @@ from .protocols import (
     build_current_protocol,
     build_voltage_protocol,
 )
-from .resting_state import StartingPoint, find_starting_point, starting_state
 from .runs import ClampRun
+from .starting_point import StartingPoint, find_starting_point, starting_state
 
 __all__ = [
     "analysis",

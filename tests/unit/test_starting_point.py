@@ -20,7 +20,7 @@ from neuroclamp.constants import (
 )
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS
-from neuroclamp.resting_state import find_starting_point, starting_state
+from neuroclamp.starting_point import find_starting_point, starting_state
 
 _QUIESCENT = [
     SQUID_GIANT_AXON,
@@ -76,11 +76,11 @@ def test_no_zero_current_point_falls_back_and_logs_once(
     """
     neuron = dataclasses.replace(NEURON_PRESETS[CORTICAL_PYRAMIDAL](), K_out=50.0)
     find_starting_point.cache_clear()
-    with caplog.at_level(logging.DEBUG, logger="neuroclamp.resting_state"):
+    with caplog.at_level(logging.DEBUG, logger="neuroclamp.starting_point"):
         first = starting_state(neuron)
         second = starting_state(neuron)
     assert first.V == second.V == neuron.v_rest
-    records = [r for r in caplog.records if r.name == "neuroclamp.resting_state"]
+    records = [r for r in caplog.records if r.name == "neuroclamp.starting_point"]
     assert len(records) == 1
     assert "No zero-current potential" in records[0].getMessage()
 

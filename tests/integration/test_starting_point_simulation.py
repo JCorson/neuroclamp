@@ -23,7 +23,7 @@ from neuroclamp.constants import (
 )
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS
-from neuroclamp.resting_state import starting_state
+from neuroclamp.starting_point import starting_state
 
 
 def _run_from_rest(neuron: Neuron, duration_ms: float) -> np.ndarray:
