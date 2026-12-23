@@ -113,7 +113,8 @@ listed under **Changed** or **Removed**.
   example to silence a pacemaking neuron. Each step is added to it, and the
   currents in the analysis results are relative to it. The agent's
   `run_current_clamp` tool takes it too, and starts the run from the held
-  resting state.
+  resting state, as does the web app, which has a **Holding current** field for
+  these protocols.
 - `PROTOCOL_CHANNEL_BLOCKS` and `carries_sodium()`: the channels a protocol
   preset blocks, such as every non-Na⁺ channel for Na+ Channel Activation.
 - `gv_sodium_channel()`: the Na⁺ channel whose reversal potential a sodium
@@ -262,6 +263,11 @@ listed under **Changed** or **Removed**.
   band, or too few FFT bins carry chirp power.
 - `compute_sag_point()` raises `ValueError` when the step, or the part of it
   used for the steady-state voltage, holds no samples.
+- The STN and Purkinje presets' Hyperpolarization Steps protocols hold the
+  neuron at -2 and -3 µA/cm², which stops its spontaneous firing, so that its
+  sag can be measured from a steady baseline. The steps are added to the hold.
+  When you run them from the library, start the neuron at its held resting
+  state: `starting_state(neuron, protocol.holding_current)`.
 - The app's sag and rebound plot shows the sag ratio instead of the sag
   amplitude, which is now shown on hover.
 - In the app, the impedance panel says why there is no impedance profile in

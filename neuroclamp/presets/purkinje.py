@@ -60,10 +60,12 @@ PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = with_calcium_decay_tails(
             "max_stimulus": 10.0,
             "stimulus_duration": 180.0,
         },
-        # R_in ≈ 22.7 kΩ·cm²; −0.5 µA/cm² hyperpolarizes by ≈ 11 mV (to −76 mV)
-        # and temporarily suppresses pacemaking, revealing Ih-driven sag and
-        # rebound firing on step release.  −1.5 → −0.5 µA/cm² in 0.5 µA steps.
+        # Autonomous pacemaker: a holding current gives the steps a steady
+        # baseline to measure sag from.  −3 µA/cm² silences the cell at
+        # ≈ −69 mV.  Steps of −1.5 → −0.5 µA/cm² in 0.5 µA steps then reach
+        # ≈ −79 to −73 mV before Ih-driven sag, with a rebound spike on release.
         HYPERPOLARIZATION_STEPS: {
+            "holding_current": -3.0,
             "min_stimulus": -1.5,
             "max_stimulus": -0.5,
             "stimulus_step": 0.5,

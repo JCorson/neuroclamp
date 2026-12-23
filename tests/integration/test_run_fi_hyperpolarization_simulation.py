@@ -32,6 +32,7 @@ from neuroclamp.constants import (
     PURKINJE,
     SQUID_GIANT_AXON,
     THALAMIC_RELAY,
+    TRN,
 )
 from neuroclamp.presets import NEURON_PRESETS
 
@@ -102,7 +103,7 @@ def hyperpolarization_runs() -> dict[str, ClampRun]:
     """
     return {
         name: _simulate_preset_run(name, HYPERPOLARIZATION_STEPS)
-        for name in [*_REGULAR_PRESETS, PURKINJE]
+        for name in [*_REGULAR_PRESETS, TRN]
     }
 
 
@@ -212,13 +213,13 @@ def test_run_hyperpolarization_matches_the_rebuilt_window_and_levels(
     assert analyze_hyperpolarization(run, ap_results=analyze_run_aps(run)) == result
 
 
-def test_purkinje_hyperpolarization_reports_spontaneous_firing(
+def test_trn_hyperpolarization_reports_spontaneous_firing(
     hyperpolarization_runs: dict[str, ClampRun],
 ) -> None:
-    """The Purkinje neuron's rebound counts are flagged as including its own firing.
+    """The TRN neuron's rebound counts are flagged as including its own firing.
 
     Args:
         hyperpolarization_runs: The simulated hyperpolarization runs.
     """
-    result = analyze_hyperpolarization(hyperpolarization_runs[PURKINJE])
+    result = analyze_hyperpolarization(hyperpolarization_runs[TRN])
     assert result.fires_spontaneously is True
