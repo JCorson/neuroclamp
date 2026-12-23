@@ -333,6 +333,8 @@ listed under **Changed** or **Removed**.
 - In the web app, a single current-clamp sweep without a current step, such as
   a ramp, chirp or noise sweep, shows no rheobase. It showed "≤" the Step
   protocol's minimum current, a step that did not run.
+- In the web app, a single hyperpolarizing sweep whose only spikes are rebound
+  spikes after the step shows no rheobase. It showed "≤" the step.
 - In the web app, a family of current steps whose step is too short to measure
   (such as 0 ms) runs and shows no F-I or sag/rebound plot. A family of only
   hyperpolarizing steps failed with an error, and other families drew an F-I

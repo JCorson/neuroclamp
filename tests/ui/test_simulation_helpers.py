@@ -679,3 +679,8 @@ def test_step_shorter_than_one_millisecond_gives_no_iv_data() -> None:
     assert _compute_iv_data(run) == {}
     assert _compute_gv_data(run) == {}
     assert _compute_tau_v_data(run) == {}
+
+
+def test_single_sweep_rheobase_ignores_rebound_spikes() -> None:
+    """Spikes after the step ends do not bound the rheobase."""
+    assert _single_sweep_rheobase(_single_step_run(), _spikes_at([95.0])) == "—"
