@@ -1,14 +1,16 @@
 """Tests for the agent's analysis tools that need no simulation."""
 
 import dataclasses
+import inspect
 from collections.abc import Callable, Iterator
 from typing import Any, cast
 
+import numpy as np
 import pytest
 
 from neuroclamp import Neuron, build_current_protocol
 from neuroclamp.constants import FI_CURVE, FREQUENCY_RESPONSE, IV_CURVE
-from neuroclamp_agent import ToolError, default_registry
+from neuroclamp_agent import ToolError, default_registry, to_jsonable
 from neuroclamp_agent.registry import RunRecord
 from neuroclamp_agent.results import RunSpec, RunSummary
 from neuroclamp_agent.tools import (
@@ -177,6 +179,52 @@ def test_membrane_test_of_a_neuron_without_leak_is_refused() -> None:
     assert isinstance(result, ToolError)
     assert result.error == "incompatible_run"
     assert "no leak conductance" in result.message
+
+
+def test_hyperpolarization_describes_the_sag_ratio() -> None:
+    """The tool description gives the formula and the other convention."""
+    description = " ".join((inspect.getdoc(hyperpolarization) or "").split())
+    assert (
+        "(steady_state_voltage - peak_voltage) / (baseline_voltage - peak_voltage)"
+        in description
+    )
+    assert "1 - sag_ratio" in description
+
+
+def test_hyperpolarization_returns_the_sag_ratio_with_units() -> None:
+    """The JSON has each step's ratio and baseline, null for a spiking sweep."""
+    registry = default_registry()
+    record = registry.get(_RUN_ID)
+    assert record is not None
+    protocol = build_current_protocol(
+        "Step",
+        sampling_frequency=10_000.0,
+        pre_stimulus_duration=20.0,
+        stimulus_duration=100.0,
+        post_stimulus_duration=20.0,
+        min_stimulus=-4.0,
+        max_stimulus=-2.0,
+        stimulus_step=2.0,
+    )
+    time = protocol.time_ms
+    voltage = np.full_like(time, -65.0)
+    voltage[(time >= 20.0) & (time < 120.0)] = -80.0
+    voltage[(time >= 20.0) & (time < 60.0)] = -85.0
+    run = run_with_spikes(Neuron(), protocol, [[], [10.0]], voltages=[voltage, voltage])
+    summary = dataclasses.replace(record.summary, run_id="sag")
+    registry.add(RunRecord(run, summary))
+
+    report = hyperpolarization("sag")
+
+    assert not isinstance(report, ToolError)
+    data = to_jsonable(report)
+    quiet, spiking = data["result"]["points"]
+    assert quiet["baseline_voltage"] == pytest.approx(-65.0)
+    assert quiet["sag_ratio"] == pytest.approx(0.25)
+    assert spiking["baseline_voltage"] is None
+    assert spiking["sag_ratio"] is None
+    units = data["units"]["result"]["points"]
+    assert (units["baseline_voltage"], units["sag_ratio"]) == ("mV", "")
 
 
 def test_incompatible_run_carries_the_library_message_and_presets() -> None:

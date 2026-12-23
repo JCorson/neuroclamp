@@ -73,6 +73,15 @@ def hyperpolarization(
     ``Hyperpolarization Steps`` protocol preset.  Sweeps with a zero or
     positive step are left out.
 
+    ``sag_ratio`` is the fraction of the peak deflection that relaxes back by
+    the end of the step: ``(steady_state_voltage - peak_voltage) /
+    (baseline_voltage - peak_voltage)``.  0 means no sag, and a larger ratio
+    means more.  Some papers call the steady-state over peak deflection the sag
+    ratio; that is ``1 - sag_ratio``.  It is null when the neuron spikes before
+    or during the step, when there is no baseline before the step, or when the
+    step does not hyperpolarize the neuron.  It varies with the step's size and
+    duration, so compare matched steps and do not average it across steps.
+
     Args:
         run_id: ID of a current-clamp Step run with negative steps.
 
