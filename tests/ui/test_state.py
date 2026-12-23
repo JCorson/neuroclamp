@@ -487,12 +487,14 @@ async def test_trn_hyperpolarization_burst_via_ui_build_neuron() -> None:
 
     # Run the multi-sweep protocol via simulate_current_clamp (the
     # same call the UI makes for multi-sweep current-clamp runs).
-    protocol = build_protocol_from_preset(
-        HYPERPOLARIZATION_STEPS, neuron_preset=TRN
-    ).stimulus
+    protocol = build_protocol_from_preset(HYPERPOLARIZATION_STEPS, neuron_preset=TRN)
+    assert isinstance(protocol, neuroclamp.CurrentStepProtocol)
     results = simulate_current_clamp(
-        neuron, protocol, initial_state=starting_state(neuron)
+        neuron,
+        protocol.stimulus,
+        initial_state=starting_state(neuron, protocol.holding_current),
     )
+    release_ms = protocol.stimulus_window_ms[1]
 
     # The deeper sweeps (indices 0, 1, 2 — currents -2.0, -1.6, -1.2 µA/cm²)
     # must each produce a post-release LTS rebound burst.
@@ -516,10 +518,6 @@ async def test_trn_hyperpolarization_burst_via_ui_build_neuron() -> None:
             f"total APs={ap_result.spike_count}."
         )
 
-        sweep = np.asarray(protocol[sweep_idx])
-        neg_idx = np.flatnonzero(sweep < 0.0)
-        release_idx = min(int(neg_idx[-1]) + 1, time_arr.size - 1)
-        release_ms = float(time_arr[release_idx])
         n_spikes, freq = post_release_rebound(time_arr, v_arr, release_ms)
         assert 5 <= n_spikes <= 20, (
             f"UI-build-path sweep {sweep_idx}: expected a 5–20 spike "

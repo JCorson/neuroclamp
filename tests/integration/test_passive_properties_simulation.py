@@ -55,18 +55,21 @@ def _squid_step_run(current_amplitude: float) -> neuroclamp.ClampRun:
     return neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
 
 
-def _preset_run(neuron_preset: str, protocol_preset: str) -> neuroclamp.ClampRun:
+def _preset_run(
+    neuron_preset: str, protocol_preset: str, **overrides: float
+) -> neuroclamp.ClampRun:
     """Run a protocol preset on a neuron preset.
 
     Args:
         neuron_preset: Key in ``NEURON_PRESETS``.
         protocol_preset: Name of the protocol preset.
+        **overrides: Protocol parameters that replace the preset's own.
 
     Returns:
         The run.
     """
     neuron = NEURON_PRESETS[neuron_preset]()
-    protocol = build_protocol_from_preset(protocol_preset, neuron_preset)
+    protocol = build_protocol_from_preset(protocol_preset, neuron_preset, **overrides)
     results = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus)
     return neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
 
@@ -272,7 +275,7 @@ def test_rejects_a_step_that_sets_off_a_burst_after_it_ends() -> None:
 
 
 def test_rejects_a_spontaneously_firing_cell() -> None:
-    """A TRN cell fires before every step and is pointed to the test."""
-    run = _preset_run(TRN, HYPERPOLARIZATION_STEPS)
+    """A TRN cell with no hold fires before every step and is rejected."""
+    run = _preset_run(TRN, HYPERPOLARIZATION_STEPS, holding_current=0.0)
     with pytest.raises(ValueError, match="fires spontaneously before the step"):
         analyze_passive_properties(run)

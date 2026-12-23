@@ -9,6 +9,8 @@ stay off the state the browser receives.
 import dataclasses
 from typing import Any
 
+import pytest
+
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     FI_CURVE,
@@ -18,6 +20,7 @@ from neuroclamp.constants import (
     SQUID_GIANT_AXON,
     STEADY_STATE_INACTIVATION,
     STN,
+    TRN,
 )
 from neuroclamp_ui.state._sweep_executor import _AnalysisFigures
 from neuroclamp_ui.state.analysis import AnalysisState
@@ -183,16 +186,25 @@ async def test_browser_state_carries_no_sweep_traces(state_tree: StateTree) -> N
         assert _longest_sequence(value) < samples, name
 
 
-async def test_held_stn_shows_a_sag_ratio_and_the_hold_ends_with_the_preset(
+@pytest.mark.parametrize(("neuron_preset", "hold"), [(STN, -2.0), (TRN, -0.25)])
+async def test_held_pacemaker_shows_a_sag_ratio_and_the_hold_ends_with_the_preset(
+    neuron_preset: str,
+    hold: float,
     state_tree: StateTree,
 ) -> None:
-    """The STN preset's hold gives a ratio at every step, then is cleared."""
+    """The preset's hold gives a ratio at every step, then is cleared.
+
+    Args:
+        neuron_preset: Name of the neuron preset.
+        hold: The preset's holding current, in µA/cm².
+        state_tree: The linked UI substates.
+    """
     await run_flow(
         state_tree,
-        neuron_preset=STN,
+        neuron_preset=neuron_preset,
         protocol_preset=HYPERPOLARIZATION_STEPS,
     )
-    assert state_tree.protocol.holding_current == -2.0
+    assert state_tree.protocol.holding_current == hold
     sag = state_tree.analysis.hyperpolarization_figure["data"][0]
     assert sag["name"] == "Sag ratio"
     assert len(sag["y"]) == 5

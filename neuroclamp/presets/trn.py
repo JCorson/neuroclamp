@@ -67,19 +67,21 @@ PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = with_calcium_decay_tails(
             "stimulus_step": 0.5,
             "stimulus_duration": 100.0,
         },
-        # Sweep −2.0 → −0.4 µA/cm² (in 0.4 µA steps) for 500 ms with 100 ms
-        # pre and 300 ms post.  The deepest sweep parks Vm near −106 mV — a
-        # realistic post-inhibitory rebound depth (real TRN slice/in-vivo
-        # protocols rarely take the cell below ~−100 to −110 mV; Huguenard &
-        # Prince 1992).  The three deeper sweeps (−2.0 to −1.2 µA/cm²)
-        # de-inactivate ICaT and activate Ih enough to fire the HP92 5–15
-        # spike rebound burst on release; the shallowest −0.4 µA step is a
-        # near-subthreshold reference so the burst is visible by contrast.
-        # Step duration is 500 ms (vs the 300 ms default) so Ih has time to
-        # fully activate.
+        # Autonomous pacemaker: a holding current gives the steps a steady
+        # baseline to measure sag from.  −0.25 µA/cm² silences the cell at
+        # ≈ −78 mV when the run starts from its held rest.  A hold weaker than
+        # ≈ −0.165 lets it fire, and a stronger one shrinks and delays the
+        # rebound burst.  Steps of −2.0 → −0.4 µA/cm² then reach ≈ −105 to
+        # −85 mV before Ih-driven sag.  They last 1000 ms because Ih activates
+        # slowly: with shorter steps the sag is smaller and the rebound weaker.
+        # On release, ICaT drives an LTS burst of ≈ 15 spikes after the
+        # strongest step, falling to 2 after the weakest.  The first spike
+        # comes 36–67 ms after release, so the default 50 ms rebound window
+        # counts only part of each burst, and none of it after the weakest step.
         HYPERPOLARIZATION_STEPS: {
+            "holding_current": -0.25,
             "pre_stimulus_duration": 100.0,
-            "stimulus_duration": 500.0,
+            "stimulus_duration": 1000.0,
             "post_stimulus_duration": 300.0,
             "min_stimulus": -2.0,
             "max_stimulus": -0.4,
@@ -195,7 +197,7 @@ def make_trn() -> Neuron:
             make_ikca_channel(g_max=0.3),
             make_ih_channel(g_max=0.020),
         ),
-        # Peak ca_i reaches ~14–15 µM under REPETITIVE_FIRING and ~6–18 µM under
+        # Peak ca_i reaches ~14–15 µM under REPETITIVE_FIRING and ~3–15 µM under
         # HYPERPOLARIZATION_STEPS (LTS rebound burst) — physiologically
         # consistent with TRN somatic Ca during high-frequency burst trains
         # (Cueni et al. 2008, Nat. Neurosci. 11:683).  The elevated Ca is
