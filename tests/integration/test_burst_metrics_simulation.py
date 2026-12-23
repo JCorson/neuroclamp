@@ -290,13 +290,16 @@ def test_trn_step_release_produces_hp92_rebound_burst() -> None:
     )
 
 
-def test_trn_hyperpolarization_steps_protocol_produces_burst_per_sweep() -> None:
+def test_trn_hyperpolarization_steps_protocol_produces_burst_per_sweep(
+    hyperpolarization_runs: dict[str, ClampRun],
+) -> None:
     """The HYPERPOLARIZATION_STEPS protocol on TRN produces 5-spike+ bursts.
 
     Exercises the exact code path the Reflex UI uses to run a multi-sweep
     protocol:
     - Build the protocol via :func:`build_protocol_from_preset` with the
       TRN-specific overrides
+    - Start from the resting state at the protocol's holding current
     - Simulate every sweep through :func:`simulate_current_clamp` (the call
       the UI's run handler makes)
     - Analyze APs per sweep with :func:`analyze_aps`
@@ -308,16 +311,16 @@ def test_trn_hyperpolarization_steps_protocol_produces_burst_per_sweep() -> None
     regressions in the multi-sweep UI scenario, which the single-sweep test
     :func:`test_trn_step_release_produces_hp92_rebound_burst` does not
     cover.
-    """
-    neuron = NEURON_PRESETS[TRN]()
-    protocol = build_protocol_from_preset(
-        HYPERPOLARIZATION_STEPS, neuron_preset=TRN
-    ).stimulus
-    assert protocol.shape[0] == 5, (
-        f"Expected 5 sweeps for TRN HYPERPOLARIZATION_STEPS, got {protocol.shape[0]}"
-    )
 
-    results = list(simulate_current_clamp(neuron, protocol))
+    Args:
+        hyperpolarization_runs: The simulated hyperpolarization runs.
+    """
+    run = hyperpolarization_runs[TRN]
+    results = run.results
+    assert len(results) == 5, (
+        f"Expected 5 sweeps for TRN HYPERPOLARIZATION_STEPS, got {len(results)}"
+    )
+    release_ms = run.protocol.stimulus_window_ms[1]
 
     # Sweeps are min-to-max in current amplitude: index 0 is deepest (-2.0).
     # Verify deeper sweeps (-2.0, -1.6, -1.2) all produce HP92-shape bursts.
@@ -331,9 +334,9 @@ def test_trn_hyperpolarization_steps_protocol_produces_burst_per_sweep() -> None
             recording_window_ms=(float(time_arr[0]), float(time_arr[-1])),
         )
 
-        # The quiescence rule must surface a HP92-phenotype
-        # rebound burst directly from analyze_bursts.  Do NOT assert
-        # burst_count == 1 because a cold-start cluster may appear separately.
+        # The hold keeps the cell silent before the step, so the HP92-phenotype
+        # rebound must be the only burst analyze_bursts finds.
+        assert analysis.burst_count == 1
         rebound_bursts = [
             b
             for b in analysis.bursts
@@ -347,11 +350,6 @@ def test_trn_hyperpolarization_steps_protocol_produces_burst_per_sweep() -> None
             f"{[(b.spike_count, b.intra_burst_frequency) for b in analysis.bursts]}"
         )
 
-        # Release is the last negative sample of this sweep's current array.
-        sweep = np.asarray(protocol[sweep_idx])
-        neg_idx = np.flatnonzero(sweep < 0.0)
-        release_idx = min(int(neg_idx[-1]) + 1, time_arr.size - 1)
-        release_ms = float(time_arr[release_idx])
         n_spikes, freq = post_release_rebound(time_arr, v_arr, release_ms)
         # The band tops out at ~15 spikes on the deepest sweep (-2.0 µA):
         # at the physiological rebound depths this protocol sweeps, the

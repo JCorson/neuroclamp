@@ -39,18 +39,21 @@ from neuroclamp.presets import NEURON_PRESETS
 _REGULAR_PRESETS = [SQUID_GIANT_AXON, CORTICAL_PYRAMIDAL, THALAMIC_RELAY]
 
 
-def _simulate_preset_run(neuron_preset: str, protocol_preset: str) -> ClampRun:
+def _simulate_preset_run(
+    neuron_preset: str, protocol_preset: str, **overrides: float
+) -> ClampRun:
     """Simulate a neuron preset at rest under a protocol preset into a run.
 
     Args:
         neuron_preset: Key in ``NEURON_PRESETS``.
         protocol_preset: Key in ``PROTOCOL_PRESETS``.
+        **overrides: Protocol parameters that replace the preset's own.
 
     Returns:
         The run.
     """
     neuron = NEURON_PRESETS[neuron_preset]()
-    protocol = build_protocol_from_preset(protocol_preset, neuron_preset)
+    protocol = build_protocol_from_preset(protocol_preset, neuron_preset, **overrides)
     results = simulate_current_clamp(
         neuron, protocol.stimulus, initial_state=starting_state(neuron)
     )
@@ -103,7 +106,7 @@ def hyperpolarization_runs() -> dict[str, ClampRun]:
     """
     return {
         name: _simulate_preset_run(name, HYPERPOLARIZATION_STEPS)
-        for name in [*_REGULAR_PRESETS, TRN]
+        for name in _REGULAR_PRESETS
     }
 
 
@@ -213,13 +216,8 @@ def test_run_hyperpolarization_matches_the_rebuilt_window_and_levels(
     assert analyze_hyperpolarization(run, ap_results=analyze_run_aps(run)) == result
 
 
-def test_trn_hyperpolarization_reports_spontaneous_firing(
-    hyperpolarization_runs: dict[str, ClampRun],
-) -> None:
-    """The TRN neuron's rebound counts are flagged as including its own firing.
-
-    Args:
-        hyperpolarization_runs: The simulated hyperpolarization runs.
-    """
-    result = analyze_hyperpolarization(hyperpolarization_runs[TRN])
+def test_unheld_trn_hyperpolarization_reports_spontaneous_firing() -> None:
+    """Without a hold, TRN rebound counts are flagged as including its own firing."""
+    run = _simulate_preset_run(TRN, HYPERPOLARIZATION_STEPS, holding_current=0.0)
+    result = analyze_hyperpolarization(run)
     assert result.fires_spontaneously is True

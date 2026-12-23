@@ -47,6 +47,7 @@ from neuroclamp.presets import NEURON_PRESET_NAMES, NEURON_PRESETS
 def _run_hyperpolarization_sweeps(
     preset_name: str,
     blocked_channel: str | None = None,
+    **overrides: float,
 ) -> HyperpolarizationAnalysisResult:
     """Run the Hyperpolarization Steps preset for a neuron and return the analysis.
 
@@ -54,6 +55,7 @@ def _run_hyperpolarization_sweeps(
         preset_name: Key in NEURON_PRESETS selecting the neuron configuration.
         blocked_channel: Name of a channel whose conductance is set to zero,
             or ``None`` to block none.
+        **overrides: Protocol parameters that replace the preset's own.
 
     Returns:
         A :class:`HyperpolarizationAnalysisResult` from the final multi-sweep run.
@@ -67,7 +69,7 @@ def _run_hyperpolarization_sweeps(
         )
         neuron = dataclasses.replace(neuron, channels=channels)
     protocol = neuroclamp.build_protocol_from_preset(
-        HYPERPOLARIZATION_STEPS, preset_name
+        HYPERPOLARIZATION_STEPS, preset_name, **overrides
     )
     assert isinstance(protocol, neuroclamp.CurrentStepProtocol)
     results = neuroclamp.simulate_current_clamp(
@@ -328,20 +330,42 @@ def test_rebound_spikes_leave_the_sag_ratio_measurable(
     assert most_negative.sag_ratio > 0.5
 
 
-def test_trn_has_a_sag_ratio_after_its_early_burst(
+def test_held_trn_has_a_sag_ratio_and_rebound_burst(
     _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
 ) -> None:
-    """The reticular neuron's burst ends long enough before the step to measure sag.
+    """The reticular neuron's hold silences it and leaves its rebound burst.
+
+    The burst after the two weakest steps starts too late for most of its
+    spikes to fall within the rebound window, so only the three strongest are
+    checked for one.
 
     Args:
         _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
     """
     result = _hyp_sweeps_by_preset[TRN]
-    assert result.fires_spontaneously
+    assert not result.fires_spontaneously
     for point in result.points:
-        assert point.baseline_voltage == pytest.approx(-79.0, abs=1.0)
         assert point.sag_ratio is not None
-        assert 0.2 < point.sag_ratio < 0.5
+        assert 0.2 < point.sag_ratio < 0.3
+    for point in result.points[:3]:
+        assert point.rebound_spike_count >= 5
+
+
+@pytest.mark.parametrize("lead_in_ms", [50.0, 1000.0])
+def test_trn_sag_ratio_does_not_depend_on_the_lead_in(
+    lead_in_ms: float,
+    _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
+) -> None:
+    """The held reticular neuron has the same sag ratios after any lead-in.
+
+    Args:
+        lead_in_ms: Time before the step, in ms.
+        _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
+    """
+    expected = _hyp_sweeps_by_preset[TRN].sag_ratios
+    result = _run_hyperpolarization_sweeps(TRN, pre_stimulus_duration=lead_in_ms)
+    assert None not in expected
+    assert result.sag_ratios == pytest.approx(expected, rel=1e-3)
 
 
 @pytest.mark.parametrize(

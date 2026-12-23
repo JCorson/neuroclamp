@@ -12,6 +12,7 @@ import dataclasses
 import numpy as np
 import pytest
 
+from neuroclamp import CurrentStepProtocol, starting_state
 from neuroclamp.analysis.calcium_transients import (
     _TAU_INITIAL_GUESS_MS,
     analyze_calcium_transients_from_result,
@@ -175,6 +176,8 @@ def _tau_ca_ms(preset: str) -> float:
 def _reported_taus(preset: str, protocol_preset: str) -> list[list[float]]:
     """Run every sweep of a protocol preset and collect the reported decay τ.
 
+    A protocol with a holding current starts from the resting state at it.
+
     Args:
         preset: Neuron preset name.
         protocol_preset: Protocol preset name.
@@ -185,9 +188,15 @@ def _reported_taus(preset: str, protocol_preset: str) -> list[list[float]]:
     neuron = NEURON_PRESETS[preset]()
     voltage_clamp = PROTOCOL_PRESETS[protocol_preset]["clamp_mode"] == "Voltage Clamp"
     simulate = simulate_voltage_clamp if voltage_clamp else simulate_current_clamp
+    protocol = build_protocol_from_preset(protocol_preset, preset)
+    state = None
+    if isinstance(protocol, CurrentStepProtocol) and protocol.holding_current != 0.0:
+        state = starting_state(neuron, protocol.holding_current)
     taus: list[list[float]] = []
-    for protocol in build_protocol_from_preset(protocol_preset, preset).stimulus:
-        analysis = analyze_calcium_transients_from_result(simulate(neuron, protocol))
+    for sweep in protocol.stimulus:
+        analysis = analyze_calcium_transients_from_result(
+            simulate(neuron, sweep, initial_state=state)
+        )
         assert analysis is not None
         taus.append(
             [t.decay_tau for t in analysis.transients if t.decay_tau is not None]

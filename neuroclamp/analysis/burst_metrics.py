@@ -123,11 +123,12 @@ _TIGHT_CLUSTER_MAX_ISIS: int = 7
 #: Minimum ratio of the silence on each side of a cluster to the cluster's
 #: mean intra-cluster ISI for the cluster to count as a burst.  A burst is
 #: set apart from its surroundings by quiet much longer than its own ISIs;
-#: tonic firing is not.  Measured bounds on the presets: the highest ratio
+#: tonic firing is not.  Measured bounds on the preset protocols, for
+#: clusters with a spike on either side: the highest ratio
 #: that must not burst is 2.9 (a Purkinje spike pair after release from
 #: hyperpolarization) and Purkinje F-I sweeps stay at or below 2.0; the
 #: lowest that must burst is 3.6 (thalamic relay F-I onset burst), then
-#: 3.9 (TRN rebound) and 4.4 (STN rebound).
+#: 9 (TRN rebound).
 _BURST_QUIESCENCE_RATIO: float = 3.5
 
 #: Maximum mean intra-burst ISI (ms) for a cluster of more than
@@ -143,8 +144,9 @@ _LTS_MAX_INTRA_BURST_ISI_MS: float = 6.0
 #: the first spike of an oversized cluster.  A short cluster at the start of
 #: the recording is judged by the ratio alone, because thalamic relay onset
 #: bursts begin 13–19 ms into F-I runs.  The first spontaneous Purkinje
-#: spike comes 6.6 ms in, and a TRN rebound has at least 586 ms of silence
-#: before it, so 30 ms separates the two.
+#: spike comes 6.6 ms in, and a TRN rebound in the Hyperpolarization Steps
+#: protocol has more than 1 s of silence before it, so 30 ms separates the
+#: two.
 _EDGE_QUIESCENCE_MIN_MS: float = 30.0
 
 

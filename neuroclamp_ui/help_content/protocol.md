@@ -15,8 +15,9 @@ neuron. The presets are:
 - **Repetitive Firing** — a sustained step that drives a spike train.
 - **F-I Curve** — a multi-sweep series of increasing current steps.
 - **Hyperpolarization Steps** — negative steps revealing sag and rebound. For
-  the Purkinje and subthalamic nucleus neurons, which fire on their own, it adds
-  a holding current that keeps them silent before the step.
+  the Purkinje, subthalamic nucleus and thalamic reticular neurons, which fire
+  on their own, it adds a holding current that keeps them silent before the
+  step.
 - **I-V Curve** — a voltage-clamp series for a current-voltage relationship.
 - **Na+ Channel Activation** — a voltage-clamp activation protocol.
 - **Steady-State Inactivation** — a two-pulse voltage-clamp inactivation protocol.
