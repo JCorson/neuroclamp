@@ -494,6 +494,8 @@ def test_compute_cc_multi_sweep_hyperpolarizing_returns_hyp_data() -> None:
         [-0.4, -0.3, -0.2]
     )
     assert "sag_amplitudes" in data.hyperpolarization_data
+    # The traces are flat, so no step has a deflection to take a ratio of.
+    assert data.hyperpolarization_data["sag_ratios"] == [None, None, None]
 
 
 def test_compute_cc_multi_sweep_hyperpolarizing_rebound_has_no_rheobase() -> None:

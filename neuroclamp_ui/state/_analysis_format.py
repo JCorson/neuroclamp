@@ -661,6 +661,7 @@ def _compute_cc_multi_sweep_analysis(
             hyperpolarization_data={
                 "current_steps": hyp_result.current_steps,
                 "sag_amplitudes": hyp_result.sag_amplitudes,
+                "sag_ratios": hyp_result.sag_ratios,
                 "rebound_spike_counts": hyp_result.rebound_spike_counts,
             },
         )

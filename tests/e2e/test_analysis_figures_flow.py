@@ -116,6 +116,8 @@ async def test_hyperpolarization_steps_fill_sag_figure(state_tree: StateTree) ->
     )
 
     assert "hyperpolarization_figure" in _filled(state_tree)
+    layout = state_tree.analysis.hyperpolarization_figure["layout"]
+    assert layout["yaxis"]["title"]["text"] == "Sag ratio"
 
 
 async def test_chirp_impedance_figure_follows_availability(
