@@ -1074,6 +1074,14 @@ def test_build_hyperpolarization_figure_leaves_a_gap_without_a_ratio():
     assert not fig.layout.annotations
 
 
+def test_build_hyperpolarization_figure_keeps_a_passive_residue_flat():
+    """Ratios near zero lie on the axis; larger ones, even above 1, fit in it."""
+    residue = build_hyperpolarization_figure(_hyp_data([1e-12, 9e-10]))
+    assert residue.layout.yaxis.range[1] == pytest.approx(0.1)
+    large = build_hyperpolarization_figure(_hyp_data([1.2, 0.3]))
+    assert large.layout.yaxis.range[1] > 1.2
+
+
 def test_build_hyperpolarization_figure_says_when_no_step_has_a_ratio():
     """An empty ratio trace is explained, and its axis has no made-up ticks."""
     fig = build_hyperpolarization_figure(_hyp_data([None, None]))

@@ -4,6 +4,10 @@ import plotly.graph_objects as go
 
 from neuroclamp_ui.plotting._layout import ANALYSIS_FIGURE_LAYOUT
 
+# Lowest top of the sag ratio axis, so that the residue of a passive response
+# (ratios far below 0.01) reads as no sag instead of filling the axis.
+_MIN_RATIO_AXIS_MAX = 0.1
+
 
 def build_hyperpolarization_figure(hyp_data: dict) -> go.Figure:
     """Build a Plotly sag/rebound figure from serialized hyperpolarization results.
@@ -65,29 +69,15 @@ def build_hyperpolarization_figure(hyp_data: dict) -> go.Figure:
             yaxis="y2",
         )
     )
-    has_ratio = any(ratio is not None for ratio in sag_ratios)
-    if not has_ratio:
-        fig.add_annotation(
-            xref="paper",
-            yref="paper",
-            x=0.02,
-            y=0.02,
-            xanchor="left",
-            yanchor="bottom",
-            text="No sag ratio: it needs a baseline and<br>a step without spikes",
-            showarrow=False,
-            font=dict(size=10),
-            align="left",
-            bgcolor="rgba(255,255,255,0.7)",
-        )
+    ratios = [ratio for ratio in sag_ratios if ratio is not None]
     fig.update_layout(
         **ANALYSIS_FIGURE_LAYOUT,
         xaxis_title="Current (µA/cm²)",
         yaxis=dict(
             title="Sag ratio",
             color="#16a085",
-            rangemode="tozero",
-            showticklabels=has_ratio,
+            range=[0.0, max(_MIN_RATIO_AXIS_MAX, 1.05 * max(ratios, default=0.0))],
+            showticklabels=bool(ratios),
         ),
         yaxis2=dict(
             title="Rebound spikes",
@@ -106,4 +96,19 @@ def build_hyperpolarization_figure(hyp_data: dict) -> go.Figure:
             font=dict(size=10),
         ),
     )
+    if not ratios:
+        # Below the current axis title, where it cannot cover the rebound trace.
+        fig.update_layout(margin_b=65)
+        fig.add_annotation(
+            xref="paper",
+            yref="paper",
+            x=0.5,
+            y=0.0,
+            yshift=-47,
+            xanchor="center",
+            yanchor="top",
+            text="No sag ratio: it needs a baseline and step without spikes",
+            showarrow=False,
+            font=dict(size=10),
+        )
     return fig
