@@ -14,6 +14,7 @@ nav:
   - Overview: index.md
   - Neuron presets: presets.md
   - Protocols & analysis: protocols-and-analysis.md
+  - AI agents (MCP): agent.md
   - API reference:
       - Neuron: api/neuron.md
       - Simulation: api/simulation.md

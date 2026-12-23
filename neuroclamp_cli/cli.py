@@ -1,11 +1,12 @@
 """The ``neuroclamp`` command-line interface.
 
-``neuroclamp ui`` starts the web UI from any directory. Each front end is a
+``neuroclamp ui`` starts the web UI from any directory, and ``neuroclamp mcp``
+serves the agent tools over the Model Context Protocol. Each front end is a
 subcommand.
 
 This module uses only the standard library at import time and loads a front end
 only when its subcommand runs, so ``neuroclamp --help`` works, and the "install
-the ui extra" message prints cleanly, when only the core library is installed.
+the extra" messages print cleanly, when only the core library is installed.
 
 Progress and errors are reported through :mod:`logging` on the loggers of this
 package and of ``neuroclamp_ui``, which :func:`main` sends to stderr: plain messages at
@@ -18,12 +19,18 @@ import importlib.metadata
 import importlib.util
 import logging
 import os
+import signal
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 #: Printed when ``neuroclamp ui`` runs without the ``ui`` extra installed.
 UI_EXTRA_MESSAGE = 'The web UI requires the ui extra: pip install "neuroclamp[ui]"'
+
+#: Printed when ``neuroclamp mcp`` runs without the ``agent`` extra installed.
+AGENT_EXTRA_MESSAGE = (
+    'The MCP server requires the agent extra: pip install "neuroclamp[agent]"'
+)
 
 #: Environment variable that overrides the default working directory.
 WORKDIR_ENV_VAR = "NEUROCLAMP_WORKDIR"
@@ -139,7 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build the argument parser for the ``neuroclamp`` command.
 
     Returns:
-        The configured parser, with a ``ui`` subcommand.
+        The configured parser, with one subcommand per front end.
     """
     parser = argparse.ArgumentParser(
         prog="neuroclamp",
@@ -191,6 +198,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="show detailed progress, including the command that runs the server",
     )
+
+    subparsers.add_parser(
+        "mcp",
+        help="start the MCP server for AI agents",
+        description=(
+            "Serve the neuroclamp agent tools over the Model Context Protocol, "
+            "on standard input and output. An MCP client such as Claude Code "
+            "starts this command itself."
+        ),
+    )
     return parser
 
 
@@ -232,6 +249,30 @@ def _run_ui(args: argparse.Namespace) -> int:
         return 130
 
 
+def _run_mcp() -> int:
+    """Run the ``mcp`` subcommand until the client disconnects.
+
+    Returns:
+        The process exit code.
+    """
+    # The server reads stdin in a thread that Python cannot interrupt, so a
+    # KeyboardInterrupt would wait for the next line of input. The default
+    # action ends the process at once; the server has nothing to clean up.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    try:
+        from neuroclamp_agent.mcp_server import create_server
+    except ModuleNotFoundError as exc:
+        # An mcp release that does not match the extra lacks the submodules.
+        if (exc.name or "").split(".")[0] != "mcp":
+            raise
+        logger.error(AGENT_EXTRA_MESSAGE)
+        return 1
+
+    create_server().run()
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``neuroclamp`` command.
 
@@ -246,5 +287,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "ui":
         configure_logging(verbose=args.verbose)
         return _run_ui(args)
+    if args.command == "mcp":
+        configure_logging()
+        return _run_mcp()
     parser.print_help(sys.stderr)
     return 2

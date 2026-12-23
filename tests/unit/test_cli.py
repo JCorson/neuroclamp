@@ -70,6 +70,9 @@ def fake_env(tmp_path: Path) -> dict[str, str]:
         Environment variables for a ``neuroclamp`` process. ``FAKE_REFLEX_RECORD``
         points at the file the fake server writes when it starts.
     """
+    # The command checks for the rest of the ui extra before it starts a server.
+    pytest.importorskip("plotly")
+    pytest.importorskip("platformdirs")
     package = tmp_path / "fake-site" / "reflex"
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("")

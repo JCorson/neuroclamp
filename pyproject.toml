@@ -36,9 +36,12 @@ ui = [
     "plotly>=6.9.0",
     "reflex[pydantic]>=0.12.0",
 ]
-# Tools for agent-driven experiments (neuroclamp_agent). The tool functions need
-# only the core dependencies.
-agent = []
+# The MCP server for agent-driven experiments (neuroclamp_agent.mcp_server). The
+# tool functions themselves need only the core dependencies. A new major version
+# of mcp may rename the classes the server is built on, hence the upper bound.
+agent = [
+    "mcp>=2.4.0,<3",
+]
 
 [project.scripts]
 neuroclamp = "neuroclamp_cli.cli:main"

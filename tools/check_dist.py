@@ -30,6 +30,7 @@ WHEEL_REQUIRED: dict[str, int] = {
     "neuroclamp/py.typed": 1,
     "neuroclamp/presets/*.py": 1,
     "neuroclamp_agent/__init__.py": 1,
+    "neuroclamp_agent/mcp_server.py": 1,
     "neuroclamp_agent/py.typed": 1,
     "neuroclamp_agent/tools/*.py": 4,
     "neuroclamp_cli/__init__.py": 1,
@@ -70,7 +71,7 @@ FORBIDDEN_TOP_LEVEL: tuple[str, ...] = (
 #: required under it.
 EXTRA_ONLY_REQUIREMENTS: dict[str, tuple[str, ...]] = {
     "ui": ("reflex", "plotly", "platformdirs"),
-    "agent": (),
+    "agent": ("mcp",),
 }
 
 

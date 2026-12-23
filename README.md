@@ -38,6 +38,7 @@ Key features:
 ```
 pip install neuroclamp           # core library only
 pip install "neuroclamp[ui]"     # library plus the web UI
+pip install "neuroclamp[agent]"  # library plus the MCP server for AI agents
 ```
 
 Start the web UI from any directory:
@@ -116,6 +117,16 @@ Reflex telemetry is disabled in the image.
 
 ---
 
+## AI agents
+
+`neuroclamp mcp` serves the simulator's tools over the Model Context Protocol, so
+that an AI agent such as Claude Code or Claude Desktop can run experiments. It
+needs the `agent` extra. See
+[AI agents](https://jcorson.github.io/neuroclamp/agent/) for setup and example
+prompts.
+
+---
+
 ## Getting started with development
 
 ### Prerequisites
@@ -136,7 +147,7 @@ you are at the top level of the repository.
 #### Installing the development environment
 
 ```
-uv sync --frozen --group=dev
+uv sync --frozen --group=dev --extra=agent --extra=ui
 ```
 
 This creates a Python `venv` virtual environment under the name `.venv`
