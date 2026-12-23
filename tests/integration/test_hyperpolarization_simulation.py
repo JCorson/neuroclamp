@@ -12,11 +12,14 @@ the full simulation pipeline and verifies:
     * Ih-driven post-step overshoot (dopaminergic, cortical pyramidal)
     * HH anode-break excitation (squid giant axon, cortical pyramidal)
 
-  - Absence of true sag for neurons without HCN channels.
+  - Sag ratios: lower without Ih, zero in a neuron with no sagging current, and
+    absent in neurons that fire before the step.
 
 Unit tests with synthetic voltage traces live in
 tests/unit/test_hyperpolarization_analysis.py.
 """
+
+import dataclasses
 
 import numpy as np
 import pytest
@@ -32,25 +35,39 @@ from neuroclamp.constants import (
     DOPAMINERGIC,
     FAST_SPIKING_INTERNEURON,
     HYPERPOLARIZATION_STEPS,
+    PURKINJE,
     SQUID_GIANT_AXON,
     STN,
     THALAMIC_RELAY,
+    TRN,
 )
 from neuroclamp.presets import NEURON_PRESET_NAMES, NEURON_PRESETS
 
 
 def _run_hyperpolarization_sweeps(
     preset_name: str,
+    blocked_channel: str | None = None,
 ) -> HyperpolarizationAnalysisResult:
     """Run the Hyperpolarization Steps preset for a neuron and return the analysis.
 
     Args:
         preset_name: Key in NEURON_PRESETS selecting the neuron configuration.
+        blocked_channel: Name of a channel whose conductance is set to zero,
+            or ``None`` to block none.
 
     Returns:
         A :class:`HyperpolarizationAnalysisResult` from the final multi-sweep run.
     """
     neuron = NEURON_PRESETS[preset_name]()
+    if blocked_channel is not None:
+        assert blocked_channel in [c.name for c in neuron.channels]
+        channels = tuple(
+            dataclasses.replace(c, g_max=0.0) if c.name == blocked_channel else c
+            for c in neuron.channels
+        )
+        neuron = neuroclamp.start_at_rest(
+            dataclasses.replace(neuron, channels=channels)
+        )
     protocol = neuroclamp.build_protocol_from_preset(
         HYPERPOLARIZATION_STEPS, preset_name
     )
@@ -220,9 +237,8 @@ def test_squid_giant_axon_minimal_sag(
 
     The HH52 model contains only Na⁺ and K⁺ conductance-based channels plus a
     passive leak.  Any apparent sag during hyperpolarization comes from K channel
-    deactivation (reduction in outward current), which is a small effect.  The
-    sag amplitude should be well below the 1 mV threshold used for Ih-expressing
-    neurons across the full current range of the preset.
+    deactivation (reduction in outward current), which is a small effect in mV:
+    below 2 mV across the full current range of the preset.
 
     Args:
         _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
@@ -233,6 +249,91 @@ def test_squid_giant_axon_minimal_sag(
             f"Squid: unexpected sag {pt.sag_amplitude:.2f} mV at I={pt.current_step} "
             f"(no Ih in classic HH)"
         )
+
+
+# ---------------------------------------------------------------------------
+# Sag ratio
+# ---------------------------------------------------------------------------
+
+
+def test_blocking_ih_lowers_the_ca1_sag_ratio(
+    _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
+) -> None:
+    """Blocking Ih lowers the CA1 sag ratio at every step.
+
+    At -3 µA/cm² the ratio falls from about 0.19 to near zero. At weaker steps
+    some sag remains without Ih, from K⁺ current that closes on
+    hyperpolarization.
+
+    Args:
+        _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
+    """
+    control = _hyp_sweeps_by_preset[CA1_PYRAMIDAL]
+    blocked = _run_hyperpolarization_sweeps(CA1_PYRAMIDAL, blocked_channel="h")
+    for with_ih, without_ih in zip(control.sag_ratios, blocked.sag_ratios, strict=True):
+        assert with_ih is not None and without_ih is not None
+        assert without_ih < with_ih
+    assert control.current_steps[0] == pytest.approx(-3.0)
+    assert control.sag_ratios[0] == pytest.approx(0.19, abs=0.02)
+    assert blocked.sag_ratios[0] == pytest.approx(0.0, abs=0.01)
+
+
+def test_sag_ratio_is_zero_in_fast_spiking_interneuron(
+    _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
+) -> None:
+    """The interneuron, with no Ih, settles without sag at every step.
+
+    Args:
+        _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
+    """
+    ratios = _hyp_sweeps_by_preset[FAST_SPIKING_INTERNEURON].sag_ratios
+    assert ratios == pytest.approx([0.0] * len(ratios), abs=1e-3)
+
+
+def test_squid_axon_sags_without_ih(
+    _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
+) -> None:
+    """K⁺ channels closing on hyperpolarization give the squid axon a sag ratio.
+
+    The effect is largest at the weakest step, where the most K⁺ conductance
+    remains to be closed slowly.
+
+    Args:
+        _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
+    """
+    weakest = _hyp_sweeps_by_preset[SQUID_GIANT_AXON].points[-1]
+    assert weakest.sag_ratio is not None
+    assert weakest.sag_ratio > 0.2
+
+
+def test_rebound_spikes_leave_the_sag_ratio_measurable(
+    _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
+) -> None:
+    """Spikes evoked by the end of the step do not remove the ratio.
+
+    Args:
+        _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
+    """
+    most_negative = _hyp_sweeps_by_preset[CORTICAL_PYRAMIDAL].points[0]
+    assert most_negative.rebound_spike_count >= 1
+    assert most_negative.sag_ratio is not None
+    assert most_negative.sag_ratio > 0.5
+
+
+@pytest.mark.parametrize("preset_name", [PURKINJE, STN, TRN])
+def test_neurons_firing_before_the_step_have_no_sag_ratio(
+    preset_name: str,
+    _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
+) -> None:
+    """A neuron that fires before the step has no baseline to measure from.
+
+    Args:
+        preset_name: Key in NEURON_PRESETS selecting the neuron configuration.
+        _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
+    """
+    result = _hyp_sweeps_by_preset[preset_name]
+    assert result.fires_spontaneously
+    assert result.sag_ratios == [None] * len(result.points)
 
 
 # ---------------------------------------------------------------------------

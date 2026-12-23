@@ -1,12 +1,15 @@
 """Sag and rebound analysis of a family of hyperpolarizing current steps.
 
-:func:`analyze_hyperpolarization` measures voltage sag (Ih-driven
+:func:`analyze_hyperpolarization` measures voltage sag (the
 depolarizing drift during a negative current step) and counts rebound spikes at
 step offset in each negative step of a current-clamp :class:`~neuroclamp.ClampRun`,
 using :func:`compute_sag_point` for each sweep.
 
-Voltage sag is driven by Ih (HCN channels) and is present only in neurons that
-express those channels (cortical pyramidal, thalamic relay, CA1, STN, dopaminergic).
+Voltage sag is driven mainly by Ih (HCN channels), in the neurons that express
+those channels (cortical pyramidal, thalamic relay, TRN, CA1, STN, dopaminergic,
+Purkinje).  It is not specific to Ih: K⁺ currents that are open at rest and
+close on hyperpolarization, such as the squid axon's delayed rectifier and the
+M-current, let the voltage relax back in the same way.
 
 Rebound spikes arise from several distinct biophysical mechanisms depending on the
 neuron model:
@@ -46,6 +49,11 @@ from neuroclamp.analysis.units import MV, UA_PER_CM2, UNITLESS
 if TYPE_CHECKING:
     from neuroclamp.runs import ClampRun
 
+# Smallest peak deflection (mV) that has a sag ratio. The mean of a flat
+# baseline can differ from its samples by floating-point rounding, and a ratio
+# to a deflection of that size would be meaningless.
+_MIN_DEFLECTION_MV = 1e-6
+
 
 @dataclasses.dataclass(frozen=True)
 class SagPoint:
@@ -54,6 +62,9 @@ class SagPoint:
     Attributes:
         current_step: Injected current amplitude during the step (µA/cm²,
             negative).
+        baseline_voltage: Mean membrane voltage before the step (mV), or
+            ``None`` when there are no samples before the step or the neuron
+            spikes before it, since the mean would then include the spikes.
         peak_voltage: Most negative membrane voltage reached during the step
             (mV).
         steady_state_voltage: Mean membrane voltage over the trailing
@@ -61,6 +72,13 @@ class SagPoint:
         sag_amplitude: Depolarizing drift during the step in mV
             (``steady_state_voltage − peak_voltage``; ≥ 0 when sag is
             present).
+        sag_ratio: Fraction of the peak deflection that relaxes back by the
+            end of the step, ``(steady_state_voltage − peak_voltage) /
+            (baseline_voltage − peak_voltage)``.  0 means no sag, and a larger
+            ratio means more.  The steady-state over peak deflection, also
+            called "sag ratio", is ``1 − sag_ratio``.  ``None`` when there is
+            no baseline, when the neuron spikes during the step, or when the
+            step does not hyperpolarize it.
         rebound_spike_count: Number of action potentials detected in the
             ``rebound_window_ms`` immediately following step offset.  This is
             mechanism-agnostic: spikes from ICaT de-inactivation, Ih overshoot,
@@ -71,9 +89,11 @@ class SagPoint:
     """
 
     current_step: float = dataclasses.field(metadata=UA_PER_CM2)
+    baseline_voltage: float | None = dataclasses.field(metadata=MV)
     peak_voltage: float = dataclasses.field(metadata=MV)
     steady_state_voltage: float = dataclasses.field(metadata=MV)
     sag_amplitude: float = dataclasses.field(metadata=MV)
+    sag_ratio: float | None = dataclasses.field(metadata=UNITLESS)
     rebound_spike_count: int = dataclasses.field(metadata=UNITLESS)
     pre_stimulus_spike_count: int = dataclasses.field(metadata=UNITLESS)
 
@@ -101,6 +121,16 @@ class HyperpolarizationAnalysisResult:
     def sag_amplitudes(self) -> list[float]:
         """Sag amplitude (mV) at each step, sorted with most negative step first."""
         return [p.sag_amplitude for p in self.points]
+
+    @property
+    def sag_ratios(self) -> list[float | None]:
+        """Sag ratio at each step, sorted with most negative step first.
+
+        The ratio varies with the voltage each step reaches, as Ih activation
+        does, so compare it at matched steps rather than averaging it.  See
+        :class:`SagPoint` for the definition and when it is ``None``.
+        """
+        return [p.sag_ratio for p in self.points]
 
     @property
     def rebound_spike_counts(self) -> list[int]:
@@ -131,12 +161,25 @@ def compute_sag_point(
 
     Peak voltage is the minimum of the voltage trace during the step.
     Steady-state voltage is the mean over the last ``steady_state_fraction`` of
-    the step duration.  Rebound spikes are the spikes in ``ap_result`` whose
+    the step duration, and baseline voltage is the mean over every sample before
+    the step.  Rebound spikes are the spikes in ``ap_result`` whose
     peak time falls within ``[stim_end_ms, stim_end_ms + rebound_window_ms]``.
     The count is mechanism-agnostic: ICaT de-inactivation, Ih overshoot, and
     HH anode-break excitation all contribute equally.  Spikes whose threshold
     time is before ``stim_start_ms`` are counted in
     ``pre_stimulus_spike_count``.
+
+    The sag ratio is ``(steady state − peak) / (baseline − peak)``; see
+    :class:`SagPoint` for when it is ``None``.  It depends on the step
+    duration, so compare it only between steps that last equally long:
+
+    - If the voltage is still falling at the end of the step, the steady-state
+      mean lies above the minimum and a passive response has a small positive
+      ratio.  For an exponential response this is at most half of
+      ``steady_state_fraction`` (0.075 by default), and below 0.004 once the
+      step lasts five membrane time constants.
+    - If Ih is still activating at the end of the step, the ratio is smaller
+      than it would be after a longer step.
 
     Detect the sweep's spikes first, for example
     ``compute_sag_point(time, voltage, analyze_aps(time, voltage), ...)``.
@@ -180,6 +223,21 @@ def compute_sag_point(
 
     sag_amplitude = max(0.0, steady_state_voltage - peak_voltage)
 
+    pre_mask = time < stim_start_ms
+    pre_stimulus_spike_count = _count_spikes_before(ap_result, stim_start_ms)
+    baseline_voltage = None
+    if np.any(pre_mask) and pre_stimulus_spike_count == 0:
+        baseline_voltage = float(voltage[pre_mask].mean())
+
+    sag_ratio = None
+    if (
+        baseline_voltage is not None
+        and _count_spikes_before(ap_result, stim_end_ms) == 0
+    ):
+        peak_deflection = baseline_voltage - peak_voltage
+        if peak_deflection > _MIN_DEFLECTION_MV:
+            sag_ratio = sag_amplitude / peak_deflection
+
     rebound_end_ms = stim_end_ms + rebound_window_ms
     rebound_spikes = [
         s for s in ap_result.spikes if stim_end_ms <= s.peak_time <= rebound_end_ms
@@ -187,11 +245,13 @@ def compute_sag_point(
 
     return SagPoint(
         current_step=current_step,
+        baseline_voltage=baseline_voltage,
         peak_voltage=peak_voltage,
         steady_state_voltage=steady_state_voltage,
         sag_amplitude=sag_amplitude,
+        sag_ratio=sag_ratio,
         rebound_spike_count=len(rebound_spikes),
-        pre_stimulus_spike_count=_count_spikes_before(ap_result, stim_start_ms),
+        pre_stimulus_spike_count=pre_stimulus_spike_count,
     )
 
 
