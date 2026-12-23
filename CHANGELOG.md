@@ -266,8 +266,8 @@ listed under **Changed** or **Removed**.
 - The STN and Purkinje presets' Hyperpolarization Steps protocols hold the
   neuron at -2 and -3 µA/cm², which stops its spontaneous firing, so that its
   sag can be measured from a steady baseline. The steps are added to the hold.
-  When you run them from the library, start the neuron at its held resting
-  state: `starting_state(neuron, protocol.holding_current)`.
+  When you run them from the library, start from the held resting state: pass
+  `starting_state(neuron, protocol.holding_current)` as `initial_state`.
 - The app's sag and rebound plot shows the sag ratio instead of the sag
   amplitude, which is now shown on hover.
 - In the app, the impedance panel says why there is no impedance profile in
