@@ -71,13 +71,15 @@ PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = with_calcium_decay_tails(
         # baseline to measure sag from.  −0.25 µA/cm² silences the cell at
         # ≈ −78 mV when the run starts from its held rest.  A hold weaker than
         # ≈ −0.165 lets it fire, and a stronger one shrinks and delays the
-        # rebound burst.  Steps of −2.0 → −0.4 µA/cm² then reach ≈ −105 to
-        # −85 mV before Ih-driven sag.  They last 1000 ms because Ih activates
-        # slowly: with shorter steps the sag is smaller and the rebound weaker.
-        # On release, ICaT drives an LTS burst of ≈ 15 spikes after the
-        # strongest step, falling to 2 after the weakest.  The first spike
-        # comes 36–67 ms after release, so the default 50 ms rebound window
-        # counts only part of each burst, and none of it after the weakest step.
+        # rebound burst.  These values are for the default 37 °C; at 32 °C and
+        # below the cell fires through this hold and needs a stronger one.
+        # Steps of −2.0 → −0.4 µA/cm² then reach ≈ −105 to −85 mV before
+        # Ih-driven sag.  They last 1000 ms because Ih activates slowly: with
+        # shorter steps the sag is smaller and the rebound weaker.  On release,
+        # ICaT drives an LTS burst of ≈ 15 spikes after the strongest step,
+        # falling to 2 after the weakest.  The first spike comes 36–67 ms after
+        # release, so the default 50 ms rebound window counts only part of each
+        # burst, and none of it after the weakest step.
         HYPERPOLARIZATION_STEPS: {
             "holding_current": -0.25,
             "pre_stimulus_duration": 100.0,
@@ -197,7 +199,7 @@ def make_trn() -> Neuron:
             make_ikca_channel(g_max=0.3),
             make_ih_channel(g_max=0.020),
         ),
-        # Peak ca_i reaches ~14–15 µM under REPETITIVE_FIRING and ~3–15 µM under
+        # Peak ca_i reaches ~12 µM under REPETITIVE_FIRING and ~3–15 µM under
         # HYPERPOLARIZATION_STEPS (LTS rebound burst) — physiologically
         # consistent with TRN somatic Ca during high-frequency burst trains
         # (Cueni et al. 2008, Nat. Neurosci. 11:683).  The elevated Ca is

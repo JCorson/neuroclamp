@@ -334,9 +334,9 @@ def test_trn_hyperpolarization_steps_protocol_produces_burst_per_sweep(
             recording_window_ms=(float(time_arr[0]), float(time_arr[-1])),
         )
 
-        # The quiescence rule must surface a HP92-phenotype
-        # rebound burst directly from analyze_bursts.  Do NOT assert
-        # burst_count == 1 because a cold-start cluster may appear separately.
+        # The hold keeps the cell silent before the step, so the HP92-phenotype
+        # rebound must be the only burst analyze_bursts finds.
+        assert analysis.burst_count == 1
         rebound_bursts = [
             b
             for b in analysis.bursts
