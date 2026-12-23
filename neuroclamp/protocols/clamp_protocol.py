@@ -346,17 +346,26 @@ class _FillingProtocol(ClampProtocol):
 class CurrentStepProtocol(_SteppedProtocol):
     """Current steps, one sweep per amplitude.
 
+    Each step is added to the holding current, so the total current during it
+    is ``holding_current`` plus the step amplitude. ``step_levels`` are the
+    amplitudes of the steps themselves. This differs from
+    :class:`VoltageStepProtocol`, whose levels are absolute voltages.
+
     Attributes:
         min_stimulus: Step amplitude of the first sweep in µA/cm².
         max_stimulus: Step amplitude of the last sweep in µA/cm².
         stimulus_step: Spacing between amplitudes in µA/cm².
+        holding_current: Steady current injected throughout the sweep in
+            µA/cm², for example to keep a pacemaking neuron silent.
     """
 
     clamp_mode: ClassVar[str] = CURRENT_CLAMP
     protocol_type: ClassVar[str] = "Step"
 
+    holding_current: float = 0.0
+
     def _build_stimulus(self) -> np.ndarray:
-        """Build one current step per level.
+        """Build one current step per level, on top of the holding current.
 
         Returns:
             Array of shape ``(n_sweeps, n_samples)``.
@@ -365,8 +374,8 @@ class CurrentStepProtocol(_SteppedProtocol):
             [
                 _generate_step_protocol(
                     duration=self._sweep_ms,
-                    amplitude=float(level),
-                    baseline=0.0,
+                    amplitude=self.holding_current + float(level),
+                    baseline=self.holding_current,
                     step_start=self.pre_stimulus_duration,
                     step_duration=self.stimulus_duration,
                     sampling_frequency=self.sampling_frequency,

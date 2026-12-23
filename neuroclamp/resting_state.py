@@ -13,6 +13,10 @@ away from it. Started there, with its Na⁺ channels inactivated at the
 depolarized voltage, such a cell can go into depolarization block and no
 longer fire. These cells start from their preset's ``v_rest`` instead, as does
 any neuron for which no zero-current point is found.
+
+A steady hyperpolarizing current can give a pacemaking cell a stable resting
+state. A run whose protocol holds the cell with such a current starts from that
+state, so it is settled from its first sample.
 """
 
 import dataclasses
@@ -38,8 +42,9 @@ class StartingPoint:
         ca_i: Starting intracellular Ca²⁺ in mM for a neuron with Ca²⁺
             dynamics, or ``None`` to keep the neuron's own ``ca_init``.
         zero_current_v: The zero-current potential in mV, or ``None`` when
-            none was found in the search range.
-        stable: Whether the zero-current potential is a stable resting
+            none was found in the search range. With a holding current, the
+            voltage at which the ionic current balances it.
+        stable: Whether that voltage is a stable resting
             potential, so that the run starts from it.
     """
 
@@ -50,7 +55,7 @@ class StartingPoint:
 
 
 @functools.lru_cache(maxsize=64)
-def find_starting_point(neuron: Neuron) -> StartingPoint:
+def find_starting_point(neuron: Neuron, holding_current: float = 0.0) -> StartingPoint:
     """Find where a current-clamp run of *neuron* starts.
 
     Lists the zero-current equilibria of the coupled (V, Ca²⁺) system over
@@ -64,20 +69,24 @@ def find_starting_point(neuron: Neuron) -> StartingPoint:
     because the fallback is expected (every pacemaker takes it) and because
     an interactive caller may evaluate this on every parameter change.
 
-    The result is cached per neuron: :class:`~neuroclamp.Neuron` is frozen and
-    compares by value, so a change to any parameter is a new key, and a
-    caller that rebuilds an identical neuron pays only for a lookup. The cache
-    also makes the log record appear once per neuron.
+    The result is cached per neuron and holding current: :class:`~neuroclamp.Neuron` is
+    frozen and compares by value, so a change to any parameter is a new key, and a
+    caller that rebuilds an identical neuron pays only for a lookup. The cache also
+    makes the log record appear once per neuron.
 
     Args:
         neuron: The configured neuron.
+        holding_current: Steady current in µA/cm² that the run injects, such as
+            :attr:`CurrentStepProtocol.holding_current
+            <neuroclamp.CurrentStepProtocol>`. The starting point is then the
+            resting state under that current.
 
     Returns:
         The starting point for a run of *neuron*.
     """
     fallback = f"current-clamp runs start from the preset voltage {neuron.v_rest:g} mV"
     try:
-        eq = find_resting_equilibrium(neuron)
+        eq = find_resting_equilibrium(neuron, holding_current=holding_current)
     except ValueError:
         logger.debug("No zero-current potential in -100 to -20 mV; %s.", fallback)
         return StartingPoint(neuron.v_rest, None, None, False)
@@ -102,7 +111,7 @@ def find_starting_point(neuron: Neuron) -> StartingPoint:
     return StartingPoint(eq.v, ca_i, eq.v, True)
 
 
-def start_at_rest(neuron: Neuron) -> Neuron:
+def start_at_rest(neuron: Neuron, holding_current: float = 0.0) -> Neuron:
     """Return *neuron* set to start a current-clamp run at its resting state.
 
     Replaces ``v_rest`` (and, with Ca²⁺ dynamics, ``ca_init``) with the
@@ -111,11 +120,13 @@ def start_at_rest(neuron: Neuron) -> Neuron:
 
     Args:
         neuron: The configured neuron.
+        holding_current: Steady current in µA/cm² that the run injects; see
+            :func:`find_starting_point`.
 
     Returns:
         A copy of *neuron* with the starting voltage and Ca²⁺ set.
     """
-    point = find_starting_point(neuron)
+    point = find_starting_point(neuron, holding_current)
     cd = neuron.calcium_dynamics
     if cd is not None and point.ca_i is not None:
         cd = dataclasses.replace(cd, ca_init=point.ca_i)

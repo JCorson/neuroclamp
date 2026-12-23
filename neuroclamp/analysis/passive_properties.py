@@ -112,7 +112,8 @@ class PassivePropertiesAnalysisResult:
 
     Attributes:
         sweep_index: Index of the measured sweep in the run's results.
-        current_step: Step current of that sweep in µA/cm².
+        current_step: Step current of that sweep in µA/cm², relative to the
+            protocol's holding current.
         properties: The passive properties measured on that sweep.
     """
 

@@ -147,3 +147,30 @@ def test_stn_reports_the_zero_current_potential_nearest_its_preset_voltage() -> 
     assert not point.stable
     assert point.zero_current_v == pytest.approx(-60.38, abs=0.01)
     assert point.v == NEURON_PRESETS[STN]().v_rest
+
+
+def test_a_hold_gives_a_pacemaker_a_resting_state() -> None:
+    """Held at -2 µA/cm², the STN neuron starts settled below its preset voltage."""
+    neuron = NEURON_PRESETS[STN]()
+    point = find_starting_point(neuron, -2.0)
+    assert point.stable
+    assert point.v == pytest.approx(-69.1, abs=0.5)
+
+    started = start_at_rest(neuron, -2.0)
+    assert started.v_rest == point.v
+    assert started.calcium_dynamics is not None
+    assert started.calcium_dynamics.ca_init == point.ca_i
+
+
+def test_a_hold_too_weak_to_silence_a_pacemaker_keeps_its_preset_voltage() -> None:
+    """At -1 µA/cm² the STN neuron still fires, so it has no resting state."""
+    neuron = NEURON_PRESETS[STN]()
+    assert not find_starting_point(neuron, -1.0).stable
+    assert start_at_rest(neuron, -1.0).v_rest == neuron.v_rest
+
+
+def test_a_hold_does_not_change_the_start_without_one() -> None:
+    """The cached starting point of a held neuron is separate from its rest."""
+    neuron = NEURON_PRESETS[SQUID_GIANT_AXON]()
+    held = find_starting_point(neuron, -2.0)
+    assert held.v < find_starting_point(neuron).v

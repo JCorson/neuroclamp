@@ -461,7 +461,7 @@ def test_find_resting_equilibrium_without_a_stable_point() -> None:
 def test_find_resting_equilibrium_raises_without_a_point() -> None:
     """ValueError is raised when the range holds no zero-current point."""
     neuron = replace(NEURON_PRESETS[CORTICAL_PYRAMIDAL](), K_out=50.0)
-    with pytest.raises(ValueError, match="no zero-current"):
+    with pytest.raises(ValueError, match="no equilibrium"):
         find_resting_equilibrium(neuron)
 
 
@@ -474,7 +474,7 @@ def _use_current(
         monkeypatch: Pytest monkeypatch fixture.
         current: Total ionic current in µA/cm² as a function of voltage in mV.
     """
-    monkeypatch.setattr(equilibrium, "_coupled_current", lambda neuron: current)
+    monkeypatch.setattr(equilibrium, "_coupled_current", lambda *_: current)
 
 
 def test_find_equilibria_reports_a_zero_on_a_grid_point_once(
@@ -543,3 +543,27 @@ def test_find_equilibria_rejects_a_non_finite_range(
     """
     with pytest.raises(ValueError, match="finite"):
         find_equilibria(Neuron(), *bounds)
+
+
+def test_find_equilibria_with_a_hold_balances_it(hh_model: Neuron) -> None:
+    """The ionic current at a held equilibrium equals the holding current.
+
+    Args:
+        hh_model: The squid axon model.
+    """
+    (eq,) = find_equilibria(hh_model, holding_current=-2.0)
+    assert _total_ionic_current(hh_model, eq.v, eq.ca_i) == pytest.approx(-2.0)
+
+
+@pytest.mark.parametrize("holding_current", [math.nan, math.inf])
+def test_find_equilibria_rejects_a_non_finite_hold(
+    holding_current: float, hh_model: Neuron
+) -> None:
+    """A hold that is not finite raises instead of giving no equilibrium.
+
+    Args:
+        holding_current: The invalid current.
+        hh_model: The squid axon model.
+    """
+    with pytest.raises(ValueError, match="holding_current"):
+        find_equilibria(hh_model, holding_current=holding_current)

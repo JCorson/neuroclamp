@@ -21,7 +21,7 @@ The available current-clamp protocol types are listed in
 
 | Type | Record | Description |
 | --- | --- | --- |
-| Step | `CurrentStepProtocol` | A constant current step, one sweep per amplitude. |
+| Step | `CurrentStepProtocol` | A constant current step, one sweep per amplitude, added to a holding current (0 by default). |
 | Ramp | `CurrentRampProtocol` | A linearly increasing (or decreasing) current. |
 | Pulse Train | `CurrentPulseTrainProtocol` | A repeating train of brief current pulses. |
 | Sinusoidal | `SinusoidalProtocol` | A sine wave on a DC offset. |
@@ -138,6 +138,34 @@ functions raise a `TypeError` naming the channel and gate. They raise a
 `ValueError` for a neuron whose channels share a gate name or that has a
 non-finite parameter.
 
+## Holding current
+
+A current-clamp Step protocol can inject a steady `holding_current` throughout
+the sweep, with each step added to it. Use it to silence a neuron that fires on
+its own, so that its response to the step starts from a steady voltage. Pass the
+same current to `start_at_rest`, so that the run starts at the resting state
+under that current instead of drifting to it:
+
+```python
+protocol = neuroclamp.build_current_protocol(
+    "Step",
+    holding_current=-2.0,
+    min_stimulus=-10.0,
+    max_stimulus=-2.0,
+    stimulus_step=2.0,
+    pre_stimulus_duration=50.0,
+    stimulus_duration=300.0,
+)
+held = neuroclamp.start_at_rest(neuron, protocol.holding_current)
+family = neuroclamp.simulate_current_clamp(held, protocol.stimulus)
+```
+
+If the neuron still fires at that current, it has no stable resting state, and
+the run starts from the preset's voltage. `min_stimulus`, `max_stimulus`,
+`step_levels` and the currents in the analysis results are the steps themselves,
+not the total current, so a rheobase measured with a hold is the current to add
+to it.
+
 ## Protocol records
 
 `build_current_protocol`, `build_voltage_protocol` and
@@ -165,7 +193,7 @@ samples at the stimulus level, so they are among the protocol's sample times:
 
 | Protocol type | `stimulus_window_ms` | `step_levels` |
 |---|---|---|
-| Step | the step | the step amplitude of each sweep |
+| Step | the step | the step amplitude of each sweep; in current clamp, relative to the holding current |
 | Ramp | the ramp | `None` |
 | Pulse Train | from the first pulse to the end of the sweep, where the pulses run | `None` |
 | Sinusoidal, Chirp, Noise | the stimulus, or from its start to the end of the sweep when `stimulus_duration` is 0 | `None` |

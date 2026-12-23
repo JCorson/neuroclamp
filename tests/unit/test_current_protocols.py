@@ -73,6 +73,24 @@ def test_step_with_delay() -> None:
     assert np.allclose(current[t > 7.0], 0.0)
 
 
+def test_steps_are_added_to_the_holding_current() -> None:
+    """The hold runs throughout each sweep, and the levels leave it out."""
+    protocol = CurrentStepProtocol(
+        **_timing(pre_ms=2.0, stimulus_ms=5.0, post_ms=3.0),
+        min_stimulus=-4.0,
+        max_stimulus=0.0,
+        stimulus_step=4.0,
+        holding_current=-2.0,
+    )
+    t = protocol.time_ms
+    during = (t >= 2.0) & (t <= 7.0)
+
+    assert np.allclose(protocol.stimulus[:, ~during], -2.0)
+    assert np.allclose(protocol.stimulus[0, during], -6.0)
+    assert np.allclose(protocol.stimulus[1, during], -2.0)
+    assert protocol.step_levels == pytest.approx((-4.0, 0.0))
+
+
 def test_step_stays_between_zero_and_amplitude() -> None:
     """A step never leaves the range from 0 to its amplitude."""
     current = _step(10.0, pre_ms=5.0, stimulus_ms=10.0, post_ms=5.0)

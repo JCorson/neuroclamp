@@ -48,8 +48,8 @@ def _generate_step_protocol(
 
     Args:
         duration: Total duration of the protocol in milliseconds
-        amplitude: Amplitude of the step
-        baseline: Baseline value (0 for current, holding voltage for voltage)
+        amplitude: Level during the step
+        baseline: Baseline value (holding current or holding voltage)
         step_start: Time when the step begins in milliseconds
         step_duration: Duration of the step in milliseconds
         sampling_frequency: Sampling frequency in Hz

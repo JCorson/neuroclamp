@@ -64,8 +64,8 @@ class SagPoint:
     """Sag and rebound measurements for a single hyperpolarizing current step.
 
     Attributes:
-        current_step: Injected current amplitude during the step (µA/cm²,
-            negative).
+        current_step: Amplitude of the current step (µA/cm², negative),
+            relative to the protocol's holding current.
         baseline_voltage: Mean membrane voltage over the last 10 ms before the
             step (mV), or ``None`` when there are no samples there or a spike
             falls within ``min_quiet_ms`` of the step, since the voltage may
