@@ -56,6 +56,15 @@ listed under **Changed** or **Removed**.
     can only show a pacemaker whose interval is shorter than the pre-stimulus
     period. It raises `ValueError` when there is no pre-stimulus period or
     current is injected before the stimulus.
+- Voltage sag as a ratio, in the library, the agent's `hyperpolarization` tool
+  and the web app. `SagPoint.sag_ratio` is the fraction of the peak deflection
+  that relaxes back by the end of the step, `(steady_state_voltage -
+  peak_voltage) / (baseline_voltage - peak_voltage)`: 0 means no sag. The
+  steady-state over peak deflection, also called "sag ratio", is
+  `1 - sag_ratio`. It is `None` when the neuron spikes before or during the
+  step, there are no samples before the step, or the step does not
+  hyperpolarize the neuron. `HyperpolarizationAnalysisResult.sag_ratios` lists
+  it for each step.
 - `RheobaseEstimate`: the rheobase with the steps that bracket it, the weakest
   firing step and the strongest silent step below it, and whether the neuron
   fires spontaneously.
@@ -216,7 +225,8 @@ listed under **Changed** or **Removed**.
   `voltage`. For a trace, pass `analyze_aps(time, voltage)`.
 - **Breaking:** `FIPoint` and `SagPoint` have a `pre_stimulus_spike_count`
   field, the spikes that cross threshold before the stimulus window; in
-  `FIPoint` it follows `spike_count`.
+  `FIPoint` it follows `spike_count`. `SagPoint` also has `baseline_voltage`,
+  after `current_step`, and `sag_ratio`, after `sag_amplitude`.
 - **Breaking:** `estimate_rheobase()` returns a `RheobaseEstimate` instead of a
   number. Its `rheobase` is the weakest firing step as before, or `None` when no
   step fires or the neuron fires spontaneously: a sweep fires before its
@@ -230,6 +240,8 @@ listed under **Changed** or **Removed**.
   band, or too few FFT bins carry chirp power.
 - `compute_sag_point()` raises `ValueError` when the step, or the part of it
   used for the steady-state voltage, holds no samples.
+- The app's sag and rebound plot shows the sag ratio instead of the sag
+  amplitude, which is now shown on hover.
 - In the app, the impedance panel says why there is no impedance profile in
   every case, including a chirp of zero amplitude or one too short for its
   band, where it showed a generic message.

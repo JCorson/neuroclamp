@@ -261,7 +261,30 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   reported.
 - **Sag and rebound** — `analyze_hyperpolarization` (for a run) and
   `compute_sag_point(time, voltage, ap_result, ...)` (for one sweep) quantify
-  Ih-driven sag and post-inhibitory rebound.
+  voltage sag and post-inhibitory rebound. Sag is reported in mV
+  (`sag_amplitude`) and as `sag_ratio`, the fraction of the peak deflection
+  that relaxes back by the end of the step:
+  `(steady_state_voltage - peak_voltage) / (baseline_voltage - peak_voltage)`.
+  A ratio of 0 means no sag, and a larger ratio means more. This is the
+  convention of the Allen Institute's `ipfx` and of eFEL's `sag_ratio1`. Other
+  sources, such as NeuroElectro and eFEL's `sag_ratio2`, call the steady-state
+  over peak deflection the sag ratio; that is `1 - sag_ratio`. When reading a
+  sag ratio:
+    - It is `None` when the neuron spikes before or during the step, when there
+      are no samples before the step, or when the step does not hyperpolarize
+      the neuron. The Purkinje, STN and TRN presets fire before the step of
+      their Hyperpolarization Steps protocol, so they have no ratio there.
+    - It varies with the size of the step, so compare it at matched steps and
+      do not average it across steps.
+    - It varies with the duration of the step, so compare only steps that last
+      equally long. The steady-state voltage is the mean of the last 15% of the
+      step. While Ih is still activating, the ratio is lower than it would be
+      after a longer step. While the voltage is still falling, a passive
+      response has a small positive ratio: at most 0.075, and below 0.004 once
+      the step lasts five membrane time constants.
+    - Sag is not specific to Ih. K⁺ currents that close on hyperpolarization
+      also produce it, for example in the squid giant axon preset, which has no
+      Ih.
 - **Impedance** — `analyze_impedance(run)` computes the membrane impedance
   profile of a current-clamp Chirp (ZAP) `ClampRun`, reading the chirp's
   window, its swept band and the neuron's membrane area from the run. When the
@@ -355,6 +378,7 @@ sag = neuroclamp.analyze_hyperpolarization(hyperpolarizing_run)
   measures sag and rebound in each negative step of a family of current steps
   (sweeps at zero or positive current are left out) and returns a
   `HyperpolarizationAnalysisResult`, most negative step first. Its
+  `sag_ratios` and `sag_amplitudes` list the sag at each step. Its
   `fires_spontaneously` property is set when a sweep fires before its step,
   since rebound counts then include the neuron's own spikes.
 

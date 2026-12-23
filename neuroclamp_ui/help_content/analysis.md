@@ -27,6 +27,18 @@ For most current-clamp protocols the panel shows **AP Analysis**:
 - A per-spike table with threshold, peak, rise time, half-width, and AHP depth.
 - A **phase-plane** plot (dV/dt vs. V).
 - For multi-sweep runs, an **F-I curve** (firing rate vs. injected current).
+- For steps that are all negative, a **sag and rebound** plot in place of the
+  F-I curve: the sag ratio and the number of rebound spikes vs. injected
+  current. Hover over a point for the sag amplitude in mV.
+  The **sag ratio** is the fraction of the peak voltage deflection that relaxes
+  back by the end of the step, (steady state − peak) / (baseline − peak). 0
+  means no sag, and a larger ratio means more. Some papers use the steady-state
+  over peak deflection instead, which is 1 minus this ratio. Compare ratios only
+  between steps of the same size and duration.
+  A step has no ratio when the neuron spikes before or during it, since there is
+  then no resting baseline or passive response to measure. The Purkinje,
+  subthalamic nucleus and thalamic reticular neurons, for example, fire before
+  the step.
 
 Two further tabs are available:
 
