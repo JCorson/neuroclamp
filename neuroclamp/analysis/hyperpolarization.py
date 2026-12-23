@@ -9,7 +9,8 @@ Voltage sag is driven mainly by Ih (HCN channels), in the neurons that express
 those channels (cortical pyramidal, thalamic relay, TRN, CA1, STN, dopaminergic,
 Purkinje).  It is not specific to Ih: K⁺ currents that are open at rest and
 close on hyperpolarization, such as the squid axon's delayed rectifier and the
-M-current, let the voltage relax back in the same way.
+M-current, also let the voltage relax back while it stays above E_K, where they
+carry outward current.
 
 Rebound spikes arise from several distinct biophysical mechanisms depending on the
 neuron model:
@@ -71,7 +72,7 @@ class SagPoint:
             ``steady_state_fraction`` of the step (mV).
         sag_amplitude: Depolarizing drift during the step in mV
             (``steady_state_voltage − peak_voltage``; ≥ 0 when sag is
-            present).
+            present).  Spikes during the step distort it.
         sag_ratio: Fraction of the peak deflection that relaxes back by the
             end of the step, ``(steady_state_voltage − peak_voltage) /
             (baseline_voltage − peak_voltage)``.  0 means no sag, and a larger
@@ -162,8 +163,9 @@ def compute_sag_point(
     Peak voltage is the minimum of the voltage trace during the step.
     Steady-state voltage is the mean over the last ``steady_state_fraction`` of
     the step duration, and baseline voltage is the mean over every sample before
-    the step.  Rebound spikes are the spikes in ``ap_result`` whose
-    peak time falls within ``[stim_end_ms, stim_end_ms + rebound_window_ms]``.
+    the step, which assumes that the neuron is at rest there.  Rebound spikes
+    are the spikes in ``ap_result`` whose peak time falls within
+    ``[stim_end_ms, stim_end_ms + rebound_window_ms]``.
     The count is mechanism-agnostic: ICaT de-inactivation, Ih overshoot, and
     HH anode-break excitation all contribute equally.  Spikes whose threshold
     time is before ``stim_start_ms`` are counted in

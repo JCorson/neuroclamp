@@ -38,7 +38,8 @@ For most current-clamp protocols the panel shows **AP Analysis**:
   A step has no ratio when the neuron spikes before or during it, since there is
   then no resting baseline or passive response to measure. The Purkinje,
   subthalamic nucleus and thalamic reticular neurons, for example, fire before
-  the step.
+  the step. There is also no ratio without a pre-stimulus period. Spikes during
+  the step also distort the sag amplitude in mV.
 
 Two further tabs are available:
 

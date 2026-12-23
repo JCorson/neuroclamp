@@ -295,15 +295,20 @@ def test_squid_axon_sags_without_ih(
 ) -> None:
     """K⁺ channels closing on hyperpolarization give the squid axon a sag ratio.
 
-    The effect is largest at the weakest step, where the most K⁺ conductance
-    remains to be closed slowly.
+    The effect shrinks as the step nears E_K (about -77 mV), since closing K⁺
+    channels below it removes no outward current, and is gone at the strongest
+    step.
 
     Args:
         _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
     """
-    weakest = _hyp_sweeps_by_preset[SQUID_GIANT_AXON].points[-1]
-    assert weakest.sag_ratio is not None
-    assert weakest.sag_ratio > 0.2
+    ratios = [
+        r for r in _hyp_sweeps_by_preset[SQUID_GIANT_AXON].sag_ratios if r is not None
+    ]
+    assert len(ratios) == len(_hyp_sweeps_by_preset[SQUID_GIANT_AXON].points)
+    assert ratios[0] == pytest.approx(0.0, abs=1e-3)
+    assert ratios[-3] < ratios[-2] < ratios[-1]
+    assert ratios[-1] > 0.2
 
 
 def test_rebound_spikes_leave_the_sag_ratio_measurable(
