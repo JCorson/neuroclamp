@@ -230,7 +230,9 @@ def burst_metrics(
 
     Use it on a run with bursting or sustained firing, such as the
     ``Repetitive Firing`` or ``Hyperpolarization Steps`` protocol presets
-    (rebound bursts).  The counts and means cover every burst.
+    (rebound bursts).  The counts and means cover every burst.  Regular tonic
+    firing, and a train that stops when the stimulus ends, report no bursts;
+    that is a result, not an error.
 
     Args:
         run_id: ID of a current-clamp run.
