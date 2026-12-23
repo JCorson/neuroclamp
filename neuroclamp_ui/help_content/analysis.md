@@ -36,9 +36,9 @@ For most current-clamp protocols the panel shows **AP Analysis**:
   over peak deflection instead, which is 1 minus this ratio. Compare ratios only
   between steps of the same size and duration.
   The baseline is the mean voltage over the last 10 ms before the step. A step
-  has no ratio when the neuron spikes in the 50 ms before it or during it, as
-  the Purkinje and subthalamic nucleus neurons do, or when there is no
-  pre-stimulus period. Spikes during the step also distort the sag amplitude in
+  has no ratio when the neuron spikes in the 50 ms before it or during it, or
+  when there is no pre-stimulus period. To measure a neuron that fires on its
+  own, silence it with a holding current. Spikes during the step also distort the sag amplitude in
   mV.
 
 Two further tabs are available:
