@@ -22,6 +22,7 @@ from neuroclamp_ui.constants import (
 from neuroclamp_ui.plotting import (
     TraceVisibility,
     build_figure,
+    build_hyperpolarization_figure,
     build_inactivation_figure,
     build_phase_plane_figure,
     build_stored_traces,
@@ -1026,6 +1027,66 @@ def test_sweep_dvdt_empty_when_voltage_absent() -> None:
         result[n] = base[n]
     s = Sweep.from_result(result, _make_stimulus(), "", "", "Current Clamp")
     assert s.dvdt.size == 0
+
+
+# ---------------------------------------------------------------------------
+# build_hyperpolarization_figure
+# ---------------------------------------------------------------------------
+
+
+def _hyp_data(sag_ratios: list[float | None]) -> dict[str, Any]:
+    """Return serialized sag and rebound results for two steps.
+
+    Args:
+        sag_ratios: The sag ratio of each step.
+
+    Returns:
+        The dict the figure builder takes.
+    """
+    return {
+        "current_steps": [-4.0, -2.0],
+        "sag_amplitudes": [12.3, 4.5],
+        "sag_ratios": sag_ratios,
+        "rebound_spike_counts": [2, 0],
+    }
+
+
+def test_build_hyperpolarization_figure_plots_ratio_and_hovers_amplitude():
+    """The ratio is on the left axis, and both traces' hovers give the mV."""
+    fig = build_hyperpolarization_figure(_hyp_data([0.31, 0.22]))
+    sag, rebound = fig.data
+    assert list(sag.y) == [0.31, 0.22]
+    assert fig.layout.yaxis.title.text == "Sag ratio"
+    assert list(rebound.y) == [2, 0]
+    for trace in (sag, rebound):
+        assert "Sag ratio: 0.31" in trace.hovertext[0]
+        assert "12.3 mV" in trace.hovertext[0]
+    assert not fig.layout.annotations
+
+
+def test_build_hyperpolarization_figure_leaves_a_gap_without_a_ratio():
+    """A step with no ratio is a gap, while its amplitude stays on hover."""
+    fig = build_hyperpolarization_figure(_hyp_data([None, 0.22]))
+    sag, rebound = fig.data
+    assert list(sag.y) == [None, 0.22]
+    assert "Sag ratio: —" in rebound.hovertext[0]
+    assert "12.3 mV" in rebound.hovertext[0]
+    assert not fig.layout.annotations
+
+
+def test_build_hyperpolarization_figure_keeps_a_passive_residue_flat():
+    """Ratios near zero lie on the axis; larger ones, even above 1, fit in it."""
+    residue = build_hyperpolarization_figure(_hyp_data([1e-12, 9e-10]))
+    assert residue.layout.yaxis.range[1] == pytest.approx(0.1)
+    large = build_hyperpolarization_figure(_hyp_data([1.2, 0.3]))
+    assert large.layout.yaxis.range[1] > 1.2
+
+
+def test_build_hyperpolarization_figure_says_when_no_step_has_a_ratio():
+    """An empty ratio trace is explained, and its axis has no made-up ticks."""
+    fig = build_hyperpolarization_figure(_hyp_data([None, None]))
+    assert "No sag ratio" in fig.layout.annotations[0].text
+    assert fig.layout.yaxis.showticklabels is False
 
 
 # ---------------------------------------------------------------------------
