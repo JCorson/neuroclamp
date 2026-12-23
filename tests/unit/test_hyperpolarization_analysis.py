@@ -430,6 +430,57 @@ def test_spikes_before_or_during_the_step_give_no_ratio(
 
 
 @pytest.mark.parametrize(
+    ("spike_time_ms", "min_quiet_ms", "has_ratio"),
+    [
+        (80.0, 50.0, True),
+        (110.0, 50.0, False),
+        (110.0, 30.0, True),
+        (145.0, 0.0, False),
+    ],
+    ids=["long before", "recent", "recent but allowed", "in the baseline"],
+)
+def test_a_spike_before_the_step_needs_a_quiet_period_after_it(
+    spike_time_ms: float, min_quiet_ms: float, has_ratio: bool
+) -> None:
+    """A spike only removes the ratio when it is too close to the step.
+
+    The step starts at 150 ms, and the baseline leaves the early spike out.
+
+    Args:
+        spike_time_ms: Center of the one spike in the sweep.
+        min_quiet_ms: Time without spikes required before the step.
+        has_ratio: Whether the step then has a baseline and a ratio.
+    """
+    time = _make_time(500.0)
+    voltage = _sag_voltage(time, -65.0, -90.0, -75.0, 150.0, 350.0, tau_ms=5.0)
+    voltage = _add_spike(voltage, time, spike_time_ms)
+    point = compute_sag_point(
+        time,
+        voltage,
+        analyze_aps(time, voltage),
+        -5.0,
+        150.0,
+        350.0,
+        min_quiet_ms=min_quiet_ms,
+    )
+    assert point.pre_stimulus_spike_count == 1
+    if has_ratio:
+        assert point.baseline_voltage == pytest.approx(-65.0, abs=1e-6)
+        assert point.sag_ratio == pytest.approx(0.6, abs=1e-6)
+    else:
+        assert point.baseline_voltage is None
+        assert point.sag_ratio is None
+
+
+def test_baseline_is_the_voltage_just_before_the_step() -> None:
+    """A drift before the step does not pull the baseline from its end value."""
+    time = _make_time(300.0)
+    voltage = _sag_voltage(time, -65.0, -90.0, -75.0, 50.0, 250.0)
+    voltage[time < 40.0] = -70.0
+    assert _sag_point_of(time, voltage).baseline_voltage == pytest.approx(-65.0)
+
+
+@pytest.mark.parametrize(
     ("v_rest", "v_step"), [(-65.0, -65.0), (-70.03, -70.03), (-65.0, -60.0)]
 )
 def test_no_hyperpolarizing_deflection_gives_no_ratio(
@@ -561,6 +612,16 @@ def test_analyze_hyperpolarization_passes_the_rebound_window(
     assert analyze_hyperpolarization(run).points[0].rebound_spike_count == 1
     short = analyze_hyperpolarization(run, rebound_window_ms=10.0)
     assert short.points[0].rebound_spike_count == 0
+
+
+def test_analyze_hyperpolarization_passes_the_quiet_period(hh_model: Neuron) -> None:
+    """A spike 25 ms before the step allows a ratio only with a shorter period."""
+    protocol = _hyp_protocol()
+    run = run_with_spikes(
+        hh_model, protocol, [[25.0], [], []], voltages=_sag_voltages(protocol)
+    )
+    assert analyze_hyperpolarization(run).sag_ratios[0] is None
+    assert analyze_hyperpolarization(run, min_quiet_ms=20.0).sag_ratios[0] is not None
 
 
 def test_analyze_hyperpolarization_reuses_the_given_spike_analysis(

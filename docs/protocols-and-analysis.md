@@ -270,12 +270,13 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   sources, such as NeuroElectro and eFEL's `sag_ratio2`, call the steady-state
   over peak deflection the sag ratio; that is `1 - sag_ratio`. When reading a
   sag ratio:
-    - It is `None` when the neuron spikes before or during the step, when there
-      are no samples before the step, or when the step does not hyperpolarize
-      the neuron. The Purkinje, STN and TRN presets fire before the step of
-      their Hyperpolarization Steps protocol, so they have no ratio there.
-    - The baseline is the mean voltage before the step, which assumes that the
-      neuron is at rest there.
+    - The baseline is the mean voltage over the last 10 ms before the step.
+    - It is `None` when the neuron spikes within `min_quiet_ms` (50 ms by
+      default) before the step, since the voltage may still be recovering from
+      the spike. It is also `None` when the neuron spikes during the step, when
+      there are no samples before the step, or when the step does not
+      hyperpolarize the neuron. The Purkinje and STN presets fire too close to
+      the step of their Hyperpolarization Steps protocol to have a ratio there.
     - Spikes during the step leave no ratio, and they also distort
       `sag_amplitude`.
     - It varies with the size of the step, so compare it at matched steps and
@@ -287,8 +288,8 @@ The result objects are frozen dataclasses: assigning to a field raises, and
       response has a small positive ratio: at most 0.075, and below 0.004 once
       the step lasts five membrane time constants.
     - Sag is not specific to Ih. K⁺ currents that close on hyperpolarization
-      also produce it while the voltage stays above E_K, for example in the squid giant axon preset, which has no
-      Ih.
+      also produce it while the voltage stays above E_K, for example in the
+      squid giant axon preset, which has no Ih.
 - **Impedance** — `analyze_impedance(run)` computes the membrane impedance
   profile of a current-clamp Chirp (ZAP) `ClampRun`, reading the chirp's
   window, its swept band and the neuron's membrane area from the run. When the

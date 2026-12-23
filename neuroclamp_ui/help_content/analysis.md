@@ -35,11 +35,11 @@ For most current-clamp protocols the panel shows **AP Analysis**:
   means no sag, and a larger ratio means more. Some papers use the steady-state
   over peak deflection instead, which is 1 minus this ratio. Compare ratios only
   between steps of the same size and duration.
-  A step has no ratio when the neuron spikes before or during it, since there is
-  then no resting baseline or passive response to measure. The Purkinje,
-  subthalamic nucleus and thalamic reticular neurons, for example, fire before
-  the step. There is also no ratio without a pre-stimulus period. Spikes during
-  the step also distort the sag amplitude in mV.
+  The baseline is the mean voltage over the last 10 ms before the step. A step
+  has no ratio when the neuron spikes in the 50 ms before it or during it, as
+  the Purkinje and subthalamic nucleus neurons do, or when there is no
+  pre-stimulus period. Spikes during the step also distort the sag amplitude in
+  mV.
 
 Two further tabs are available:
 

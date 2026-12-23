@@ -61,9 +61,10 @@ listed under **Changed** or **Removed**.
   that relaxes back by the end of the step, `(steady_state_voltage -
   peak_voltage) / (baseline_voltage - peak_voltage)`: 0 means no sag. The
   steady-state over peak deflection, also called "sag ratio", is
-  `1 - sag_ratio`. It is `None` when the neuron spikes before or during the
-  step, there are no samples before the step, or the step does not
-  hyperpolarize the neuron. `HyperpolarizationAnalysisResult.sag_ratios` lists
+  `1 - sag_ratio`. The baseline is the mean voltage over the last 10 ms before
+  the step. The ratio is `None` when the neuron spikes during the step or within
+  `min_quiet_ms` (50 ms by default) before it, there are no samples before the
+  step, or the step does not hyperpolarize the neuron. `HyperpolarizationAnalysisResult.sag_ratios` lists
   it for each step.
 - `RheobaseEstimate`: the rheobase with the steps that bracket it, the weakest
   firing step and the strongest silent step below it, and whether the neuron

@@ -13,7 +13,7 @@ the full simulation pipeline and verifies:
     * HH anode-break excitation (squid giant axon, cortical pyramidal)
 
   - Sag ratios: lower without Ih, zero in a neuron with no sagging current, and
-    absent in neurons that fire before the step.
+    absent in neurons that fire shortly before the step.
 
 Unit tests with synthetic voltage traces live in
 tests/unit/test_hyperpolarization_analysis.py.
@@ -325,12 +325,28 @@ def test_rebound_spikes_leave_the_sag_ratio_measurable(
     assert most_negative.sag_ratio > 0.5
 
 
-@pytest.mark.parametrize("preset_name", [PURKINJE, STN, TRN])
-def test_neurons_firing_before_the_step_have_no_sag_ratio(
+def test_trn_has_a_sag_ratio_after_its_early_burst(
+    _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
+) -> None:
+    """The reticular neuron's burst ends long enough before the step to measure sag.
+
+    Args:
+        _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
+    """
+    result = _hyp_sweeps_by_preset[TRN]
+    assert result.fires_spontaneously
+    for point in result.points:
+        assert point.baseline_voltage == pytest.approx(-79.0, abs=1.0)
+        assert point.sag_ratio is not None
+        assert 0.2 < point.sag_ratio < 0.5
+
+
+@pytest.mark.parametrize("preset_name", [PURKINJE, STN])
+def test_neurons_firing_just_before_the_step_have_no_sag_ratio(
     preset_name: str,
     _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
 ) -> None:
-    """A neuron that fires before the step has no baseline to measure from.
+    """A neuron that fires shortly before the step has no baseline.
 
     Args:
         preset_name: Key in NEURON_PRESETS selecting the neuron configuration.
