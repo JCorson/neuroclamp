@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 import neuroclamp
-from neuroclamp import CurrentStepProtocol, start_at_rest
+from neuroclamp import CurrentStepProtocol, starting_state
 from neuroclamp.analysis.burst_metrics import (
     _TIGHT_CLUSTER_MAX_ISI_MS,
     _TIGHT_CLUSTER_MAX_ISIS,
@@ -113,7 +113,7 @@ def _hh_step_run(amplitude: float, stimulus_ms: float) -> ClampRun:
     Returns:
         A one-sweep run with 50 ms before and 100 ms after the step.
     """
-    neuron = start_at_rest(NEURON_PRESETS[SQUID_GIANT_AXON]())
+    neuron = NEURON_PRESETS[SQUID_GIANT_AXON]()
     protocol = CurrentStepProtocol(
         sampling_frequency=SIM_SAMPLING_FREQ,
         pre_stimulus_duration=50.0,
@@ -123,7 +123,9 @@ def _hh_step_run(amplitude: float, stimulus_ms: float) -> ClampRun:
         max_stimulus=amplitude,
         stimulus_step=0.0,
     )
-    results = simulate_current_clamp(neuron, protocol.stimulus)
+    results = simulate_current_clamp(
+        neuron, protocol.stimulus, initial_state=starting_state(neuron)
+    )
     return ClampRun(neuron=neuron, protocol=protocol, results=results)
 
 
@@ -456,7 +458,9 @@ def _run_preset(neuron_preset: str, protocol_preset: str) -> ClampRun:
     """
     neuron = NEURON_PRESETS[neuron_preset]()
     protocol = build_protocol_from_preset(protocol_preset, neuron_preset=neuron_preset)
-    results = simulate_current_clamp(neuron, protocol.stimulus)
+    results = simulate_current_clamp(
+        neuron, protocol.stimulus, initial_state=starting_state(neuron)
+    )
     return ClampRun(neuron=neuron, protocol=protocol, results=results)
 
 

@@ -12,7 +12,7 @@ from neuroclamp import (
     build_protocol_from_preset,
     detect_spontaneous_firing,
     simulate_current_clamp,
-    start_at_rest,
+    starting_state,
 )
 from neuroclamp.constants import (
     CORTICAL_PYRAMIDAL,
@@ -33,9 +33,11 @@ def _simulate_preset_run(neuron_preset: str, protocol_preset: str) -> ClampRun:
     Returns:
         The run, built from the neuron at rest and the preset's protocol.
     """
-    neuron = start_at_rest(NEURON_PRESETS[neuron_preset]())
+    neuron = NEURON_PRESETS[neuron_preset]()
     protocol = build_protocol_from_preset(protocol_preset, neuron_preset)
-    results = simulate_current_clamp(neuron, protocol.stimulus)
+    results = simulate_current_clamp(
+        neuron, protocol.stimulus, initial_state=starting_state(neuron)
+    )
     return ClampRun(neuron=neuron, protocol=protocol, results=results)
 
 

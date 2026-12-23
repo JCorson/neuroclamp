@@ -22,7 +22,6 @@ a resting cell does not reach, because it fires instead. The run starts from a
 depolarized state only if the cell gets there from rest without firing.
 """
 
-import dataclasses
 import functools
 import logging
 import math
@@ -30,6 +29,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .clamp_simulations import (
+    ClampState,
+    _default_initial_ca_i,
+    _initialize_gating_variables,
+)
 from .equilibrium import (
     _equilibrium_ca_i,
     find_resting_equilibrium,
@@ -179,12 +183,13 @@ def find_starting_point(neuron: Neuron, holding_current: float = 0.0) -> Startin
     return StartingPoint(eq.v, ca_i, eq.v, True)
 
 
-def start_at_rest(neuron: Neuron, holding_current: float = 0.0) -> Neuron:
-    """Return *neuron* set to start a current-clamp run at its resting state.
+def starting_state(neuron: Neuron, holding_current: float = 0.0) -> ClampState:
+    """Return the state a current-clamp run of *neuron* starts from.
 
-    Replaces ``v_rest`` (and, with Ca²⁺ dynamics, ``ca_init``) with the
-    starting point from :func:`find_starting_point`. Voltage-clamp runs are
-    unaffected: they start from the first command voltage.
+    Pass it as ``initial_state`` to :func:`~neuroclamp.simulate_current_clamp`. It
+    is the starting point from :func:`find_starting_point`, with every gate at
+    its steady state there: the resting state, or, for a cell with none, the
+    neuron's own ``v_rest`` and starting Ca²⁺.
 
     Args:
         neuron: The configured neuron.
@@ -192,13 +197,19 @@ def start_at_rest(neuron: Neuron, holding_current: float = 0.0) -> Neuron:
             :func:`find_starting_point`.
 
     Returns:
-        A copy of *neuron* with the starting voltage and Ca²⁺ set.
+        The starting voltage, gating variables and Ca²⁺.
 
     Raises:
         ValueError: If *holding_current* is not finite.
     """
     point = find_starting_point(neuron, holding_current)
-    cd = neuron.calcium_dynamics
-    if cd is not None and point.ca_i is not None:
-        cd = dataclasses.replace(cd, ca_init=point.ca_i)
-    return dataclasses.replace(neuron, v_rest=point.v, calcium_dynamics=cd)
+    ca_i = (
+        _default_initial_ca_i(neuron, use_ca_init=True)
+        if point.ca_i is None
+        else point.ca_i
+    )
+    return ClampState(
+        V=point.v,
+        gating=_initialize_gating_variables(neuron, point.v, ca_i),
+        ca_i=ca_i,
+    )

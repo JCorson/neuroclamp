@@ -10,7 +10,7 @@ from neuroclamp import (
     SimulationResult,
     build_protocol_from_preset,
     simulate_current_clamp,
-    start_at_rest,
+    starting_state,
 )
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
@@ -61,8 +61,10 @@ def test_action_potential_run_matches_the_library_pipeline() -> None:
     record = default_registry().get(summary.run_id)
     assert record is not None
     stimulus = build_protocol_from_preset(ACTION_POTENTIAL, SQUID_GIANT_AXON).stimulus
-    neuron = start_at_rest(NEURON_PRESETS[SQUID_GIANT_AXON]())
-    expected = simulate_current_clamp(neuron, stimulus[0])
+    neuron = NEURON_PRESETS[SQUID_GIANT_AXON]()
+    expected = simulate_current_clamp(
+        neuron, stimulus[0], initial_state=starting_state(neuron)
+    )
     np.testing.assert_array_equal(record.run.results[0]["voltage"], expected["voltage"])
     assert to_jsonable(summary)["run_id"] == summary.run_id
 
@@ -81,8 +83,8 @@ def test_fi_curve_uses_the_neuron_adjustment() -> None:
     assert [s.index for s in summary.sweeps] == list(range(summary.sweep_count))
 
 
-def test_stored_run_keeps_the_protocol_and_the_neuron_at_rest() -> None:
-    """A current-clamp run stores its protocol and the neuron it started from."""
+def test_stored_run_keeps_the_protocol_neuron_and_starting_state() -> None:
+    """A current-clamp run stores its protocol, neuron and starting state."""
     summary = run_current_clamp(THALAMIC_RELAY, FI_CURVE)
 
     assert isinstance(summary, RunSummary)
@@ -93,8 +95,10 @@ def test_stored_run_keeps_the_protocol_and_the_neuron_at_rest() -> None:
     assert list(record.run.protocol.step_levels) == [
         sweep.stimulus for sweep in summary.sweeps
     ]
-    resting = start_at_rest(NEURON_PRESETS[THALAMIC_RELAY]()).v_rest
-    assert record.run.neuron.v_rest == pytest.approx(resting)
+    neuron = NEURON_PRESETS[THALAMIC_RELAY]()
+    assert record.run.neuron.v_rest == neuron.v_rest
+    assert record.run.neuron.calcium_dynamics == neuron.calcium_dynamics
+    assert record.run.initial_state == starting_state(neuron)
 
 
 def test_stored_voltage_run_starts_at_the_holding_voltage() -> None:
@@ -275,5 +279,5 @@ def test_holding_current_is_ignored_by_other_waveforms() -> None:
     )
 
     assert isinstance(summary, RunSummary)
-    resting = start_at_rest(NEURON_PRESETS[SQUID_GIANT_AXON]()).v_rest
+    resting = starting_state(NEURON_PRESETS[SQUID_GIANT_AXON]()).V
     assert summary.spec.initial_voltage == pytest.approx(resting)

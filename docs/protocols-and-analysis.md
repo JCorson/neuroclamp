@@ -143,7 +143,7 @@ non-finite parameter.
 A current-clamp Step protocol can inject a steady `holding_current` throughout
 the sweep, with each step added to it. Use it to silence a neuron that fires on
 its own, so that its response to the step starts from a steady voltage. Pass the
-same current to `start_at_rest`, so that the run starts at the resting state
+same current to `starting_state`, so that the run starts at the resting state
 under that current instead of drifting to it:
 
 ```python
@@ -156,8 +156,10 @@ protocol = neuroclamp.build_current_protocol(
     pre_stimulus_duration=50.0,
     stimulus_duration=300.0,
 )
-held = neuroclamp.start_at_rest(neuron, protocol.holding_current)
-family = neuroclamp.simulate_current_clamp(held, protocol.stimulus)
+state = neuroclamp.starting_state(neuron, protocol.holding_current)
+family = neuroclamp.simulate_current_clamp(
+    neuron, protocol.stimulus, initial_state=state
+)
 ```
 
 If the neuron has no stable resting state at that current, for example because it
@@ -411,7 +413,7 @@ sag = neuroclamp.analyze_hyperpolarization(hyperpolarizing_run)
   pre-stimulus period longer than its interspike interval; the substantia nigra
   dopaminergic preset, for example, paces too slowly to fire within the short
   pre-stimulus periods of the protocol presets. Spikes are counted from the first
-  sample, so start the run at rest (`start_at_rest`); a run that starts away from
+  sample, so start the run at rest (`starting_state`); a run that starts away from
   rest can fire at onset and be counted as spontaneous. It raises `ValueError` when the
   pre-stimulus period is empty or when a checked sweep injects current before the
   stimulus, such as a ramp that starts at a nonzero current.

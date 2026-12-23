@@ -23,11 +23,11 @@ from neuroclamp.constants import (
 )
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS
-from neuroclamp.resting_state import start_at_rest
+from neuroclamp.resting_state import starting_state
 
 
-def _run_without_stimulus(neuron: Neuron, duration_ms: float) -> np.ndarray:
-    """Run *neuron* in current clamp with no injected current.
+def _run_from_rest(neuron: Neuron, duration_ms: float) -> np.ndarray:
+    """Run *neuron* from its starting state with no injected current.
 
     Args:
         neuron: The neuron to simulate.
@@ -37,7 +37,9 @@ def _run_without_stimulus(neuron: Neuron, duration_ms: float) -> np.ndarray:
         The membrane voltage trace in mV.
     """
     n = round(duration_ms * SIM_SAMPLING_FREQ / 1000.0)
-    return simulate_current_clamp(neuron, np.zeros(n))["voltage"]
+    return simulate_current_clamp(
+        neuron, np.zeros(n), initial_state=starting_state(neuron)
+    )["voltage"]
 
 
 def _count_spikes(voltage: np.ndarray) -> int:
@@ -56,7 +58,7 @@ def _count_spikes(voltage: np.ndarray) -> int:
 def test_run_without_stimulus_is_flat_after_a_concentration_change() -> None:
     """Raising K_out moves rest, and the run still starts there without drift."""
     neuron = dataclasses.replace(NEURON_PRESETS[SQUID_GIANT_AXON](), K_out=8.0)
-    voltage = _run_without_stimulus(start_at_rest(neuron), 100.0)
+    voltage = _run_from_rest(neuron, 100.0)
     assert np.ptp(voltage) < 1e-3
     assert voltage[0] > -65.0  # depolarized from the preset's −65 mV rest
 
@@ -90,7 +92,7 @@ def test_bistable_cell_starts_flat_at_its_stable_rest(neuron: Neuron) -> None:
         neuron: A neuron whose stable rest lies below unstable zero-current
             points.
     """
-    voltage = _run_without_stimulus(start_at_rest(neuron), 200.0)
+    voltage = _run_from_rest(neuron, 200.0)
     assert _count_spikes(voltage) == 0
     assert np.ptp(voltage) < 0.1
     assert voltage[0] < -65.0
@@ -106,8 +108,8 @@ def test_pacemaker_still_fires_spontaneously(preset_name: str) -> None:
     Args:
         preset_name: Name of a pacemaking neuron preset.
     """
-    neuron = start_at_rest(NEURON_PRESETS[preset_name]())
-    assert _count_spikes(_run_without_stimulus(neuron, 1000.0)) >= 2
+    neuron = NEURON_PRESETS[preset_name]()
+    assert _count_spikes(_run_from_rest(neuron, 1000.0)) >= 2
 
 
 def _held_run(preset_name: str, hold: float, step: float) -> ClampRun:
@@ -131,8 +133,10 @@ def _held_run(preset_name: str, hold: float, step: float) -> ClampRun:
         stimulus_step=abs(step),
         holding_current=hold,
     )
-    neuron = start_at_rest(NEURON_PRESETS[preset_name](), hold)
-    results = simulate_current_clamp(neuron, protocol.stimulus)
+    neuron = NEURON_PRESETS[preset_name]()
+    results = simulate_current_clamp(
+        neuron, protocol.stimulus, initial_state=starting_state(neuron, hold)
+    )
     return ClampRun(neuron=neuron, protocol=protocol, results=results)
 
 

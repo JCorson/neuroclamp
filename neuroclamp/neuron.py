@@ -43,7 +43,8 @@ class Neuron:
             is fully configured with its own ``g_max`` and kinetics; there is
             no separate "core" Na/K slot.  Channel names must be unique.
         C_m: Membrane capacitance in uF/cm^2.
-        v_rest: Membrane voltage in mV at which a current-clamp run starts;
+        v_rest: Membrane voltage in mV at which a current-clamp run starts
+            when it is given no initial state;
             the gating variables start at their steady state for this
             voltage.  It does not set the resting potential: the cell
             settles to the zero-current potential fixed by its

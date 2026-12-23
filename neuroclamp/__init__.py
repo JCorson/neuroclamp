@@ -142,7 +142,7 @@ from .protocols import (
     build_current_protocol,
     build_voltage_protocol,
 )
-from .resting_state import StartingPoint, find_starting_point, start_at_rest
+from .resting_state import StartingPoint, find_starting_point, starting_state
 from .runs import ClampRun
 
 __all__ = [
@@ -255,7 +255,7 @@ __all__ = [
     "is_stable_equilibrium",
     "StartingPoint",
     "find_starting_point",
-    "start_at_rest",
+    "starting_state",
     "build_current_protocol",
     "build_voltage_protocol",
     "ClampProtocol",

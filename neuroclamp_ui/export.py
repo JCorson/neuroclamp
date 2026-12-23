@@ -179,6 +179,7 @@ def build_export_metadata(
     protocol_type: str,
     protocol_params: Mapping[str, float],
     sweep_labels: Sequence[str],
+    initial_voltage: float | None = None,
     continuous: bool = False,
     simulated_at: datetime | None = None,
 ) -> list[tuple[str, str]]:
@@ -193,6 +194,8 @@ def build_export_metadata(
         protocol_params: Protocol timing and stimulus parameters keyed by
             the name to record (e.g. ``"stimulus_duration_ms"``).
         sweep_labels: One label per exported sweep, in export order.
+        initial_voltage: Voltage in mV that a current-clamp run started from, or
+            ``None`` to record none.
         continuous: Whether the run was a continuous-mode iteration, whose
             initial conditions are the previous iteration's end state rather
             than the steady state.
@@ -217,6 +220,8 @@ def build_export_metadata(
         ("sampling_hz", f"{SIM_SAMPLING_FREQ:g}"),
     ]
     meta.extend((key, f"{value:g}") for key, value in protocol_params.items())
+    if initial_voltage is not None:
+        meta.append(("initial_voltage_mV", f"{initial_voltage:g}"))
     meta.extend(
         (name, f"{getattr(neuron, name):g}") for name in presets.NEURON_SCALAR_FIELDS
     )
