@@ -13,7 +13,7 @@ the full simulation pipeline and verifies:
     * HH anode-break excitation (squid giant axon, cortical pyramidal)
 
   - Sag ratios: lower without Ih, zero in a neuron with no sagging current, and
-    absent in neurons that fire shortly before the step.
+    measurable in pacemakers held silent.
 
 Unit tests with synthetic voltage traces live in
 tests/unit/test_hyperpolarization_analysis.py.
@@ -59,7 +59,6 @@ def _run_hyperpolarization_sweeps(
         A :class:`HyperpolarizationAnalysisResult` from the final multi-sweep run.
     """
     neuron = NEURON_PRESETS[preset_name]()
-    initial_state = None
     if blocked_channel is not None:
         assert blocked_channel in [c.name for c in neuron.channels]
         channels = tuple(
@@ -67,12 +66,14 @@ def _run_hyperpolarization_sweeps(
             for c in neuron.channels
         )
         neuron = dataclasses.replace(neuron, channels=channels)
-        initial_state = neuroclamp.starting_state(neuron)
     protocol = neuroclamp.build_protocol_from_preset(
         HYPERPOLARIZATION_STEPS, preset_name
     )
+    assert isinstance(protocol, neuroclamp.CurrentStepProtocol)
     results = neuroclamp.simulate_current_clamp(
-        neuron, protocol.stimulus, initial_state=initial_state
+        neuron,
+        protocol.stimulus,
+        initial_state=neuroclamp.starting_state(neuron, protocol.holding_current),
     )
     run = neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
     return analyze_hyperpolarization(run)
@@ -343,20 +344,29 @@ def test_trn_has_a_sag_ratio_after_its_early_burst(
         assert 0.2 < point.sag_ratio < 0.5
 
 
-@pytest.mark.parametrize("preset_name", [PURKINJE, STN])
-def test_neurons_firing_just_before_the_step_have_no_sag_ratio(
+@pytest.mark.parametrize(
+    ("preset_name", "lowest", "highest"), [(PURKINJE, 0.7, 0.85), (STN, 0.5, 0.8)]
+)
+def test_held_pacemakers_have_a_sag_ratio_and_rebound(
     preset_name: str,
+    lowest: float,
+    highest: float,
     _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
 ) -> None:
-    """A neuron that fires shortly before the step has no baseline.
+    """The preset's holding current silences the cell and leaves its rebound.
 
     Args:
         preset_name: Key in NEURON_PRESETS selecting the neuron configuration.
+        lowest: Lower bound of the sag ratio at every step.
+        highest: Upper bound of the sag ratio at every step.
         _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
     """
     result = _hyp_sweeps_by_preset[preset_name]
-    assert result.fires_spontaneously
-    assert result.sag_ratios == [None] * len(result.points)
+    assert not result.fires_spontaneously
+    for point in result.points:
+        assert point.sag_ratio is not None
+        assert lowest < point.sag_ratio < highest
+        assert point.rebound_spike_count >= 1
 
 
 # ---------------------------------------------------------------------------

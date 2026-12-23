@@ -17,6 +17,7 @@ from neuroclamp.constants import (
     IV_CURVE,
     SQUID_GIANT_AXON,
     STEADY_STATE_INACTIVATION,
+    STN,
 )
 from neuroclamp_ui.state._sweep_executor import _AnalysisFigures
 from neuroclamp_ui.state.analysis import AnalysisState
@@ -180,3 +181,23 @@ async def test_browser_state_carries_no_sweep_traces(state_tree: StateTree) -> N
     for name in frontend_vars:
         value = getattr(state_tree.analysis, name)
         assert _longest_sequence(value) < samples, name
+
+
+async def test_held_stn_shows_a_sag_ratio_and_the_hold_ends_with_the_preset(
+    state_tree: StateTree,
+) -> None:
+    """The STN preset's hold gives a ratio at every step, then is cleared."""
+    await run_flow(
+        state_tree,
+        neuron_preset=STN,
+        protocol_preset=HYPERPOLARIZATION_STEPS,
+    )
+    assert state_tree.protocol.holding_current == -2.0
+    sag = state_tree.analysis.hyperpolarization_figure["data"][0]
+    assert sag["name"] == "Sag ratio"
+    assert len(sag["y"]) == 5
+    assert None not in list(sag["y"])
+
+    async with patch_get_state(state_tree):
+        [_ async for _ in state_tree.protocol.load_protocol_preset(FI_CURVE)]
+    assert state_tree.protocol.holding_current == 0.0

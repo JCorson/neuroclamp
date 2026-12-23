@@ -94,6 +94,7 @@ _PROTOCOL_PARAM_SCHEMA: dict[tuple[str, str], tuple[ParamField, ...]] = {
         ParamField("Current min (µA/cm²)", "min_stimulus"),
         ParamField("Current max (µA/cm²)", "max_stimulus"),
         ParamField("Current step (µA/cm²)", "stimulus_step"),
+        ParamField("Holding current (µA/cm²)", "holding_current"),
     ),
     (CURRENT_CLAMP, "Ramp"): (
         ParamField("Start current (µA/cm²)", "start_current"),
@@ -151,12 +152,13 @@ _PROTOCOL_PARAM_SCHEMA: dict[tuple[str, str], tuple[ParamField, ...]] = {
 # Single-sweep amplitude fields for the Step protocol.  In single-sweep mode
 # the user edits one combined value and ``set_single_stimulus`` mirrors it
 # into both ``min_stimulus`` and ``max_stimulus`` so the existing builders
-# emit one sweep.  Voltage clamp keeps its holding-voltage row alongside.
+# emit one sweep.  The holding current or voltage row stays alongside.
 _STEP_SINGLE_FIELDS: dict[str, tuple[ParamField, ...]] = {
     CURRENT_CLAMP: (
         ParamField(
             "Current (µA/cm²)", "min_stimulus", setter_attr="set_single_stimulus"
         ),
+        ParamField("Holding current (µA/cm²)", "holding_current"),
     ),
     VOLTAGE_CLAMP: (
         ParamField("Voltage (mV)", "min_stimulus", setter_attr="set_single_stimulus"),

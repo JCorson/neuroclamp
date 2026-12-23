@@ -40,6 +40,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
         "min_stimulus": 10.0,
         "max_stimulus": 10.0,
         "stimulus_step": 0.0,
+        "holding_current": 0.0,
     },
     SUBTHRESHOLD_RESPONSE: {
         "clamp_mode": CURRENT_CLAMP,
@@ -50,6 +51,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
         "min_stimulus": 1.5,
         "max_stimulus": 1.5,
         "stimulus_step": 0.0,
+        "holding_current": 0.0,
     },
     REPETITIVE_FIRING: {
         "clamp_mode": CURRENT_CLAMP,
@@ -60,6 +62,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
         "min_stimulus": 15.0,
         "max_stimulus": 15.0,
         "stimulus_step": 0.0,
+        "holding_current": 0.0,
     },
     FI_CURVE: {
         "clamp_mode": CURRENT_CLAMP,
@@ -70,6 +73,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
         "min_stimulus": 0.0,
         "max_stimulus": 20.0,
         "stimulus_step": 2.5,
+        "holding_current": 0.0,
     },
     HYPERPOLARIZATION_STEPS: {
         "clamp_mode": CURRENT_CLAMP,
@@ -80,6 +84,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
         "min_stimulus": -10.0,
         "max_stimulus": -2.0,
         "stimulus_step": 2.0,
+        "holding_current": 0.0,
     },
     IV_CURVE: {
         "clamp_mode": VOLTAGE_CLAMP,

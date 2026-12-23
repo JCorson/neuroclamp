@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 import neuroclamp
-from neuroclamp.constants import ACTION_POTENTIAL, REPETITIVE_FIRING
+from neuroclamp.constants import ACTION_POTENTIAL, CURRENT_CLAMP, REPETITIVE_FIRING
 from neuroclamp.presets import (
     NEURON_PRESET_NAMES,
     PROTOCOL_PRESETS,
@@ -252,3 +252,22 @@ def test_resolve_protocol_preset_applies_adjustment_then_overrides() -> None:
     ]
     assert adjusted == {**base, **adjustment}
     assert overridden == {**adjusted, "max_stimulus": 1.25}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        name
+        for name, preset in PROTOCOL_PRESETS.items()
+        if preset["clamp_mode"] == CURRENT_CLAMP and preset["protocol_type"] == "Step"
+    ],
+)
+def test_every_current_step_preset_sets_its_holding_current(name: str) -> None:
+    """Each current-step preset states its hold, so loading it replaces the last one.
+
+    The web app keeps any field that a preset leaves out.
+
+    Args:
+        name: Name of a current-clamp Step protocol preset.
+    """
+    assert "holding_current" in PROTOCOL_PRESETS[name]

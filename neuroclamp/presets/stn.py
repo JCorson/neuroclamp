@@ -19,6 +19,7 @@ from neuroclamp.constants import (
     ACTION_POTENTIAL,
     FI_CURVE,
     FREQUENCY_RESPONSE,
+    HYPERPOLARIZATION_STEPS,
     IV_CURVE,
     NA_CHANNEL_ACTIVATION,
     REPETITIVE_FIRING,
@@ -65,10 +66,15 @@ PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = with_calcium_decay_tails(
             "stimulus_step": 0.5,
             "stimulus_duration": 200.0,
         },
-        # Inherits the base HYPERPOLARIZATION_STEPS range (−10 → −2 µA/cm²).
-        # Very high ICaT conductance (g=5.0 mS/cm²) produces a prominent
-        # post-inhibitory rebound burst on step release; Ih (g=1.0 mS/cm²)
-        # adds a depolarizing overshoot that can trigger additional spikes.
+        # Steps of the base range (−10 → −2 µA/cm²) from a holding current.
+        # Free-running, the cell fires every ≈ 94 ms and ramps between spikes,
+        # so it has no baseline to measure sag from.  −2 µA/cm² silences it at
+        # ≈ −69 mV.  Very high ICaT conductance (g=5.0 mS/cm²) drives
+        # post-inhibitory rebound spikes on step release, and Ih (g=1.0 mS/cm²)
+        # adds a depolarizing overshoot.
+        HYPERPOLARIZATION_STEPS: {
+            "holding_current": -2.0,
+        },
         # Autonomous pacemaker: a hyperpolarizing holding current silences
         # tonic firing during the chirp (mirrors a real ZAP experiment under
         # current-clamp hold).  −2 µA/cm² holds the cell at ≈ −69 mV (below

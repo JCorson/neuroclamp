@@ -2618,6 +2618,28 @@ def test_run_starts_at_the_rest_under_the_protocols_hold() -> None:
     assert held != _starting_state(neuron, build_current_protocol("Ramp"))
 
 
+def test_holding_current_reaches_the_stimulus_start_and_export() -> None:
+    """The hold is injected, sets where the run starts, and is exported."""
+    from neuroclamp_ui.state.simulation import _protocol_export_params
+
+    ps = _make_protocol_state()
+    ps.holding_current = -2.0
+    protocol = ps._build_protocol()
+    assert protocol.stimulus[0, 0] == -2.0
+    assert _protocol_export_params(ps)["holding_current_uA_cm2"] == -2.0
+    neuron = _make_neuron_state()._build_neuron()
+    assert _starting_state(neuron, protocol) == starting_state(neuron, -2.0)
+
+
+def test_leftover_hold_does_not_affect_a_ramp() -> None:
+    """A hold set for a current step does not change where a ramp starts."""
+    ps = _make_protocol_state()
+    ps.holding_current = -2.0
+    ps.protocol_type = "Ramp"
+    neuron = _make_neuron_state()._build_neuron()
+    assert _starting_state(neuron, ps._build_protocol()) == starting_state(neuron)
+
+
 def test_zero_current_potential_display_follows_the_sliders() -> None:
     """A quiescent cell's resting potential moves with a concentration change."""
     ns = _make_neuron_state()

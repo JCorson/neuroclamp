@@ -97,7 +97,8 @@ _HOLDING_VC: list[tuple[str, str]] = [("holding_voltage", "holding_voltage_mV")]
 #: :meth:`ProtocolState._build_protocol` actually feeds each protocol, as
 #: ``(ProtocolState field, export key)`` pairs with the unit in the key.
 _PROTOCOL_EXPORT_FIELDS: dict[tuple[str, str], list[tuple[str, str]]] = {
-    (CURRENT_CLAMP, "Step"): _STEP_RANGE_CC,
+    (CURRENT_CLAMP, "Step"): [("holding_current", "holding_current_uA_cm2")]
+    + _STEP_RANGE_CC,
     (CURRENT_CLAMP, "Ramp"): [
         ("start_current", "start_current_uA_cm2"),
         ("end_current", "end_current_uA_cm2"),

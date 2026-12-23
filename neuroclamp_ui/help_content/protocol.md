@@ -14,7 +14,9 @@ neuron. The presets are:
 - **Subthreshold Response** — a step that stays just below threshold.
 - **Repetitive Firing** — a sustained step that drives a spike train.
 - **F-I Curve** — a multi-sweep series of increasing current steps.
-- **Hyperpolarization Steps** — negative steps revealing sag and rebound.
+- **Hyperpolarization Steps** — negative steps revealing sag and rebound. For
+  the Purkinje and subthalamic nucleus neurons, which fire on their own, it adds
+  a holding current that keeps them silent before the step.
 - **I-V Curve** — a voltage-clamp series for a current-voltage relationship.
 - **Na+ Channel Activation** — a voltage-clamp activation protocol.
 - **Steady-State Inactivation** — a two-pulse voltage-clamp inactivation protocol.
@@ -45,6 +47,17 @@ Three timing fields apply to every protocol:
 Below them, the panel shows fields specific to the chosen protocol (for example
 *Current (µA/cm²)* for a step, or *Start freq (Hz)* / *End freq (Hz)* for a
 chirp).
+
+## Holding current
+
+Current-clamp Step protocols have a **Holding current**: a steady current
+injected throughout the sweep, 0 by default. Each step is added to it, so
+*Current min* and *Current max*, the sweep labels and the currents in the
+analysis plots are the steps themselves, not the total current. A negative
+holding current can silence a neuron that fires on its own, so that you can
+measure its response to a step. The run starts from the neuron's resting state
+under that current. If the neuron still fires, the run starts from the preset's
+voltage; try a stronger holding current.
 
 ## Multi-sweep protocols
 

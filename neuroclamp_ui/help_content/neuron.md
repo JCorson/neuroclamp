@@ -43,7 +43,9 @@ its current settings, so a run with no stimulus is flat from the first sample.
 Cells that fire spontaneously (Purkinje, SNc dopaminergic, subthalamic and
 thalamic reticular neurons) have no stable resting potential, so they start
 from their preset voltage instead. So does any cell for which no resting
-potential is found. In continuous mode, this starting point is used for the
+potential is found. With a [holding current](protocol.md), a run starts at
+the resting state under that current instead, which can give these cells a
+stable one. In continuous mode, this starting point is used for the
 first run and after you load a different neuron; later runs carry on from where
 the previous one ended.
 

@@ -458,8 +458,11 @@ def _run_preset(neuron_preset: str, protocol_preset: str) -> ClampRun:
     """
     neuron = NEURON_PRESETS[neuron_preset]()
     protocol = build_protocol_from_preset(protocol_preset, neuron_preset=neuron_preset)
+    hold = (
+        protocol.holding_current if isinstance(protocol, CurrentStepProtocol) else 0.0
+    )
     results = simulate_current_clamp(
-        neuron, protocol.stimulus, initial_state=starting_state(neuron)
+        neuron, protocol.stimulus, initial_state=starting_state(neuron, hold)
     )
     return ClampRun(neuron=neuron, protocol=protocol, results=results)
 
@@ -551,7 +554,9 @@ def test_purkinje_steps_report_no_bursts(amplitude: float, stimulus_ms: float) -
     [
         (THALAMIC_RELAY, range(5)),
         (TRN, range(5)),
-        (STN, range(4)),
+        # Held silent, STN fires a burst after its two strongest steps and one
+        # spike after the others.
+        (STN, range(2)),
     ],
 )
 def test_hyperpolarization_steps_rebound_bursts_are_found(

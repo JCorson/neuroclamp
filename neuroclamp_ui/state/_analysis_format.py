@@ -70,7 +70,8 @@ def _single_sweep_rheobase(
     """Format the rheobase readout of a single-sweep current-clamp run.
 
     One sweep only bounds the rheobase from above: a sweep that fires puts it at
-    or below the sweep's step. A neuron that fires spontaneously has no
+    or below the sweep's step. Only spikes during the step count, not rebound
+    spikes after it. A neuron that fires spontaneously has no
     rheobase, judged as for a family by :func:`neuroclamp.estimate_rheobase`.
     A waveform with no step level, such as a ramp, bounds no rheobase.
 
@@ -79,16 +80,16 @@ def _single_sweep_rheobase(
         ap_result: The sweep's spike analysis.
 
     Returns:
-        ``"≤ <step>"`` when a step sweep fires, or an em-dash when the sweep
-        has no step level, does not fire, or the neuron fires spontaneously.
+        ``"≤ <step>"`` when a sweep fires during its step, or an em-dash when the sweep
+        has no step level, does not fire then, or the neuron fires spontaneously.
     """
     current_step = run.protocol.step_levels[0]
-    if current_step is None or ap_result.spike_count == 0:
+    if current_step is None:
         return "—"
     stim_start, stim_end = run.protocol.stimulus_window_ms
     point = neuroclamp.compute_fi_point(ap_result, current_step, stim_start, stim_end)
     estimate = neuroclamp.estimate_rheobase(neuroclamp.FIAnalysisResult(points=[point]))
-    if estimate.fires_spontaneously:
+    if point.spike_count == 0 or estimate.fires_spontaneously:
         return "—"
     return f"≤ {current_step:.2f}"
 

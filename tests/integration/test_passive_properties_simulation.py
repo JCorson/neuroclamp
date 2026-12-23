@@ -18,7 +18,6 @@ from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CORTICAL_PYRAMIDAL,
     HYPERPOLARIZATION_STEPS,
-    PURKINJE,
     TRN,
 )
 from neuroclamp.presets import NEURON_PRESETS, build_protocol_from_preset
@@ -273,7 +272,7 @@ def test_rejects_a_step_that_sets_off_a_burst_after_it_ends() -> None:
 
 
 def test_rejects_a_spontaneously_firing_cell() -> None:
-    """A Purkinje cell fires before every step and is pointed to the test."""
-    run = _preset_run(PURKINJE, HYPERPOLARIZATION_STEPS)
+    """A TRN cell fires before every step and is pointed to the test."""
+    run = _preset_run(TRN, HYPERPOLARIZATION_STEPS)
     with pytest.raises(ValueError, match="fires spontaneously before the step"):
         analyze_passive_properties(run)

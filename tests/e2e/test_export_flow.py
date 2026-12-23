@@ -8,9 +8,12 @@ import pytest
 
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
+    HYPERPOLARIZATION_STEPS,
     IV_CURVE,
     SQUID_GIANT_AXON,
+    STN,
 )
+from neuroclamp.presets import NEURON_PRESETS
 from neuroclamp_ui.api import exports
 from neuroclamp_ui.state import SimulationState
 from tests.e2e.conftest import StateTree, patch_get_state
@@ -102,7 +105,7 @@ async def _export(tree: StateTree) -> str:
     assert len(exports._STORE) == 1
     token = next(iter(exports._STORE))
     filename, payload = exports.get(token)
-    assert filename.startswith("neuroclamp_squid-giant-axon-classic-hh_")
+    assert filename.startswith("neuroclamp_")
     assert filename.endswith(".csv")
     return payload.decode("utf-8")
 
@@ -199,3 +202,62 @@ async def test_export_header_records_values_that_were_run(
     assert "# continuous_mode: false" in csv
     assert "# simulated_at: " in csv
     assert "# exported_at: " in csv
+
+
+async def test_held_run_starts_settled_and_exports_its_hold(
+    state_tree: StateTree,
+) -> None:
+    """The run handler starts STN at rest under its preset's holding current."""
+    await _run_simulation(
+        state_tree, neuron_preset=STN, protocol_preset=HYPERPOLARIZATION_STEPS
+    )
+    for sweep in state_tree.sim._current_sweeps:
+        time, voltage = np.asarray(sweep.time), np.asarray(sweep.voltage)
+        before = time < state_tree.protocol.pre_stimulus_duration
+        assert voltage[0] < -65.0
+        assert np.ptp(voltage[before]) < 0.01
+
+    csv = await _export(state_tree)
+    start = state_tree.sim._current_sweeps[0].voltage[0]
+    assert "# holding_current_uA_cm2: -2" in csv
+    assert f"# initial_voltage_mV: {start:g}\n" in csv
+    assert f"# v_rest: {NEURON_PRESETS[STN]().v_rest:g}\n" in csv
+
+
+async def test_continuous_run_starts_from_the_held_rest(state_tree: StateTree) -> None:
+    """The first continuous sweep of held STN is settled before its step."""
+    async with patch_get_state(state_tree):
+        [_ async for _ in state_tree.neuron.load_neuron_preset(STN)]
+        [
+            _
+            async for _ in state_tree.protocol.load_protocol_preset(
+                HYPERPOLARIZATION_STEPS
+            )
+        ]
+        state_tree.protocol.max_stimulus = state_tree.protocol.min_stimulus
+        state_tree.sim.continuous_mode = True
+        async for _ in SimulationState.run_continuous.fn(
+            _BackgroundSelf(state_tree.sim)
+        ):
+            state_tree.sim.continuous_mode = False
+
+    (sweep,) = state_tree.sim._current_sweeps
+    before = np.asarray(sweep.time) < state_tree.protocol.pre_stimulus_duration
+    voltage = np.asarray(sweep.voltage)[before]
+    assert voltage[0] < -65.0
+    assert np.ptp(voltage) < 0.01
+
+
+async def test_invalid_hold_is_reported_and_ends_the_run(state_tree: StateTree) -> None:
+    """A holding current that is not a number shows an error and stops the run."""
+    async with patch_get_state(state_tree):
+        [_ async for _ in state_tree.protocol.load_protocol_preset(ACTION_POTENTIAL)]
+        state_tree.protocol.holding_current = float("nan")
+        [
+            _
+            async for _ in SimulationState.run_simulation.fn(
+                _BackgroundSelf(state_tree.sim)
+            )
+        ]
+    assert "holding_current" in state_tree.sim.error_message
+    assert not state_tree.sim.is_running

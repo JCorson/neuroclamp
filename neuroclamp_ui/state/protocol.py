@@ -23,6 +23,7 @@ _PROTOCOL_FLOAT_FIELDS: list[str] = [
     "stimulus_duration",
     "post_stimulus_duration",
     # Current clamp protocol params
+    "holding_current",
     "start_current",
     "end_current",
     "pulse_amplitude",
@@ -79,6 +80,7 @@ class ProtocolState(rx.State):
     _last_multi_step: float = 2.0
 
     # Current clamp protocol params
+    holding_current: float = 0.0
     start_current: float = 0.0
     end_current: float = 15.0
     pulse_amplitude: float = 10.0
@@ -404,6 +406,7 @@ class ProtocolState(rx.State):
                 end_frequency=self.end_frequency,
                 mean_current=self.mean_current,
                 std_current=self.std_current,
+                holding_current=self.holding_current,
             )
         else:
             return build_voltage_protocol(
