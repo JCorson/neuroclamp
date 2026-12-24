@@ -157,9 +157,10 @@ class FISlope:
     Attributes:
         slope: Increase in mean firing rate per unit of step current
             (Hz/(µA/cm²)).
-        intercept: Firing rate of the fitted line at a step of zero (Hz). It
-            is negative for most neurons that are silent at rest, and is not a
-            measured rate. Under a holding current, a step of zero is the hold.
+        intercept: Firing rate of the fitted line at a step of zero (Hz),
+            extrapolated from the fitted steps. It is not a measured rate, and
+            can be positive for a neuron that is silent at rest. Under a holding
+            current, a step of zero is the hold.
         lowest_step: The weakest step in the fit (µA/cm²).
         highest_step: The strongest step in the fit (µA/cm²).
         n_points: Number of steps in the fit.
