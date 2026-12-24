@@ -737,7 +737,8 @@ def analyze_bursts_from_result(
         isi_threshold_ms: Optional user-supplied threshold (ms).
         min_spikes_per_burst: Minimum spike count for a burst; at least 2.
         dvdt_threshold: dV/dt threshold passed to spike detection (mV/ms).
-        min_spike_height: Minimum peak voltage for spike detection (mV).
+        min_spike_height: Minimum peak voltage for spike detection (mV), and
+            the level the voltage must fall below between two spikes.
 
     Returns:
         A :class:`BurstAnalysisResult`.

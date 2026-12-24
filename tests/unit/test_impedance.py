@@ -315,8 +315,8 @@ def test_spikes_throughout_raise() -> None:
     """
     time, current = _chirp_and_time(amplitude=1.0)
     voltage = np.full_like(time, _BASELINE_MV)
-    # Spike every 50 ms (= _REFRACTORY_SAMPLES at this 1 kHz sample rate, so
-    # each event is detected) across the entire trace.
+    # Spike every 50 ms across the entire trace; the return to baseline between
+    # events separates them, so each is detected.
     for center_ms in np.arange(50.0, _DURATION_MS, 50.0):
         spike_window = (time >= center_ms) & (time < center_ms + 5.0)
         voltage[spike_window] = 30.0

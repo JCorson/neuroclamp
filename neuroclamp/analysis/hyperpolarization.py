@@ -88,7 +88,7 @@ class SagPoint:
             ``rebound_window_ms`` immediately following step offset.  This is
             mechanism-agnostic: spikes from ICaT de-inactivation, Ih overshoot,
             or HH anode-break excitation are all counted.
-        pre_stimulus_spike_count: Number of spikes that cross threshold before
+        pre_stimulus_spike_count: Number of spikes whose upstroke starts before
             the step. In a run that starts at rest, the neuron fires these
             without a step: spontaneously, or under the holding current.
     """
@@ -240,7 +240,7 @@ def compute_sag_point(
     pre_stimulus_spike_count = _count_spikes_before(ap_result, stim_start_ms)
     quiet_start_ms = stim_start_ms - max(min_quiet_ms, _BASELINE_WINDOW_MS)
     is_quiet = not any(
-        s.threshold_time < stim_start_ms and s.peak_time > quiet_start_ms
+        s.upstroke_start_time < stim_start_ms and s.peak_time > quiet_start_ms
         for s in ap_result.spikes
     )
     baseline_mask = (time >= stim_start_ms - _BASELINE_WINDOW_MS) & (

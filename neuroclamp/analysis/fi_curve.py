@@ -50,7 +50,7 @@ class FIPoint:
         current_step: Amplitude of the current step (µA/cm²), relative to the
             protocol's holding current.
         spike_count: Number of spikes detected within the stimulus window.
-        pre_stimulus_spike_count: Number of spikes that cross threshold before
+        pre_stimulus_spike_count: Number of spikes whose upstroke starts before
             the stimulus window. In a run that starts at rest, the neuron fires
             these without a step: spontaneously, or under the holding current.
         mean_firing_rate: Mean firing rate in Hz (``1000 / mean_ISI``), or
@@ -187,16 +187,16 @@ def compute_fi_point(
 ) -> FIPoint:
     """Compute F-I metrics for one current step from its detected spikes.
 
-    Restricts the analysis to spikes whose threshold time falls within the
-    stimulus window ``[stim_start_ms, stim_end_ms]`` and derives firing rates
-    from inter-spike intervals (ISIs) between consecutive spike peak times:
+    Restricts the analysis to spikes whose upstroke starts within the stimulus
+    window ``[stim_start_ms, stim_end_ms]`` and derives firing rates from
+    inter-spike intervals (ISIs) between consecutive spike peak times:
 
     - Mean firing rate: ``1000 / mean(ISIs)``
     - Initial firing rate: ``1000 / ISIs[0]`` (first ISI)
     - Steady-state firing rate: ``1000 / ISIs[-1]`` (last ISI)
 
     All three rates are ``None`` when fewer than two in-window spikes are
-    detected. Spikes whose threshold time is before ``stim_start_ms`` are
+    detected. Spikes whose upstroke starts before ``stim_start_ms`` are
     counted in ``pre_stimulus_spike_count``.
 
     The rates describe the spikes, not the silence after them, so
@@ -218,7 +218,9 @@ def compute_fi_point(
         this current step.
     """
     in_window = [
-        s for s in ap_result.spikes if stim_start_ms <= s.threshold_time <= stim_end_ms
+        s
+        for s in ap_result.spikes
+        if stim_start_ms <= s.upstroke_start_time <= stim_end_ms
     ]
     spike_count = len(in_window)
     pre_stimulus_spike_count = _count_spikes_before(ap_result, stim_start_ms)

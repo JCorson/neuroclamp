@@ -116,7 +116,7 @@ class SpontaneousFiringResult:
         fires_spontaneously: ``True`` when at least one checked sweep has a
             spike before the stimulus window.
         stimulus_start: Start of the stimulus window (ms); spikes whose
-            threshold time is earlier count as spontaneous.
+            upstroke starts earlier count as spontaneous.
         sweep_indices: The checked sweeps, in the order given.
         spike_counts: Number of spikes before the stimulus in each checked
             sweep, aligned with ``sweep_indices``.
@@ -140,7 +140,8 @@ def _analyze_sweeps(
         run: The run whose results are analyzed.
         indices: Zero-based indices of the sweeps to analyze.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         One :class:`APAnalysisResult` per index, in the order given.
@@ -225,7 +226,8 @@ def analyze_run_aps(
         sweeps: Zero-based indices of the sweeps to analyze, in the order
             wanted, or ``None`` for every sweep.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         A :class:`RunAPAnalysisResult`.
@@ -286,7 +288,8 @@ def _select_sweep(
         sweep: Zero-based index of the sweep, or ``None`` to detect spikes in
             every sweep and take the one with the most.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         The sweep index and that sweep's spike analysis.
@@ -319,7 +322,8 @@ def analyze_run_sfa(
         sweep: Zero-based index of the sweep to analyze, or ``None`` for the
             sweep with the most spikes.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         A :class:`RunSFAAnalysisResult`; its ``curve`` is ``None`` when the
@@ -368,7 +372,8 @@ def analyze_run_bursts(
         min_spikes_per_burst: Minimum spike count for a group to count as a
             burst; at least 2.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         A :class:`RunBurstAnalysisResult`.
@@ -403,8 +408,8 @@ def detect_spontaneous_firing(
     """Detect firing in the pre-stimulus period of a current-clamp run.
 
     Spikes are detected over each checked sweep, and a spike is spontaneous
-    when its threshold time is before the start of the stimulus window; a spike
-    that crosses threshold exactly at the start is not counted.
+    when its upstroke starts before the stimulus window; a spike whose upstroke
+    starts exactly at the start of the window is not counted.
 
     Only firing inside the pre-stimulus period can be seen. A slow pacemaker
     needs a pre-stimulus period longer than its interspike interval; the
@@ -421,7 +426,8 @@ def detect_spontaneous_firing(
         sweeps: Zero-based indices of the sweeps to check, in the order
             wanted, or ``None`` for every sweep.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         A :class:`SpontaneousFiringResult`.

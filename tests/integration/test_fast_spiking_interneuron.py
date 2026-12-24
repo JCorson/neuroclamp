@@ -17,6 +17,7 @@ from neuroclamp.analysis import analyze_fi
 from neuroclamp.analysis.ap_metrics import analyze_aps_from_result
 from neuroclamp.clamp_simulations import simulate_current_clamp
 from neuroclamp.constants import (
+    ACTION_POTENTIAL,
     FAST_SPIKING_INTERNEURON,
     FI_CURVE,
     SIM_SAMPLING_FREQ,
@@ -28,6 +29,7 @@ from neuroclamp.presets import (
 )
 from neuroclamp.runs import ClampRun
 from neuroclamp.starting_point import starting_state
+from tests._crossings import upward_crossings
 from tests._stimuli import current_step
 from tests.integration._ap_shape import assert_ap_shape
 
@@ -275,8 +277,7 @@ def test_fs_nav11_slow_inactivation_does_not_dominate_firing(
 def test_fs_fi_curve_rises_within_the_recorded_range(fs_neuron: Neuron) -> None:
     """The F-I curve counts every spike and rises within 100-500 Hz.
 
-    Spikes are counted independently as upward crossings of 0 mV, so a range
-    that reaches rates too high for the spike detection fails here.
+    Spikes are counted independently as upward crossings of 0 mV.
     """
     protocol = build_protocol_from_preset(FI_CURVE, FAST_SPIKING_INTERNEURON)
     results = simulate_current_clamp(
@@ -285,10 +286,67 @@ def test_fs_fi_curve_rises_within_the_recorded_range(fs_neuron: Neuron) -> None:
 
     fi = analyze_fi(ClampRun(neuron=fs_neuron, protocol=protocol, results=results))
 
-    voltage = results["voltage"]
-    crossings = np.sum((voltage[:, :-1] < 0.0) & (voltage[:, 1:] >= 0.0), axis=1)
-    assert [point.spike_count for point in fi.points] == crossings.tolist()
+    crossings = [upward_crossings(voltage) for voltage in results["voltage"]]
+    assert [point.spike_count for point in fi.points] == crossings
     rates = [rate for rate in fi.mean_firing_rates if rate is not None]
     assert len(rates) >= 5
     assert all(low < high for low, high in zip(rates, rates[1:]))
     assert 100.0 <= rates[0] and rates[-1] <= 500.0
+
+
+# ---------------------------------------------------------------------------
+# Spike detection at very high firing rates
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("current", [50.0, 55.0, 57.0, 60.0, 80.0, 120.0])
+def test_fs_every_spike_is_detected_at_very_high_rates(
+    fs_neuron: Neuron, current: float
+) -> None:
+    """Every spike counts when the next upstroke starts within 1 ms of a peak.
+
+    Spikes are counted independently as upward crossings of 0 mV.
+    """
+    stimulus = current_step(current, pre_ms=10.0, stimulus_ms=50.0, post_ms=20.0)
+    result = simulate_current_clamp(
+        fs_neuron, stimulus, initial_state=starting_state(fs_neuron)
+    )
+
+    crossings = upward_crossings(result["voltage"])
+    assert crossings > 20
+    assert analyze_aps_from_result(result).spike_count == crossings
+
+
+@pytest.mark.parametrize("current", [30.0, 40.0, 50.0])
+def test_fs_threshold_is_not_taken_from_the_ahp_rebound(
+    fs_neuron: Neuron, current: float
+) -> None:
+    """Each spike after the first has its threshold at the upstroke.
+
+    The injected current speeds the rebound from the AHP (about -70 mV) past
+    the dV/dt threshold before the upstroke begins near -42 mV.
+    """
+    stimulus = current_step(current, pre_ms=10.0, stimulus_ms=50.0, post_ms=20.0)
+    result = simulate_current_clamp(
+        fs_neuron, stimulus, initial_state=starting_state(fs_neuron)
+    )
+
+    later = analyze_aps_from_result(result).spikes[1:]
+    assert len(later) > 5
+    assert all(-46.0 < spike.threshold_voltage < -38.0 for spike in later)
+
+
+def test_fs_threshold_is_not_taken_from_the_step_edge(fs_neuron: Neuron) -> None:
+    """The Action Potential protocol's spike has a physiological threshold.
+
+    The step edge alone exceeds the dV/dt threshold at the resting potential
+    (-65 mV), well before the upstroke.
+    """
+    protocol = build_protocol_from_preset(ACTION_POTENTIAL, FAST_SPIKING_INTERNEURON)
+    result = simulate_current_clamp(
+        fs_neuron, protocol.stimulus, initial_state=starting_state(fs_neuron)
+    )
+
+    spike = analyze_aps_from_result(result[0]).spikes[0]
+    assert -55.0 < spike.threshold_voltage < -40.0
+    assert spike.rise_time < 1.0

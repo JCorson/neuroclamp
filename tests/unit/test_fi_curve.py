@@ -300,8 +300,8 @@ def test_compute_fi_point_spike_at_window_start_is_in_window():
     """A spike crossing threshold exactly at the window start is evoked, not early."""
     time = _make_time(100.0)
     ap_result = analyze_aps(time, _make_spike_voltage(time, [30.0]))
-    threshold_time = ap_result.spikes[0].threshold_time
-    point = compute_fi_point(ap_result, 5.0, threshold_time, 80.0)
+    upstroke_start = ap_result.spikes[0].upstroke_start_time
+    point = compute_fi_point(ap_result, 5.0, upstroke_start, 80.0)
     assert point.pre_stimulus_spike_count == 0
     assert point.spike_count == 1
 

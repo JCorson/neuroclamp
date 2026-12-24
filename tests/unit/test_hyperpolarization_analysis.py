@@ -472,6 +472,27 @@ def test_a_spike_before_the_step_needs_a_quiet_period_after_it(
         assert point.sag_ratio is None
 
 
+def test_a_spike_starting_before_the_step_gives_no_ratio() -> None:
+    """A spike whose upstroke starts before the step disturbs the baseline.
+
+    The upstroke starts at 148 ms, slows, and reaches its threshold at 150.5 ms,
+    just after the step begins at 150 ms.
+    """
+    time = _make_time(500.0)
+    voltage = np.interp(
+        time,
+        [148.0, 148.2, 150.5, 151.0, 152.0, 350.0, 352.0],
+        [-65.0, -55.0, -45.0, 30.0, -90.0, -90.0, -65.0],
+    )
+    spikes = analyze_aps(time, voltage)
+    assert spikes.spikes[0].threshold_time > 150.0
+
+    point = compute_sag_point(time, voltage, spikes, -5.0, 150.0, 350.0)
+
+    assert point.pre_stimulus_spike_count == 1
+    assert point.sag_ratio is None
+
+
 def test_baseline_is_the_voltage_just_before_the_step() -> None:
     """A drift before the step does not pull the baseline from its end value."""
     time = _make_time(300.0)
