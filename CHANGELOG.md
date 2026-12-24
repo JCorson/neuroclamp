@@ -388,14 +388,15 @@ listed under **Changed** or **Removed**.
   µA/cm² or more) counts can go up or down: small peaks on a sustained
   depolarization no longer count, but noise that carries the voltage back and
   forth through `min_spike_height` within a spike can add one.
-- The threshold of a spike that follows the edge of a strong current step is
-  measured at the spike's upstroke when dV/dt slows between the two. It was
-  measured at the step edge, which gave the resting potential as the threshold,
-  a rise time that was too long and a half-width that was too wide. The spike of
-  the fast-spiking interneuron in the Action Potential protocol now has a
-  threshold of −42 mV instead of −65 mV. A step so strong that dV/dt does not
-  slow still gives a threshold at the step edge, as in the fast-spiking F-I
-  Curve at 50 µA/cm².
+- The threshold of a spike driven by a strong current is measured where the
+  spike's own upstroke starts, also when the current alone changes the voltage
+  faster than `dvdt_threshold`. It was measured at the edge of the current step
+  or in the rebound from the previous spike, which gave a threshold that was too
+  negative (often the resting potential), a rise time that was too long and a
+  half-width that was too wide. The spike of the fast-spiking interneuron in the
+  Action Potential protocol now has a threshold of −42 mV instead of −65 mV, and
+  the first spike of the hippocampal CA1 F-I Curve at 30 µA/cm² has −45 mV
+  instead of −65 mV.
 
 ### Security
 
