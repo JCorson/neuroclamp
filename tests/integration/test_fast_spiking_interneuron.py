@@ -13,11 +13,21 @@ suprathreshold-firing tests at all, only sag/stability checks.
 import numpy as np
 import pytest
 
+from neuroclamp.analysis import analyze_fi
 from neuroclamp.analysis.ap_metrics import analyze_aps_from_result
 from neuroclamp.clamp_simulations import simulate_current_clamp
-from neuroclamp.constants import SIM_SAMPLING_FREQ
+from neuroclamp.constants import (
+    FAST_SPIKING_INTERNEURON,
+    FI_CURVE,
+    SIM_SAMPLING_FREQ,
+)
 from neuroclamp.neuron import Neuron
-from neuroclamp.presets import make_fast_spiking_interneuron
+from neuroclamp.presets import (
+    build_protocol_from_preset,
+    make_fast_spiking_interneuron,
+)
+from neuroclamp.runs import ClampRun
+from neuroclamp.starting_point import starting_state
 from tests._stimuli import current_step
 from tests.integration._ap_shape import assert_ap_shape
 
@@ -255,3 +265,30 @@ def test_fs_nav11_slow_inactivation_does_not_dominate_firing(
         "Either τ_scale on _nav11_alpha_sNa needs further slowing, or g_Na "
         "needs an upward retune to compensate."
     )
+
+
+# ---------------------------------------------------------------------------
+# F-I Curve protocol
+# ---------------------------------------------------------------------------
+
+
+def test_fs_fi_curve_rises_within_the_recorded_range(fs_neuron: Neuron) -> None:
+    """The F-I curve counts every spike and rises within 100-500 Hz.
+
+    Spikes are counted independently as upward crossings of 0 mV, so a range
+    that reaches rates too high for the spike detection fails here.
+    """
+    protocol = build_protocol_from_preset(FI_CURVE, FAST_SPIKING_INTERNEURON)
+    results = simulate_current_clamp(
+        fs_neuron, protocol.stimulus, initial_state=starting_state(fs_neuron)
+    )
+
+    fi = analyze_fi(ClampRun(neuron=fs_neuron, protocol=protocol, results=results))
+
+    voltage = results["voltage"]
+    crossings = np.sum((voltage[:, :-1] < 0.0) & (voltage[:, 1:] >= 0.0), axis=1)
+    assert [point.spike_count for point in fi.points] == crossings.tolist()
+    rates = [rate for rate in fi.mean_firing_rates if rate is not None]
+    assert len(rates) >= 5
+    assert all(low < high for low, high in zip(rates, rates[1:]))
+    assert 100.0 <= rates[0] and rates[-1] <= 500.0
