@@ -21,6 +21,7 @@ from neuroclamp.constants import (
     FI_CURVE,
     PURKINJE,
     SQUID_GIANT_AXON,
+    STN,
     TRN,
 )
 from tests._crossings import upward_crossings
@@ -197,6 +198,44 @@ def test_fi_curve_threshold_is_at_the_upstroke(
     spike = analyze_aps_from_result(sweep).spikes[spike_index]
 
     assert spike.threshold_voltage == pytest.approx(expected, abs=1.0)
+
+
+@pytest.mark.parametrize("current", [24.0, 25.0, 28.0, 30.0, 35.0])
+def test_threshold_of_a_slow_upstroke_after_a_step_edge(current: float):
+    """A step onto a firing STN neuron does not move the threshold to its edge.
+
+    The upstroke peaks near 60 mV/ms, only about three times the rate at which
+    the current charges the membrane from -53 mV, the voltage at the step edge.
+    """
+    neuron = neuroclamp.NEURON_PRESETS[STN]()
+    stimulus = current_step(current, pre_ms=80.0, stimulus_ms=40.0, post_ms=20.0)
+    result = neuroclamp.simulate_current_clamp(
+        neuron, stimulus, initial_state=neuroclamp.starting_state(neuron)
+    )
+
+    spikes = analyze_aps_from_result(result).spikes
+    first = next(s for s in spikes if s.peak_time > 80.0)
+
+    assert -47.0 < first.threshold_voltage < -38.0
+
+
+def test_threshold_of_a_fast_spike_whose_step_ends_early_in_the_upstroke():
+    """The slowing when a step ends is not taken for the end of charging.
+
+    This Purkinje step ends partway up a spike, whose threshold matches that of
+    the spikes before it.
+    """
+    neuron = neuroclamp.NEURON_PRESETS[PURKINJE]()
+    stimulus = current_step(26.0, pre_ms=32.0, stimulus_ms=40.0, post_ms=68.0)
+    result = neuroclamp.simulate_current_clamp(
+        neuron, stimulus, initial_state=neuroclamp.starting_state(neuron)
+    )
+
+    spikes = analyze_aps_from_result(result).spikes
+    last = next(s for s in spikes if s.upstroke_start_time < 72.0 < s.peak_time)
+
+    before = spikes[last.index - 1].threshold_voltage
+    assert last.threshold_voltage == pytest.approx(before, abs=1.5)
 
 
 # ---------------------------------------------------------------------------

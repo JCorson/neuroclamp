@@ -330,6 +330,22 @@ def test_threshold_does_not_depend_on_the_charging_rate(rate: float):
     assert spike.upstroke_start_time == pytest.approx(5.0, abs=0.05)
 
 
+@pytest.mark.parametrize("rate", [16, 19, 21, 25])
+def test_threshold_of_a_slow_upstroke_is_not_at_the_step_edge(rate: float):
+    """Charging is recognized when the upstroke is only a few times steeper."""
+    onset = 5.25 + 10.0 / rate
+    t, v = _piecewise_trace(
+        [
+            *[(0, -65), (5, -65), (5.25, -55), (onset, -45)],
+            *[(onset + 1, 15), (onset + 2, -65), (onset + 6, -65)],
+        ]
+    )
+
+    spike = analyze_aps(t, v).spikes[0]
+
+    assert spike.threshold_voltage == pytest.approx(-45.0, abs=1.0)
+
+
 @pytest.mark.parametrize("dt", [0.1, 0.05, 0.01])
 def test_threshold_after_fast_charging_at_other_sample_intervals(dt: float):
     """The onset after fast charging is found to within one sample."""

@@ -30,14 +30,20 @@ if TYPE_CHECKING:
 #: ones miss short stretches of passive charging.
 _STALL_SPAN_MV = 6.0
 
-#: Largest dV/dt of a stall, as a fraction of the steepest dV/dt of the upstroke.
-#: Keeps the slowing near the peak, where the sodium current saturates, from
-#: being taken for passive charging.
-_STALL_MAX_FRACTION = 0.25
+#: Largest dV/dt of a stall, as a fraction of the steepest dV/dt of the upstroke,
+#: while dV/dt has not grown since it first crossed the detection threshold.
+#: Such a rise is passive so far, and a cell with a slow upstroke can charge at a
+#: sizable fraction of its steepest dV/dt.
+_STALL_MAX_FRACTION = 0.5
 
-#: Fraction by which dV/dt must exceed its level in the stall at the onset.
-#: Without it the onset of a slowly accelerating upstroke jumps by several mV
-#: between nearly equal currents.
+#: The same limit once dV/dt has grown.  The upstroke may then have begun, and a
+#: current that switches off slows it without ending it.
+_STALL_MAX_FRACTION_AFTER_GROWTH = 0.25
+
+#: Fraction by which dV/dt must exceed an earlier level to count as growing, both
+#: at the onset and when choosing between the two limits above.  Without it the
+#: onset of a slowly accelerating upstroke jumps by several mV between nearly
+#: equal currents.
 _ONSET_MARGIN = 0.05
 
 
@@ -170,9 +176,11 @@ def _onset_index(voltage: np.ndarray, dvdt: np.ndarray, dvdt_threshold: float) -
     A current that charges the membrane passively gives a dV/dt that stays level
     or falls as the voltage rises, while the sodium current of an upstroke makes
     dV/dt grow with voltage.  The rise is stalled where dV/dt is no higher than
-    it was ``_STALL_SPAN_MV`` lower.  The onset is the last point at which dV/dt
-    climbs past its lowest stalled value, or past ``dvdt_threshold`` if that is
-    higher.  A rise that never stalls is regenerative from its first sample.
+    it was ``_STALL_SPAN_MV`` lower and well below its steepest value, by a wider
+    margin if it has already grown since the first sample.  The onset is the last
+    point at which dV/dt climbs past its lowest stalled value, or past
+    ``dvdt_threshold`` if that is higher.  A rise that never stalls is taken as
+    regenerative from its first sample.
 
     Args:
         voltage: Voltage (mV) from the first crossing of ``dvdt_threshold`` to
@@ -184,9 +192,9 @@ def _onset_index(voltage: np.ndarray, dvdt: np.ndarray, dvdt_threshold: float) -
         The index of the onset in ``voltage``.
     """
     lower = np.searchsorted(voltage, voltage - _STALL_SPAN_MV, side="right") - 1
-    stalled = (
-        (lower >= 0) & (dvdt <= dvdt[lower]) & (dvdt < _STALL_MAX_FRACTION * dvdt[-1])
-    )
+    grown = np.maximum.accumulate(dvdt) > (1.0 + _ONSET_MARGIN) * dvdt[0]
+    fraction = np.where(grown, _STALL_MAX_FRACTION_AFTER_GROWTH, _STALL_MAX_FRACTION)
+    stalled = (lower >= 0) & (dvdt <= dvdt[lower]) & (dvdt < fraction * dvdt[-1])
     if not stalled.any():
         return 0
     slowest = int(np.argmin(np.where(stalled, dvdt, np.inf)))
@@ -218,11 +226,12 @@ def analyze_aps(
     from the previous spike's AHP are thereby left out.  The first crossing of
     ``dvdt_threshold`` is kept as ``upstroke_start_time``.
 
-    The charging rate shows only where dV/dt stops growing with voltage before
-    the upstroke.  A current so strong that this never happens gives a
-    threshold that is too negative, at the first crossing.  A strong current
-    that switches off during an upstroke can give one that is several mV too
-    positive.
+    The charging rate shows only where dV/dt stops growing over several mV
+    before the upstroke.  Where it does not, because the current is very strong
+    or starts when the voltage is already close to threshold, the reported
+    threshold is the first crossing and can be too negative.  A strong current
+    that switches off just before or during an upstroke can move the threshold
+    by 10 mV or more in either direction.
 
     Strong noise, injected or in a recorded voltage, can carry the voltage back
     and forth through ``min_spike_height`` within one spike, which then counts
