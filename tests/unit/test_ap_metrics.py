@@ -295,6 +295,85 @@ def test_threshold_is_at_the_upstroke_after_an_ahp_rebound():
     assert result.spikes[0].ahp_depth == pytest.approx(-75.0, abs=0.5)
 
 
+def _charging_trace(rate: float, dt: float = _DT) -> tuple[np.ndarray, np.ndarray]:
+    """Build a spike whose upstroke follows passive charging at a given rate.
+
+    A step edge at 5 ms takes the voltage from -65 to -53 mV at 40 mV/ms, the
+    current then charges it to -45 mV, and the upstroke rises at 150 mV/ms.
+
+    Args:
+        rate: dV/dt of the charging from -53 to -45 mV (mV/ms).
+        dt: Sample interval in ms.
+
+    Returns:
+        Tuple of (time, voltage) arrays.
+    """
+    onset = 5.3 + 8.0 / rate
+    return _piecewise_trace(
+        [
+            *[(0, -65), (5, -65), (5.3, -53), (onset, -45)],
+            *[(onset + 0.5, 30), (onset + 1, -65), (onset + 5, -65)],
+        ],
+        dt=dt,
+    )
+
+
+@pytest.mark.parametrize("rate", [15, 18, 19, 20, 21, 22, 25, 30])
+def test_threshold_does_not_depend_on_the_charging_rate(rate: float):
+    """The onset is found whether charging is slower or faster than 20 mV/ms."""
+    t, v = _charging_trace(rate)
+
+    spike = analyze_aps(t, v).spikes[0]
+
+    assert spike.threshold_voltage == pytest.approx(-45.0, abs=1.0)
+    assert spike.rise_time == pytest.approx(0.5, abs=0.05)
+    assert spike.upstroke_start_time == pytest.approx(5.0, abs=0.05)
+
+
+@pytest.mark.parametrize("dt", [0.1, 0.05, 0.01])
+def test_threshold_after_fast_charging_at_other_sample_intervals(dt: float):
+    """The onset after fast charging is found to within one sample."""
+    t, v = _charging_trace(25.0, dt=dt)
+
+    spike = analyze_aps(t, v).spikes[0]
+
+    assert spike.rise_time == pytest.approx(0.5, abs=1.5 * dt)
+
+
+def test_threshold_of_a_briefly_interrupted_upstroke_is_at_its_start():
+    """A slowing just after the onset does not move the threshold up to it."""
+    t, v = _piecewise_trace(
+        [
+            *[(0, -65), (5, -40), (5.1, -37), (5.2, -36)],
+            *[(5.7, 30), (6.2, -65), (10, -65)],
+        ]
+    )
+
+    spike = analyze_aps(t, v).spikes[0]
+
+    assert spike.threshold_voltage == pytest.approx(-40.0, abs=0.5)
+
+
+def test_threshold_of_a_steadily_accelerating_upstroke_is_the_dvdt_crossing():
+    """Without passive charging the threshold is where dV/dt reaches its limit.
+
+    The voltage above -65 mV grows exponentially at 4 per ms, so dV/dt is
+    20 mV/ms where the voltage is 5 mV above it, and 40 mV/ms at 10 mV.
+    """
+    t = np.arange(400) * _DT
+    rise = -65.0 + 0.01 * np.exp(4.0 * t)
+    peak = int(np.argmax(rise >= 30.0))
+    v = np.concatenate([rise[:peak], np.linspace(30.0, -65.0, 40)])
+    t = np.arange(len(v)) * _DT
+
+    default = analyze_aps(t, v).spikes[0]
+    raised = analyze_aps(t, v, dvdt_threshold=40.0).spikes[0]
+
+    assert default.threshold_voltage == pytest.approx(-60.0, abs=0.6)
+    assert raised.threshold_voltage == pytest.approx(-55.0, abs=1.2)
+    assert default.threshold_time == default.upstroke_start_time
+
+
 def test_flat_trace_with_a_zero_dvdt_threshold_has_a_measurable_spike():
     """A crossing where the voltage is flat before it falls is still measured."""
     t = np.arange(4) * _DT

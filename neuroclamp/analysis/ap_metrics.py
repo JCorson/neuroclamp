@@ -24,6 +24,22 @@ from neuroclamp.analysis.units import HZ, MS, MV, UNITLESS
 if TYPE_CHECKING:
     from neuroclamp.clamp_simulations import SimulationResult
 
+#: Voltage rise (mV) over which dV/dt must grow for the upstroke to count as
+#: regenerative.  Shorter spans mistake the brief slowing caused by a current
+#: that switches off during an upstroke for the end of passive charging; longer
+#: ones miss short stretches of passive charging.
+_STALL_SPAN_MV = 6.0
+
+#: Largest dV/dt of a stall, as a fraction of the steepest dV/dt of the upstroke.
+#: Keeps the slowing near the peak, where the sodium current saturates, from
+#: being taken for passive charging.
+_STALL_MAX_FRACTION = 0.25
+
+#: Fraction by which dV/dt must exceed its level in the stall at the onset.
+#: Without it the onset of a slowly accelerating upstroke jumps by several mV
+#: between nearly equal currents.
+_ONSET_MARGIN = 0.05
+
 
 @dataclasses.dataclass(frozen=True)
 class SpikeMetrics:
@@ -31,15 +47,11 @@ class SpikeMetrics:
 
     Attributes:
         index: Zero-based spike number within the trace.
-        threshold_voltage: Membrane voltage at spike onset (mV), defined as
-            the last point at or before the steepest part of the upstroke
-            where dV/dt rises to the detection threshold.  A stimulus current
-            strong enough to hold dV/dt above the detection threshold by
-            itself hides the onset, and the value is then too negative.  A
-            current that switches off partway up the upstroke can interrupt the
-            rise, and the value is then a few mV too positive (see
-            https://github.com/JCorson/neuroclamp/issues/555).
-        threshold_time: Time of threshold crossing (ms).
+        threshold_voltage: Membrane voltage at spike onset (mV): the start
+            of the regenerative upstroke, where dV/dt rises above both the
+            detection threshold and the rate at which the stimulus current
+            alone charges the membrane.
+        threshold_time: Time of spike onset (ms).
         upstroke_start_time: Time at which dV/dt first rises to the detection
             threshold on the way to this spike (ms).  Earlier than
             ``threshold_time`` when a step edge or the rebound from an AHP
@@ -47,7 +59,7 @@ class SpikeMetrics:
             to tell whether a spike began before, during or after a stimulus.
         peak_voltage: Maximum membrane voltage during the spike (mV).
         peak_time: Time of peak voltage (ms).
-        rise_time: Duration from threshold crossing to peak (ms).
+        rise_time: Duration from spike onset to peak (ms).
         half_width: Spike duration measured at the half-amplitude level
             between threshold voltage and peak voltage (ms).
         ahp_depth: Minimum membrane voltage after the spike trough (mV).
@@ -152,6 +164,37 @@ def _interpolate_crossing(
     return t0 + frac * (t1 - t0)
 
 
+def _onset_index(voltage: np.ndarray, dvdt: np.ndarray, dvdt_threshold: float) -> int:
+    """Find where the regenerative upstroke of a spike starts.
+
+    A current that charges the membrane passively gives a dV/dt that stays level
+    or falls as the voltage rises, while the sodium current of an upstroke makes
+    dV/dt grow with voltage.  The rise is stalled where dV/dt is no higher than
+    it was ``_STALL_SPAN_MV`` lower.  The onset is the last point at which dV/dt
+    climbs past its lowest stalled value, or past ``dvdt_threshold`` if that is
+    higher.  A rise that never stalls is regenerative from its first sample.
+
+    Args:
+        voltage: Voltage (mV) from the first crossing of ``dvdt_threshold`` to
+            the steepest point of the upstroke, inclusive.  Does not decrease.
+        dvdt: dV/dt (mV/ms) at the same samples.  The last value is the largest.
+        dvdt_threshold: dV/dt value used to detect the spike (mV/ms).
+
+    Returns:
+        The index of the onset in ``voltage``.
+    """
+    lower = np.searchsorted(voltage, voltage - _STALL_SPAN_MV, side="right") - 1
+    stalled = (
+        (lower >= 0) & (dvdt <= dvdt[lower]) & (dvdt < _STALL_MAX_FRACTION * dvdt[-1])
+    )
+    if not stalled.any():
+        return 0
+    slowest = int(np.argmin(np.where(stalled, dvdt, np.inf)))
+    level = max(dvdt_threshold, (1.0 + _ONSET_MARGIN) * float(dvdt[slowest]))
+    below = np.flatnonzero(dvdt[slowest:] < level)
+    return slowest + (int(below[-1]) + 1 if below.size else 0)
+
+
 def analyze_aps(
     time: np.ndarray,
     voltage: np.ndarray,
@@ -168,14 +211,24 @@ def analyze_aps(
     is imposed, so detection does not depend on the sampling rate as long as
     the trace resolves the spikes.
 
-    A spike's threshold is the last crossing at or before the steepest point
-    of its upstroke, which leaves out earlier crossings caused by the edge of a
-    current step or the rebound from the previous spike's AHP.  The first of
-    those crossings is kept as ``upstroke_start_time``.
+    A spike's threshold is the start of its regenerative upstroke: the last
+    point before the steepest part where dV/dt climbs past ``dvdt_threshold``
+    and, if the stimulus current alone charges the membrane faster than that,
+    past the rate of that charging.  The edge of a current step and the rebound
+    from the previous spike's AHP are thereby left out.  The first crossing of
+    ``dvdt_threshold`` is kept as ``upstroke_start_time``.
+
+    The charging rate shows only where dV/dt stops growing with voltage before
+    the upstroke.  A current so strong that this never happens gives a
+    threshold that is too negative, at the first crossing.  A strong current
+    that switches off during an upstroke can give one that is several mV too
+    positive.
 
     Strong noise, injected or in a recorded voltage, can carry the voltage back
     and forth through ``min_spike_height`` within one spike, which then counts
-    as several.
+    as several.  Thresholds are more sensitive: recording noise of 0.1 mV (SD)
+    at 40 kHz can move them by more than 5 mV, so low-pass filter a noisy
+    recording first.
 
     Args:
         time: Time array in ms, shape ``(N,)``.
@@ -240,13 +293,13 @@ def analyze_aps(
         if voltage[peak_idx] < min_spike_height:
             continue
 
-        # The upstroke can hold several crossings: a step edge or the rebound
-        # from an AHP can exceed the threshold before the regenerative rise
-        # does. The onset is the last one at or before the steepest point.
+        # A step edge or the rebound from an AHP can exceed the dV/dt threshold
+        # before the regenerative rise does, so the onset can come later than
+        # the first crossing.
         upstroke_start_t = float(time[c_idx])
         steepest_idx = c_idx + int(np.argmax(dvdt[c_idx : peak_idx + 1]))
-        onset_pos = np.searchsorted(crossing_indices, steepest_idx, side="right") - 1
-        c_idx = int(crossing_indices[onset_pos])
+        rise = slice(c_idx, steepest_idx + 1)
+        c_idx += _onset_index(voltage[rise], dvdt[rise], dvdt_threshold)
 
         # --- Step 3: per-spike metrics ---
         thresh_v = float(voltage[c_idx])
@@ -299,7 +352,7 @@ def analyze_aps(
 
     for i, spike in enumerate(spikes):
         p_t = peak_times[i]
-        # AHP window: from peak to the next threshold crossing (or end of trace)
+        # AHP window: from peak to the next spike's onset (or end of trace)
         ahp_end_t = thresh_times[i + 1] if i + 1 < len(spikes) else float(time[-1])
         p_idx = int(np.searchsorted(time, p_t))
         ahp_end_idx = int(np.searchsorted(time, ahp_end_t))

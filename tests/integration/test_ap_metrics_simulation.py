@@ -15,7 +15,9 @@ from neuroclamp.analysis.ap_metrics import (
     analyze_aps_from_result,
 )
 from neuroclamp.constants import (
+    CA1_PYRAMIDAL,
     CURRENT_CLAMP,
+    FAST_SPIKING_INTERNEURON,
     FI_CURVE,
     PURKINJE,
     SQUID_GIANT_AXON,
@@ -164,6 +166,40 @@ def test_every_spike_is_detected_with_a_strong_current():
 
 
 # ---------------------------------------------------------------------------
+# Thresholds when the current alone exceeds the dV/dt threshold
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("neuron_name", "current", "spike_index", "expected"),
+    [
+        (FAST_SPIKING_INTERNEURON, 50.0, 0, -44.2),
+        (CA1_PYRAMIDAL, 24.0, 0, -45.6),
+        (CA1_PYRAMIDAL, 27.0, 0, -45.0),
+        (CA1_PYRAMIDAL, 30.0, 0, -44.9),
+        (PURKINJE, 20.0, 1, -48.2),
+        (PURKINJE, 17.5, -1, -39.2),
+    ],
+)
+def test_fi_curve_threshold_is_at_the_upstroke(
+    neuron_name: str, current: float, spike_index: int, expected: float
+):
+    """Strongly driven spikes of the F-I presets have their threshold at the upstroke.
+
+    The current charges the membrane at 20 mV/ms or more before the first five.
+    The Purkinje step at 17.5 uA/cm2 ends partway up the last spike, whose
+    threshold matches that of the spikes before it.
+    """
+    protocol = neuroclamp.build_protocol_from_preset(FI_CURVE, neuron_name)
+    run = _fi_run(neuron_name, protocol)
+    sweep = run.results[protocol.step_levels.index(current)]
+
+    spike = analyze_aps_from_result(sweep).spikes[spike_index]
+
+    assert spike.threshold_voltage == pytest.approx(expected, abs=1.0)
+
+
+# ---------------------------------------------------------------------------
 # Spikes at the edges of the stimulus window
 # ---------------------------------------------------------------------------
 
@@ -188,8 +224,8 @@ def _fi_run(neuron_name: str, protocol) -> neuroclamp.ClampRun:
 def test_fi_counts_a_spike_rising_when_the_step_ends():
     """A spike whose upstroke starts within the step belongs to the step.
 
-    The Purkinje sweep at 17.5 uA/cm2 ends partway up a spike, and the drop in
-    current slows the rise enough to put the measured threshold after the step.
+    The Purkinje sweep at 17.5 uA/cm2 ends partway up a spike, which peaks
+    after the step.
     """
     protocol = neuroclamp.build_protocol_from_preset(FI_CURVE, PURKINJE)
     run = _fi_run(PURKINJE, protocol)
