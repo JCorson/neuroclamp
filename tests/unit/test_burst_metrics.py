@@ -50,6 +50,7 @@ def _make_ap_result(peak_times: list[float]) -> APAnalysisResult:
             index=i,
             threshold_voltage=-50.0,
             threshold_time=t - 0.5,
+            upstroke_start_time=t - 0.5,
             peak_voltage=30.0,
             peak_time=float(t),
             rise_time=0.5,

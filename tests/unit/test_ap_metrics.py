@@ -247,7 +247,7 @@ def test_spikes_less_than_1_ms_apart_are_separate(sampling_khz: int):
     assert result.isis == pytest.approx([1.0])
 
 
-@pytest.mark.parametrize(("dip", "expected"), [(-10.0, 1), (-30.0, 2)])
+@pytest.mark.parametrize(("dip", "expected"), [(-10.0, 1), (-20.0, 1), (-30.0, 2)])
 def test_dip_between_peaks_separates_spikes_below_min_height(dip: float, expected: int):
     """Two peaks are two spikes only if the voltage dips below min_spike_height."""
     t, v = _piecewise_trace(
@@ -276,6 +276,7 @@ def test_threshold_is_at_the_upstroke_after_a_step_edge():
 
     assert spike.threshold_voltage == pytest.approx(-45.0, abs=0.5)
     assert spike.rise_time == pytest.approx(0.5, abs=0.05)
+    assert spike.upstroke_start_time == pytest.approx(5.0, abs=0.05)
 
 
 def test_threshold_is_at_the_upstroke_after_an_ahp_rebound():

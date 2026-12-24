@@ -290,6 +290,12 @@ listed under **Changed** or **Removed**.
   single sweep as for a family of steps.
 - Exported CSV metadata of a current-clamp run records the voltage it started
   from as `initial_voltage_mV`. `v_rest` is now the neuron preset's own value.
+- **Breaking:** `SpikeMetrics` has a new required field, `upstroke_start_time`:
+  the time at which dV/dt first rises to the detection threshold on the way to
+  the spike. Code that builds `SpikeMetrics` itself must pass it. The F-I,
+  spontaneous-firing and sag analyses use it, instead of `threshold_time`, to
+  tell whether a spike began before or during the stimulus. The agent's AP
+  metrics include it.
 
 ### Removed
 
@@ -378,13 +384,18 @@ listed under **Changed** or **Removed**.
   voltage falls below `min_spike_height` between them, instead of when they are
   at least 40 samples apart, so traces sampled below 40 kHz no longer lose
   spikes either. Spike counts of the neuron presets with the protocol presets do
-  not change. With strong injected noise, small peaks on a sustained
-  depolarization no longer count as separate spikes.
+  not change. With strong injected noise (a standard deviation of about 10
+  µA/cm² or more) counts can go up or down: small peaks on a sustained
+  depolarization no longer count, but noise that carries the voltage back and
+  forth through `min_spike_height` within a spike can add one.
 - The threshold of a spike that follows the edge of a strong current step is
-  measured at the spike's upstroke. It was measured at the step edge, which gave
-  the resting potential as the threshold, a rise time that was too long and a
-  half-width that was too wide. The spike of the fast-spiking interneuron in the
-  Action Potential protocol now has a threshold of −42 mV instead of −65 mV.
+  measured at the spike's upstroke when dV/dt slows between the two. It was
+  measured at the step edge, which gave the resting potential as the threshold,
+  a rise time that was too long and a half-width that was too wide. The spike of
+  the fast-spiking interneuron in the Action Potential protocol now has a
+  threshold of −42 mV instead of −65 mV. A step so strong that dV/dt does not
+  slow still gives a threshold at the step edge, as in the fast-spiking F-I
+  Curve at 50 µA/cm².
 
 ### Security
 

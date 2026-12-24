@@ -36,6 +36,7 @@ def _spike(index: int = 0) -> SpikeMetrics:
         index=index,
         threshold_voltage=-50.0,
         threshold_time=10.0 * index,
+        upstroke_start_time=10.0 * index,
         peak_voltage=30.0,
         peak_time=10.0 * index + 1.0,
         rise_time=1.0,

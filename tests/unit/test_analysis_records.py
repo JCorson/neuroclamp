@@ -43,6 +43,7 @@ def test_assigning_a_result_field_raises() -> None:
         index=0,
         threshold_voltage=-50.0,
         threshold_time=1.0,
+        upstroke_start_time=1.0,
         peak_voltage=30.0,
         peak_time=2.0,
         rise_time=1.0,

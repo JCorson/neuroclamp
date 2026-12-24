@@ -23,7 +23,7 @@ from neuroclamp.analysis.units import (
     UF_PER_CM2,
 )
 
-#: Guard padding (ms) trimmed *before* a detected spike's threshold crossing
+#: Guard padding (ms) trimmed *before* the start of a detected spike's upstroke
 #: when carving out the spike-free portion of a trace.  Spike onset is sharp,
 #: so a small pad suffices.
 _SPIKE_GUARD_PRE_MS: float = 2.0
@@ -187,7 +187,10 @@ def longest_subthreshold_run(
 
     # Merge the guard-padded "bad" time intervals around each spike.
     intervals = sorted(
-        (s.threshold_time - _SPIKE_GUARD_PRE_MS, s.peak_time + _SPIKE_GUARD_POST_MS)
+        (
+            s.upstroke_start_time - _SPIKE_GUARD_PRE_MS,
+            s.peak_time + _SPIKE_GUARD_POST_MS,
+        )
         for s in result.spikes
     )
     merged: list[list[float]] = [list(intervals[0])]

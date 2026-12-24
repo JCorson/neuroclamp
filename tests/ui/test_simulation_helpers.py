@@ -75,6 +75,7 @@ def _make_spike(index: int = 0) -> SpikeMetrics:
         index=index,
         threshold_voltage=-50.0,
         threshold_time=0.0,
+        upstroke_start_time=0.0,
         peak_voltage=30.0,
         peak_time=float(index),
         rise_time=0.5,
@@ -606,7 +607,12 @@ def _spikes_at(threshold_times: list[float]) -> APAnalysisResult:
     """
     return _make_ap_result(
         [
-            dataclasses.replace(_make_spike(i), threshold_time=t, peak_time=t + 0.5)
+            dataclasses.replace(
+                _make_spike(i),
+                threshold_time=t,
+                upstroke_start_time=t,
+                peak_time=t + 0.5,
+            )
             for i, t in enumerate(threshold_times)
         ]
     )

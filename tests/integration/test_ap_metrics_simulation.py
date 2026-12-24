@@ -9,11 +9,19 @@ import numpy as np
 import pytest
 
 import neuroclamp
+from neuroclamp.analysis import analyze_fi, estimate_rheobase
 from neuroclamp.analysis.ap_metrics import (
     analyze_aps,
     analyze_aps_from_result,
 )
-from neuroclamp.constants import CURRENT_CLAMP, TRN
+from neuroclamp.constants import (
+    CURRENT_CLAMP,
+    FI_CURVE,
+    PURKINJE,
+    SQUID_GIANT_AXON,
+    TRN,
+)
+from tests._crossings import upward_crossings
 from tests._stimuli import current_step
 
 _DT = 0.025  # ms, matches SIM_SAMPLING_FREQ = 40 kHz
@@ -116,19 +124,6 @@ def test_analyze_aps_from_result_matches_direct_call(hh_model):
 # ---------------------------------------------------------------------------
 
 
-def _upward_crossings(voltage: np.ndarray, level: float) -> int:
-    """Count the samples at which the voltage rises through a level.
-
-    Args:
-        voltage: Voltage of one sweep (mV).
-        level: Level to cross (mV).
-
-    Returns:
-        The number of upward crossings.
-    """
-    return int(np.sum((voltage[:-1] < level) & (voltage[1:] >= level)))
-
-
 @pytest.mark.parametrize(
     "protocol_name",
     [
@@ -152,7 +147,7 @@ def test_every_preset_spike_is_detected(neuron_name: str, protocol_name: str):
 
     detected = [analyze_aps_from_result(sweep).spike_count for sweep in results]
 
-    assert detected == [_upward_crossings(sweep["voltage"], -20.0) for sweep in results]
+    assert detected == [upward_crossings(sweep["voltage"], -20.0) for sweep in results]
 
 
 def test_every_spike_is_detected_with_a_strong_current():
@@ -163,6 +158,65 @@ def test_every_spike_is_detected_with_a_strong_current():
         neuron, stimulus, initial_state=neuroclamp.starting_state(neuron)
     )
 
-    crossings = _upward_crossings(result["voltage"], -20.0)
+    crossings = upward_crossings(result["voltage"], -20.0)
     assert crossings > 40
     assert analyze_aps_from_result(result).spike_count == crossings
+
+
+# ---------------------------------------------------------------------------
+# Spikes at the edges of the stimulus window
+# ---------------------------------------------------------------------------
+
+
+def _fi_run(neuron_name: str, protocol) -> neuroclamp.ClampRun:
+    """Run a current-step protocol on a neuron preset from its starting state.
+
+    Args:
+        neuron_name: Neuron preset name.
+        protocol: The current-step protocol record.
+
+    Returns:
+        The run.
+    """
+    neuron = neuroclamp.NEURON_PRESETS[neuron_name]()
+    results = neuroclamp.simulate_current_clamp(
+        neuron, protocol.stimulus, initial_state=neuroclamp.starting_state(neuron)
+    )
+    return neuroclamp.ClampRun(neuron=neuron, protocol=protocol, results=results)
+
+
+def test_fi_counts_a_spike_rising_when_the_step_ends():
+    """A spike whose upstroke starts within the step belongs to the step.
+
+    The Purkinje sweep at 17.5 uA/cm2 ends partway up a spike, and the drop in
+    current slows the rise enough to put the measured threshold after the step.
+    """
+    protocol = neuroclamp.build_protocol_from_preset(FI_CURVE, PURKINJE)
+    run = _fi_run(PURKINJE, protocol)
+    point = next(p for p in analyze_fi(run).points if p.current_step == 17.5)
+    sweep = run.results[protocol.step_levels.index(17.5)]
+    end = protocol.pre_stimulus_duration + protocol.stimulus_duration
+
+    spikes = analyze_aps_from_result(sweep).spikes
+    rising = [s for s in spikes if s.upstroke_start_time <= end < s.peak_time]
+
+    assert len(rising) == 1
+    fired_by_then = rising[0].index + 1
+    assert point.pre_stimulus_spike_count + point.spike_count == fired_by_then
+
+
+def test_rheobase_of_a_step_shorter_than_the_upstroke():
+    """A brief step that evokes a spike after it ends is a firing step."""
+    protocol = neuroclamp.CurrentStepProtocol(
+        sampling_frequency=40000.0,
+        pre_stimulus_duration=20.0,
+        stimulus_duration=0.5,
+        post_stimulus_duration=40.0,
+        min_stimulus=0.0,
+        max_stimulus=60.0,
+        stimulus_step=10.0,
+    )
+
+    fi = analyze_fi(_fi_run(SQUID_GIANT_AXON, protocol))
+
+    assert estimate_rheobase(fi).rheobase == pytest.approx(30.0)

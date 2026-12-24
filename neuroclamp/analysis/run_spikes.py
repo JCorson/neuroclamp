@@ -116,7 +116,7 @@ class SpontaneousFiringResult:
         fires_spontaneously: ``True`` when at least one checked sweep has a
             spike before the stimulus window.
         stimulus_start: Start of the stimulus window (ms); spikes whose
-            threshold time is earlier count as spontaneous.
+            upstroke starts earlier count as spontaneous.
         sweep_indices: The checked sweeps, in the order given.
         spike_counts: Number of spikes before the stimulus in each checked
             sweep, aligned with ``sweep_indices``.
@@ -408,8 +408,8 @@ def detect_spontaneous_firing(
     """Detect firing in the pre-stimulus period of a current-clamp run.
 
     Spikes are detected over each checked sweep, and a spike is spontaneous
-    when its threshold time is before the start of the stimulus window; a spike
-    that crosses threshold exactly at the start is not counted.
+    when its upstroke starts before the stimulus window; a spike whose upstroke
+    starts exactly at the start of the window is not counted.
 
     Only firing inside the pre-stimulus period can be seen. A slow pacemaker
     needs a pre-stimulus period longer than its interspike interval; the

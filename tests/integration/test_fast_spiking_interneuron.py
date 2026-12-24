@@ -29,6 +29,7 @@ from neuroclamp.presets import (
 )
 from neuroclamp.runs import ClampRun
 from neuroclamp.starting_point import starting_state
+from tests._crossings import upward_crossings
 from tests._stimuli import current_step
 from tests.integration._ap_shape import assert_ap_shape
 
@@ -285,9 +286,8 @@ def test_fs_fi_curve_rises_within_the_recorded_range(fs_neuron: Neuron) -> None:
 
     fi = analyze_fi(ClampRun(neuron=fs_neuron, protocol=protocol, results=results))
 
-    voltage = results["voltage"]
-    crossings = np.sum((voltage[:, :-1] < 0.0) & (voltage[:, 1:] >= 0.0), axis=1)
-    assert [point.spike_count for point in fi.points] == crossings.tolist()
+    crossings = [upward_crossings(voltage) for voltage in results["voltage"]]
+    assert [point.spike_count for point in fi.points] == crossings
     rates = [rate for rate in fi.mean_firing_rates if rate is not None]
     assert len(rates) >= 5
     assert all(low < high for low, high in zip(rates, rates[1:]))
@@ -312,8 +312,7 @@ def test_fs_every_spike_is_detected_at_very_high_rates(
         fs_neuron, stimulus, initial_state=starting_state(fs_neuron)
     )
 
-    voltage = result["voltage"]
-    crossings = int(np.sum((voltage[:-1] < 0.0) & (voltage[1:] >= 0.0)))
+    crossings = upward_crossings(result["voltage"])
     assert crossings > 20
     assert analyze_aps_from_result(result).spike_count == crossings
 

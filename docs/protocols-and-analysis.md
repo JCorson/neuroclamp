@@ -253,7 +253,8 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   as separate spikes when the voltage falls below `min_spike_height` (−20 mV by
   default) between them, at any sampling rate that resolves the spikes. A
   spike's threshold is the last point at or before the steepest part of its
-  upstroke where dV/dt rises to `dvdt_threshold`.
+  upstroke where dV/dt rises to `dvdt_threshold`; `upstroke_start_time` is the
+  first such point, which is earlier when the edge of a current step comes first.
 - **F-I curves** — `analyze_fi` builds a firing-rate-vs-current curve from a run
   (see [Analyzing a run](#analyzing-a-run)); `estimate_rheobase` brackets the
   firing threshold; `estimate_fi_slope` fits the slope (gain);
@@ -413,7 +414,7 @@ sag = neuroclamp.analyze_hyperpolarization(hyperpolarizing_run)
   sweep with fewer than two spikes, and a sweep with fewer than two spikes has
   no bursts.
 - `detect_spontaneous_firing(run, sweeps=None)` counts the spikes whose
-  threshold time is before the start of the stimulus window (a spike exactly at
+  upstroke starts before the stimulus window (a spike exactly at
   the start does not count) and returns a `SpontaneousFiringResult`. Only firing
   inside the pre-stimulus period can be seen, so a slow pacemaker needs a
   pre-stimulus period longer than its interspike interval; the substantia nigra
@@ -426,7 +427,7 @@ sag = neuroclamp.analyze_hyperpolarization(hyperpolarizing_run)
 
 - `analyze_fi(run, *, ap_results=None)` scores every sweep of a family of
   current steps and returns an `FIAnalysisResult`, one `FIPoint` per step sorted
-  by current. Each point counts the spikes whose threshold time falls in the
+  by current. Each point counts the spikes whose upstroke starts in the
   stimulus window, and, as `pre_stimulus_spike_count`, those before it. The
   firing rates come from the intervals between spikes. When firing stops before
   the step ends, as in an onset burst or depolarization block, they describe only

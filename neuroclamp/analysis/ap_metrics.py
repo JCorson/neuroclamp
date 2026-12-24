@@ -35,9 +35,16 @@ class SpikeMetrics:
             the last point at or before the steepest part of the upstroke
             where dV/dt rises to the detection threshold.  A stimulus current
             strong enough to hold dV/dt above the detection threshold by
-            itself hides the onset, and the value is then too negative (see
+            itself hides the onset, and the value is then too negative.  A
+            current that switches off partway up the upstroke can interrupt the
+            rise, and the value is then a few mV too positive (see
             https://github.com/JCorson/neuroclamp/issues/555).
         threshold_time: Time of threshold crossing (ms).
+        upstroke_start_time: Time at which dV/dt first rises to the detection
+            threshold on the way to this spike (ms).  Earlier than
+            ``threshold_time`` when a step edge or the rebound from an AHP
+            comes before the onset, and otherwise equal to it.  Analyses use it
+            to tell whether a spike began before, during or after a stimulus.
         peak_voltage: Maximum membrane voltage during the spike (mV).
         peak_time: Time of peak voltage (ms).
         rise_time: Duration from threshold crossing to peak (ms).
@@ -51,6 +58,7 @@ class SpikeMetrics:
     index: int = dataclasses.field(metadata=UNITLESS)
     threshold_voltage: float = dataclasses.field(metadata=MV)
     threshold_time: float = dataclasses.field(metadata=MS)
+    upstroke_start_time: float = dataclasses.field(metadata=MS)
     peak_voltage: float = dataclasses.field(metadata=MV)
     peak_time: float = dataclasses.field(metadata=MS)
     rise_time: float = dataclasses.field(metadata=MS)
@@ -162,7 +170,12 @@ def analyze_aps(
 
     A spike's threshold is the last crossing at or before the steepest point
     of its upstroke, which leaves out earlier crossings caused by the edge of a
-    current step or the rebound from the previous spike's AHP.
+    current step or the rebound from the previous spike's AHP.  The first of
+    those crossings is kept as ``upstroke_start_time``.
+
+    Strong noise, injected or in a recorded voltage, can carry the voltage back
+    and forth through ``min_spike_height`` within one spike, which then counts
+    as several.
 
     Args:
         time: Time array in ms, shape ``(N,)``.
@@ -230,6 +243,7 @@ def analyze_aps(
         # The upstroke can hold several crossings: a step edge or the rebound
         # from an AHP can exceed the threshold before the regenerative rise
         # does. The onset is the last one at or before the steepest point.
+        upstroke_start_t = float(time[c_idx])
         steepest_idx = c_idx + int(np.argmax(dvdt[c_idx : peak_idx + 1]))
         onset_pos = np.searchsorted(crossing_indices, steepest_idx, side="right") - 1
         c_idx = int(crossing_indices[onset_pos])
@@ -265,6 +279,7 @@ def analyze_aps(
                 index=len(spikes),
                 threshold_voltage=thresh_v,
                 threshold_time=thresh_t,
+                upstroke_start_time=upstroke_start_t,
                 peak_voltage=peak_v,
                 peak_time=peak_t,
                 rise_time=rise_time,
@@ -373,17 +388,17 @@ def _empty_result() -> APAnalysisResult:
 
 
 def _count_spikes_before(ap_result: APAnalysisResult, time_ms: float) -> int:
-    """Count the spikes that cross threshold before a time.
+    """Count the spikes whose upstroke starts before a time.
 
-    This is the test for spontaneous firing: a spike whose threshold time is
-    before the start of the stimulus window cannot have been evoked by it.
-    A spike that crosses threshold exactly at ``time_ms`` is not counted.
+    This is the test for spontaneous firing: a spike whose upstroke starts
+    before the stimulus window cannot have been evoked by it.  A spike whose
+    upstroke starts exactly at ``time_ms`` is not counted.
 
     Args:
         ap_result: The spike analysis of one sweep.
         time_ms: The time before which spikes are counted (ms).
 
     Returns:
-        The number of spikes with ``threshold_time < time_ms``.
+        The number of spikes with ``upstroke_start_time < time_ms``.
     """
-    return sum(s.threshold_time < time_ms for s in ap_result.spikes)
+    return sum(s.upstroke_start_time < time_ms for s in ap_result.spikes)

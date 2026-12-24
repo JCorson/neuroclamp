@@ -428,13 +428,13 @@ def test_spontaneous_firing_start_is_exclusive(
     run = _run(hh_model, [[], [30.0], []])
     start = run.protocol.stimulus_window_ms[0]
     ap = analyze_run_aps(run, [1]).per_sweep[0]
-    spike = dataclasses.replace(ap.spikes[0], threshold_time=start)
+    spike = dataclasses.replace(ap.spikes[0], upstroke_start_time=start)
     ap_at_start = dataclasses.replace(ap, spikes=[spike])
     monkeypatch.setattr(
         run_spikes, "_analyze_sweeps", lambda *args, **kwargs: [ap_at_start]
     )
     assert detect_spontaneous_firing(run, [1]).spike_counts == [0]
-    before = dataclasses.replace(spike, threshold_time=start - 0.025)
+    before = dataclasses.replace(spike, upstroke_start_time=start - 0.025)
     ap_before = dataclasses.replace(ap, spikes=[before])
     monkeypatch.setattr(
         run_spikes, "_analyze_sweeps", lambda *args, **kwargs: [ap_before]
