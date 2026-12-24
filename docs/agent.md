@@ -77,7 +77,7 @@ On Windows the command is `Scripts\neuroclamp.exe` in the virtual environment
 | Protocols | `list_protocol_presets`, `describe_protocol_preset` |
 | Simulations | `run_current_clamp`, `run_voltage_clamp` |
 | Spikes | `ap_metrics`, `sfa`, `burst_metrics`, `fi_curve` |
-| Membrane properties | `passive_properties`, `membrane_test`, `hyperpolarization`, `impedance` |
+| Membrane properties | `membrane_test`, `hyperpolarization`, `impedance` |
 | Voltage-clamp currents | `iv_curve`, `gv_curve`, `inactivation`, `tau_v` |
 | Traces | `trace_summary` |
 

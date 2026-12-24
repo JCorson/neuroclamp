@@ -1,7 +1,6 @@
 """E2E tests for the CSV export flow: run -> export_csv -> download store."""
 
 import io
-from typing import Any
 
 import numpy as np
 import pytest
@@ -16,59 +15,7 @@ from neuroclamp.constants import (
 from neuroclamp.presets import NEURON_PRESETS
 from neuroclamp_ui.api import exports
 from neuroclamp_ui.state import SimulationState
-from tests.e2e.conftest import StateTree, patch_get_state
-
-
-class _BackgroundSelf:
-    """Stand-in for the ``self`` of a background handler.
-
-    Supports ``async with self`` and forwards attribute reads and writes to a
-    bare state instance, so a background handler's underlying function can
-    run without a live Reflex app.
-    """
-
-    def __init__(self, state: SimulationState) -> None:
-        """Wrap *state*.
-
-        Args:
-            state: Bare state instance to forward to.
-        """
-        object.__setattr__(self, "_state", state)
-
-    async def __aenter__(self) -> "_BackgroundSelf":
-        """Enter the (no-op) state lock.
-
-        Returns:
-            This stand-in.
-        """
-        return self
-
-    async def __aexit__(self, *exc: object) -> None:
-        """Leave the (no-op) state lock.
-
-        Args:
-            *exc: Exception type, value, and traceback (ignored).
-        """
-
-    def __getattr__(self, name: str) -> Any:
-        """Forward attribute reads to the wrapped state.
-
-        Args:
-            name: Attribute name.
-
-        Returns:
-            The wrapped state's attribute.
-        """
-        return getattr(self._state, name)
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        """Forward attribute writes to the wrapped state.
-
-        Args:
-            name: Attribute name.
-            value: Value to assign.
-        """
-        setattr(self._state, name, value)
+from tests.e2e.conftest import BackgroundSelf, StateTree, patch_get_state
 
 
 async def _run_simulation(
@@ -84,7 +31,7 @@ async def _run_simulation(
     async with patch_get_state(tree):
         [_ async for _ in tree.neuron.load_neuron_preset(neuron_preset)]
         [_ async for _ in tree.protocol.load_protocol_preset(protocol_preset)]
-        [_ async for _ in SimulationState.run_simulation.fn(_BackgroundSelf(tree.sim))]
+        [_ async for _ in SimulationState.run_simulation.fn(BackgroundSelf(tree.sim))]
 
 
 async def _export(tree: StateTree) -> str:
@@ -99,7 +46,7 @@ async def _export(tree: StateTree) -> str:
     exports._STORE.clear()
     async with patch_get_state(tree):
         events = [
-            e async for e in SimulationState.export_csv.fn(_BackgroundSelf(tree.sim))
+            e async for e in SimulationState.export_csv.fn(BackgroundSelf(tree.sim))
         ]
     assert len(events) == 1
     assert len(exports._STORE) == 1
@@ -177,9 +124,7 @@ async def test_export_without_result_stores_nothing(state_tree: StateTree) -> No
     async with patch_get_state(state_tree):
         events = [
             e
-            async for e in SimulationState.export_csv.fn(
-                _BackgroundSelf(state_tree.sim)
-            )
+            async for e in SimulationState.export_csv.fn(BackgroundSelf(state_tree.sim))
         ]
     assert events == []
     assert len(exports._STORE) == 0
@@ -237,7 +182,7 @@ async def test_continuous_run_starts_from_the_held_rest(state_tree: StateTree) -
         state_tree.protocol.max_stimulus = state_tree.protocol.min_stimulus
         state_tree.sim.continuous_mode = True
         async for _ in SimulationState.run_continuous.fn(
-            _BackgroundSelf(state_tree.sim)
+            BackgroundSelf(state_tree.sim)
         ):
             state_tree.sim.continuous_mode = False
 
@@ -256,7 +201,7 @@ async def test_invalid_hold_is_reported_and_ends_the_run(state_tree: StateTree) 
         [
             _
             async for _ in SimulationState.run_simulation.fn(
-                _BackgroundSelf(state_tree.sim)
+                BackgroundSelf(state_tree.sim)
             )
         ]
     assert "holding_current" in state_tree.sim.error_message

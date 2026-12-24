@@ -55,7 +55,6 @@ class AnalysisState(rx.State):
     mt_c_units: str = "µF/cm²"  # units suffix for mt_membrane_capacitance
     mt_units_mode: str = "density"  # "density" or "absolute"
     mt_neuron_fingerprint: str = ""  # fingerprint used to detect stale cache
-    mt_fit_converged: bool = True  # False when exponential fit did not converge
 
     def clear_results(self) -> None:
         """Clear all analysis result fields to their empty defaults.
@@ -86,8 +85,9 @@ class AnalysisState(rx.State):
         """Return True when the membrane test has been run at least once.
 
         Uses ``mt_neuron_fingerprint`` as the sentinel: it is set unconditionally
-        at the end of ``run_membrane_test`` (even when the fit fails and values
-        are em-dashes), making it a more robust indicator than ``mt_input_resistance``.
+        at the end of ``run_membrane_test`` (even when the membrane cannot
+        be measured and the values are em-dashes), making it a more robust
+        indicator than ``mt_input_resistance``.
         """
         return self.mt_neuron_fingerprint != ""
 

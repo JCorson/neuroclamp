@@ -364,24 +364,19 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   the current at each step of a voltage-clamp Step run, using a single
   exponential for activation and a single or double exponential for
   inactivation.
-- **Passive properties** — `analyze_passive_properties(run, sweep=None)`
-  measures input resistance, capacitance and membrane time constant from a
-  current-clamp Step `ClampRun`, reading the step window, step currents and
-  membrane area from the run. The measurement uses only the baseline and the
-  step, and a sweep can be measured when no spike starts in either. Spikes
-  after a hyperpolarizing step (rebound firing) do not count; spikes after a
-  depolarizing step do, since the step drove the cell to threshold. Left out,
-  `sweep` is the smallest nonzero step that can be measured, and the
-  hyperpolarizing one of two equal steps. It returns a
-  `PassivePropertiesAnalysisResult` with the sweep measured (`sweep_index`),
-  its current (`current_step`) and the `PassiveProperties`, and raises
-  `ValueError` saying why when no sweep can be measured: the run is not a
-  current-clamp Step, has no baseline before the step or a step shorter than
-  2 ms, fires spontaneously before the step, or fires with every step. A
-  `sweep` that is a `bool` or not an integer raises `TypeError`.
-  `run_membrane_test` measures the passive
-  membrane alone, with the voltage-gated channels removed, so it works for a
-  cell that fires spontaneously.
+- **Passive properties** — `run_membrane_test(neuron)` measures the input
+  resistance, time constant and capacitance of the neuron's passive membrane,
+  and returns them as `PassiveProperties`. As a recording would with channel
+  blockers, it removes the voltage-gated channels, applies a small
+  hyperpolarizing step from the leak reversal potential and fits one
+  exponential to the response. It takes a neuron rather than a run, so it works
+  for a cell that fires spontaneously. The web app and the agent's
+  `membrane_test` tool report the same measurement. It raises `ValueError` when
+  the neuron has no leak conductance, or one too weak to measure, when the
+  time constant is shorter than the simulation's 0.025 ms sample interval, and
+  when the leak potential is at the simulator's voltage limits (±150 mV). For
+  the full model's response to a step, voltage-gated channels included, use
+  `analyze_hyperpolarization(run)`.
 
 ### Analyzing a run
 

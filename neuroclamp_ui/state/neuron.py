@@ -231,10 +231,7 @@ class NeuronState(rx.State):
         ``not ch.gating_variables`` filter.  Active (gated) conductances are
         excluded because the membrane test blocks them.  The starting
         voltage ``v_rest`` is not a state var, and the membrane test starts
-        from the leak-conductance-weighted E_L instead; it reads ``v_rest``
-        only when every ungated channel's ``g_max`` is zero, and the
-        leak-channel sliders already invalidate the digest before that
-        boundary is crossed.
+        from the leak-conductance-weighted E_L instead.
 
         Returns:
             A hex digest string that changes only when passive parameters change.

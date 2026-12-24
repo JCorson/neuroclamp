@@ -8,7 +8,6 @@ import pytest
 from neuroclamp import (
     ClampRun,
     analyze_hyperpolarization,
-    analyze_passive_properties,
     build_current_protocol,
     simulate_current_clamp,
 )
@@ -157,20 +156,6 @@ def test_held_pacemaker_is_settled_and_shows_sag(preset_name: str, hold: float) 
     for ratio in result.sag_ratios:
         assert ratio is not None
         assert 0.4 < ratio < 0.9
-
-
-def test_input_resistance_under_a_hold_uses_the_step_amplitude() -> None:
-    """A small hold leaves the squid axon's input resistance nearly unchanged.
-
-    Dividing by the total current instead would make it about a third.
-    """
-    resistances = [
-        analyze_passive_properties(
-            _held_run(SQUID_GIANT_AXON, hold, -0.25)
-        ).properties.input_resistance
-        for hold in (0.0, -0.5)
-    ]
-    assert resistances[1] == pytest.approx(resistances[0], rel=0.25)
 
 
 def test_strongly_held_cell_is_settled_below_minus_100_mv() -> None:

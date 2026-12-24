@@ -118,17 +118,17 @@ def membrane_test(run_id: str) -> AnalysisReport[PassiveProperties] | ToolError:
     and a small hyperpolarizing step is applied from the leak reversal
     potential.  The result is the input resistance, time constant and
     capacitance of the passive membrane of the neuron as it was run, with any
-    parameter overrides.  Any run of the neuron will do, in either clamp mode;
-    ``passive_properties`` instead measures the full model's response to one
-    of the run's own steps, voltage-gated currents included.  A leak channel
-    the run's protocol blocked stays blocked.
+    parameter overrides.  Any run of the neuron will do, in either clamp mode.  A leak
+    channel the run's protocol blocked stays blocked.  For the full model's
+    response to a step, voltage-gated currents included, use
+    ``hyperpolarization``.
 
     Args:
         run_id: ID of any run of the neuron.
 
     Returns:
-        The passive properties; or an error when the neuron has no leak
-        conductance to measure.
+        The passive properties; or an error when they cannot be measured, for
+        example because the neuron has no leak conductance.
     """
     record = find_run(run_id)
     if isinstance(record, ToolError):
@@ -138,24 +138,20 @@ def membrane_test(run_id: str) -> AnalysisReport[PassiveProperties] | ToolError:
     blocked = ", ".join(
         ch.name for ch in passive if ch.name in record.summary.spec.blocked_channels
     )
-    if not any(ch.g_max > 0 for ch in passive):
+    try:
+        properties = run_membrane_test(neuron)
+    except ValueError as exc:
         remedy = (
             f"The run's protocol blocked {blocked}; run membrane_test on a run "
             "without that block."
             if blocked
-            else "Run the neuron with a nonzero leak conductance."
+            else "Run the neuron with a different leak conductance, membrane "
+            "capacitance or ion concentrations, whichever the reason names."
         )
-        return ToolError(
-            "incompatible_run",
-            f"The neuron of run {record.summary.run_id!r} has no leak "
-            "conductance, so its input resistance is unbounded and the membrane "
-            f"test has nothing to measure.  {remedy}",
-        )
+        return ToolError("incompatible_run", f"{exc}  {remedy}")
     notes = list(record.summary.notes)
     if blocked:
         notes.append(
             f"The run's protocol blocked {blocked}, and the test keeps that block."
         )
-    return AnalysisReport(
-        record.summary.run_id, run_membrane_test(neuron), tuple(notes)
-    )
+    return AnalysisReport(record.summary.run_id, properties, tuple(notes))

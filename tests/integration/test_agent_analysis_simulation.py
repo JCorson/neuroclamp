@@ -17,7 +17,6 @@ from neuroclamp.analysis import (
     analyze_impedance,
     analyze_inactivation,
     analyze_iv,
-    analyze_passive_properties,
     analyze_run_aps,
     analyze_run_bursts,
     analyze_run_sfa,
@@ -57,7 +56,6 @@ from neuroclamp_agent import (
     inactivation,
     iv_curve,
     membrane_test,
-    passive_properties,
     run_current_clamp,
     run_voltage_clamp,
     sfa,
@@ -141,8 +139,8 @@ def test_fi_curve_matches_the_library(neuron: str) -> None:
 
 
 @pytest.mark.parametrize("neuron", _NEURONS)
-def test_current_clamp_tools_match_the_library(neuron: str) -> None:
-    """Hyperpolarization and passive-property reports equal direct calls.
+def test_hyperpolarization_matches_the_library(neuron: str) -> None:
+    """The hyperpolarization report equals a direct call.
 
     Args:
         neuron: Neuron preset name.
@@ -152,22 +150,6 @@ def test_current_clamp_tools_match_the_library(neuron: str) -> None:
         hyperpolarization(run_id),
         {"result": library_jsonable(analyze_hyperpolarization(run))},
         type(analyze_hyperpolarization(run)),
-        run_id,
-    )
-    passive = analyze_passive_properties(run)
-    _check(
-        passive_properties(run_id),
-        {"result": library_jsonable(passive)},
-        type(passive),
-        run_id,
-    )
-
-    run_id, run = _stored(run_current_clamp(neuron, SUBTHRESHOLD_RESPONSE))
-    single = analyze_passive_properties(run, 0)
-    _check(
-        passive_properties(run_id, 0),
-        {"result": library_jsonable(single)},
-        type(single),
         run_id,
     )
 

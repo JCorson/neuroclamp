@@ -11,6 +11,7 @@ Reflex state classes are imported; this module sets it at import time.
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Any
 
 # Reflex's State.__init__ checks for PYTEST_CURRENT_TEST to permit bare
 # instantiation outside a live app; set it before any state imports.
@@ -24,8 +25,61 @@ from neuroclamp_ui.state._sweep_executor import (  # noqa: E402
     _compute_simulation,
     _SimResult,
 )
+from neuroclamp_ui.state.simulation import SimulationState  # noqa: E402
 from tests._state_tree import StateTree  # noqa: E402
 from tests._state_tree import patch_get_state as _patch_get_state  # noqa: E402
+
+
+class BackgroundSelf:
+    """Stand-in for the ``self`` of a background handler.
+
+    Supports ``async with self`` and forwards attribute reads and writes to a
+    bare state instance, so a background handler's underlying function can
+    run without a live Reflex app.
+    """
+
+    def __init__(self, state: SimulationState) -> None:
+        """Wrap *state*.
+
+        Args:
+            state: Bare state instance to forward to.
+        """
+        object.__setattr__(self, "_state", state)
+
+    async def __aenter__(self) -> "BackgroundSelf":
+        """Enter the (no-op) state lock.
+
+        Returns:
+            This stand-in.
+        """
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        """Leave the (no-op) state lock.
+
+        Args:
+            *exc: Exception type, value, and traceback (ignored).
+        """
+
+    def __getattr__(self, name: str) -> Any:
+        """Forward attribute reads to the wrapped state.
+
+        Args:
+            name: Attribute name.
+
+        Returns:
+            The wrapped state's attribute.
+        """
+        return getattr(self._state, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Forward attribute writes to the wrapped state.
+
+        Args:
+            name: Attribute name.
+            value: Value to assign.
+        """
+        setattr(self._state, name, value)
 
 
 @pytest.fixture()
