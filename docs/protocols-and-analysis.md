@@ -250,10 +250,10 @@ The result objects are frozen dataclasses: assigning to a field raises, and
 - **Action potentials** — `analyze_aps(time, voltage)` returns an
   `APAnalysisResult` (`spike_count`, `firing_rate`, per-spike `SpikeMetrics`,
   inter-spike intervals, mean peak/threshold/half-width/AHP).
-- **F-I curves** — `analyze_fi` builds a firing-rate-vs-current curve from
-  a run (see [Analyzing a run](#analyzing-a-run)); `estimate_rheobase` brackets
-  the firing threshold; `estimate_fi_slope` fits the slope (gain); `compute_fi_point` scores one sweep from its
-  `APAnalysisResult`, for example
+- **F-I curves** — `analyze_fi` builds a firing-rate-vs-current curve from a run
+  (see [Analyzing a run](#analyzing-a-run)); `estimate_rheobase` brackets the
+  firing threshold; `estimate_fi_slope` fits the slope (gain);
+  `compute_fi_point` scores one sweep from its `APAnalysisResult`, for example
   `compute_fi_point(analyze_aps(time, voltage), level, start, end)`.
 - **I-V curves** — `analyze_iv(run)` builds a current-vs-voltage curve from a
   voltage-clamp Step `ClampRun`, measuring each sweep's total current in the
@@ -448,9 +448,9 @@ sag = neuroclamp.analyze_hyperpolarization(hyperpolarizing_run)
   F-I curves usually flatten at strong currents, and neurons adapt during a step,
   so the slope depends on the range and duration of the steps. Compare slopes
   measured with similar steps. With the membrane area, `slope_hz_per_na` gives the
-  gain for absolute current. The presets' areas cover the soma only, so expect
-  larger values than in a recording from a whole cell with dendrites, whose
-  membrane area is larger.
+  gain for absolute current. Most presets' areas are close to that of the soma
+  alone, so it can be larger than in a recording from a whole cell with
+  dendrites, whose membrane area is larger.
 - `analyze_hyperpolarization(run, *, ap_results=None, rebound_window_ms=50.0)`
   measures sag and rebound in each negative step of a family of current steps
   (sweeps at zero or positive current are left out) and returns a

@@ -49,11 +49,13 @@ def fi_curve(run_id: str) -> FICurveReport | ToolError:
     ``slope`` is the gain: a line fitted to the mean firing rate from
     ``lowest_step`` to ``highest_step``, over the steps that fire throughout, up
     to the highest rate.  It is null when fewer than two different currents are
-    left; run a family with stronger or finer steps.  It depends on the range and
-    duration of the steps, so compare slopes only between runs with similar steps,
-    and give the fitted range with the value.  ``slope_hz_per_na`` uses the
-    preset's membrane area, which covers the soma only, so it can be larger than
-    in a recording; it is null for a preset with no area.
+    left: use stronger steps if few steps fire, or weaker or finer ones if firing
+    stops early.  It depends on the range and duration of the steps, so compare
+    slopes only between runs with similar steps, and give the fitted range with
+    the value.  ``slope_hz_per_na`` uses the preset's membrane area.  Most
+    presets' areas are close to that of the soma alone, so it can be larger than
+    in a recording from a whole cell with dendrites.  It is null for a preset
+    with no area.
 
     Args:
         run_id: ID of a current-clamp Step run of at least two sweeps.
