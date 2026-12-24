@@ -109,6 +109,7 @@ def _make_fi_result(
             mean_firing_rate=None,
             initial_firing_rate=None,
             steady_state_firing_rate=None,
+            fires_throughout=False,
         )
         for step, count, early in zip(
             current_steps, spike_counts, pre_stimulus_spike_counts
@@ -136,6 +137,38 @@ def test_compute_fi_point_current_step_stored():
     voltage = np.full_like(time, -65.0)
     point = compute_fi_point(analyze_aps(time, voltage), 12.5, 5.0, 25.0)
     assert point.current_step == pytest.approx(12.5)
+
+
+# ---------------------------------------------------------------------------
+# compute_fi_point — whether firing lasts throughout the step
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("spike_times", "expected"),
+    [
+        ([20.0, 40.0, 60.0, 80.0, 100.0], True),
+        ([12.0, 15.0], False),  # a burst at onset, then silence
+        ([30.0, 50.0, 71.0], True),  # 39 ms of silence, longest interval 21 ms
+        ([30.0, 50.0, 69.0], False),  # 41 ms of silence, longest interval 20 ms
+        ([100.0], False),
+        ([], False),
+    ],
+)
+def test_compute_fi_point_fires_throughout(
+    spike_times: list[float], expected: bool
+) -> None:
+    """Firing lasts when the final silence is within twice the longest interval.
+
+    Args:
+        spike_times: Peak times of the spikes in a step from 10 to 110 ms.
+        expected: Whether firing counts as lasting throughout the step.
+    """
+    time = _make_time(130.0)
+    voltage = _make_spike_voltage(time, spike_times)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 110.0)
+    assert point.spike_count == len(spike_times)
+    assert point.fires_throughout is expected
 
 
 # ---------------------------------------------------------------------------

@@ -141,6 +141,7 @@ def test_runtime_units_follow_a_type_variable_field() -> None:
         mean_firing_rate=25.0,
         initial_firing_rate=40.0,
         steady_state_firing_rate=float("nan"),
+        fires_throughout=True,
     )
 
     units = _runtime_units(_Envelope(point))

@@ -26,6 +26,13 @@ from neuroclamp.analysis.units import HZ, UA_PER_CM2, UNITLESS
 if TYPE_CHECKING:
     from neuroclamp.runs import ClampRun
 
+#: Longest silence between the last spike and the end of a step, in units of
+#: the step's longest inter-spike interval, for firing to count as lasting
+#: throughout the step. A regular train ends within one interval of the end;
+#: the margin allows for adaptation, which stretches the interval that the end
+#: of the step cuts short.
+_MAX_SILENCE_ISIS: float = 2.0
+
 
 @dataclasses.dataclass(frozen=True)
 class FIPoint:
@@ -39,12 +46,21 @@ class FIPoint:
             the stimulus window. In a run that starts at rest, the neuron fires
             these without a step: spontaneously, or under the holding current.
         mean_firing_rate: Mean firing rate in Hz (``1000 / mean_ISI``), or
-            ``None`` when fewer than two spikes were detected.
+            ``None`` when fewer than two spikes were detected. When
+            ``fires_throughout`` is ``False`` it is the rate of the spikes
+            before firing stopped, which can be far above the rate over the
+            whole step.
         initial_firing_rate: Initial firing rate in Hz (``1000 / first_ISI``),
             or ``None`` when fewer than two spikes were detected.
         steady_state_firing_rate: Steady-state firing rate in Hz
             (``1000 / last_ISI``), or ``None`` when fewer than two spikes
             were detected.
+        fires_throughout: ``True`` when the neuron fires at least twice and
+            keeps firing until the end of the stimulus window: the silence
+            after the last spike is at most twice the longest inter-spike
+            interval. ``False`` for a silent step, a single spike, a burst at
+            the onset of the step, and firing that stops in depolarization
+            block.
     """
 
     current_step: float = dataclasses.field(metadata=UA_PER_CM2)
@@ -53,6 +69,7 @@ class FIPoint:
     mean_firing_rate: float | None = dataclasses.field(metadata=HZ)
     initial_firing_rate: float | None = dataclasses.field(metadata=HZ)
     steady_state_firing_rate: float | None = dataclasses.field(metadata=HZ)
+    fires_throughout: bool
 
 
 @dataclasses.dataclass(frozen=True)
@@ -145,6 +162,9 @@ def compute_fi_point(
     detected. Spikes whose threshold time is before ``stim_start_ms`` are
     counted in ``pre_stimulus_spike_count``.
 
+    The rates describe the spikes, not the silence after them, so
+    ``fires_throughout`` tells whether firing lasted until ``stim_end_ms``.
+
     For a voltage trace, detect its spikes first:
     ``compute_fi_point(analyze_aps(time, voltage), ...)``.
 
@@ -174,6 +194,7 @@ def compute_fi_point(
             mean_firing_rate=None,
             initial_firing_rate=None,
             steady_state_firing_rate=None,
+            fires_throughout=False,
         )
 
     peak_times = [s.peak_time for s in in_window]
@@ -186,6 +207,7 @@ def compute_fi_point(
         mean_firing_rate=1000.0 / float(np.mean(isis)),
         initial_firing_rate=1000.0 / isis[0],
         steady_state_firing_rate=1000.0 / isis[-1],
+        fires_throughout=stim_end_ms - peak_times[-1] <= _MAX_SILENCE_ISIS * max(isis),
     )
 
 

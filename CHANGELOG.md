@@ -240,6 +240,11 @@ listed under **Changed** or **Removed**.
   field, the spikes that cross threshold before the stimulus window; in
   `FIPoint` it follows `spike_count`. `SagPoint` also has `baseline_voltage`,
   after `current_step`, and `sag_ratio`, after `sag_amplitude`.
+- **Breaking:** `FIPoint` has a required `fires_throughout` field, after the
+  firing rates: whether the neuron keeps firing until the end of the step. When
+  it is `False`, as for an onset burst or a neuron that goes into depolarization
+  block, the firing rates describe only the spikes before firing stopped, and can
+  be far above the rate over the whole step.
 - **Breaking:** `estimate_rheobase()` returns a `RheobaseEstimate` instead of a
   number. Its `rheobase` is the weakest firing step as before, or `None` when no
   step fires or the neuron fires spontaneously: a sweep fires before its
