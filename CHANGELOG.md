@@ -277,6 +277,9 @@ listed under **Changed** or **Removed**.
   and no longer depends on the time before the step. The rebound burst is
   slightly smaller and starts later, so fewer of its spikes are counted, and
   none after the weakest step. Start it from the held resting state too.
+- The fast-spiking interneuron preset's F-I Curve protocol steps from 0 to
+  50 µA/cm² by 5, instead of 0 to 20 by 2.5. The neuron starts firing near
+  26 µA/cm², so the earlier range gave no spikes and an empty F-I curve.
 - The app's sag and rebound plot shows the sag ratio instead of the sag
   amplitude, which is now shown on hover.
 - In the app, the impedance panel says why there is no impedance profile in

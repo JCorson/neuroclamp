@@ -11,6 +11,7 @@ from neuroclamp.channels import (
 )
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
+    FI_CURVE,
     HYPERPOLARIZATION_STEPS,
     REPETITIVE_FIRING,
 )
@@ -29,13 +30,22 @@ PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
         "stimulus_duration": 5.0,
     },
     # 26 µA/cm² is just above the repetitive-firing threshold for the
-    # retuned cell (≈68 spikes over 180 ms).  Lower amplitudes fire only
+    # retuned cell (14 spikes in 180 ms, ≈77 Hz).  Lower amplitudes fire only
     # 1 AP; Pospischil kinetics sustain non-adapting high-frequency firing
     # without depolarization block.
     REPETITIVE_FIRING: {
         "min_stimulus": 26.0,
         "max_stimulus": 26.0,
         "stimulus_duration": 180.0,
+    },
+    # The high leak puts the rheobase near 26 µA/cm², so the steps go up to
+    # 50 µA/cm². The five steps from 30 µA/cm² fire at about 240 to 420 Hz,
+    # within the 100-500 Hz range of recorded FS interneurons. From about
+    # 55 µA/cm², analyze_aps misses spikes (issue #552), so stronger steps would
+    # show a false drop in rate.
+    FI_CURVE: {
+        "max_stimulus": 50.0,
+        "stimulus_step": 5.0,
     },
     # Very low R_in (~0.67 kΩ·cm²) requires large currents for noticeable
     # hyperpolarization.  −20 → −5 µA/cm² gives peaks of −74 to −67 mV.
