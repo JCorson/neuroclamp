@@ -1058,7 +1058,8 @@ class SimulationState(rx.State):
         Builds the neuron from current NeuronState parameters, checks whether
         the neuron fingerprint has changed since the last run (cache hit → skip),
         and if stale runs a fixed small hyperpolarizing current step via
-        :func:`neuroclamp.run_membrane_test`.  Results are stored in
+        :func:`neuroclamp.run_membrane_test`.  A neuron the test cannot
+        measure, such as one with no leak, shows dashes.  Results are stored in
         ``AnalysisState.mt_*`` fields and persist across protocol and simulation
         changes until the neuron parameters change.
         """
@@ -1075,7 +1076,13 @@ class SimulationState(rx.State):
             neuron = neuron_st._build_neuron()
 
         loop = asyncio.get_running_loop()
-        props = await loop.run_in_executor(None, neuroclamp.run_membrane_test, neuron)
+        try:
+            props = await loop.run_in_executor(
+                None, neuroclamp.run_membrane_test, neuron
+            )
+        except ValueError as exc:
+            logger.info("run_membrane_test: %s", exc)
+            props = None
 
         async with self:
             # Re-read fingerprint: if neuron changed while we were computing,
