@@ -12,12 +12,14 @@ def build_fi_figure(fi_data: dict) -> go.Figure:
     rate (orange, dashed), and steady-state firing rate (blue, dotted), plotted
     against injected current.  Steps with no spikes (``None`` values) are
     omitted from each trace, so traces may be shorter than the full sweep range.
+    When the curve has a slope, a gray dashed line shows the fit over its range.
 
     Args:
         fi_data: Dict with keys ``current_steps``, ``mean_firing_rates``,
             ``initial_firing_rates``, and ``steady_state_firing_rates``, each
             a list aligned by index.  Rate entries may be ``None`` for silent
-            steps.
+            steps.  ``slope_fit`` holds the ends of the line fitted for the
+            slope, as ``currents`` and ``rates``, or is empty without a slope.
 
     Returns:
         A Plotly :class:`go.Figure` ready to be serialized and sent to the UI.
@@ -78,6 +80,18 @@ def build_fi_figure(fi_data: dict) -> go.Figure:
                 name="Steady-state",
                 line=dict(color="#3498db", dash="dot"),
                 marker=dict(size=5, symbol="diamond"),
+            )
+        )
+    slope_fit = fi_data["slope_fit"]
+    if slope_fit:
+        fig.add_trace(
+            go.Scatter(
+                x=slope_fit["currents"],
+                y=slope_fit["rates"],
+                mode="lines",
+                name="Slope fit",
+                line=dict(color="#888888", dash="dash"),
+                hoverinfo="skip",
             )
         )
     fig.update_layout(

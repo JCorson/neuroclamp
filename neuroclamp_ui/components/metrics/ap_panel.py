@@ -65,7 +65,8 @@ def _ap_summary() -> rx.Component:
 
     Firing rate and mean ISI are omitted when the data is pooled from multiple
     sweeps (``AnalysisState.ap_is_multi_sweep``), because those values are
-    shown per-sweep in the F-I curve.
+    shown per-sweep in the F-I curve.  The F-I slope is shown only for multiple
+    sweeps, since one sweep has no curve.
 
     Returns:
         A compact grid of labeled metric values drawn from AnalysisState.ap_summary.
@@ -89,6 +90,17 @@ def _ap_summary() -> rx.Component:
             rx.text(_with_unit(s["mean_ahp_depth"], "mV"), size="1", align="left"),
             rx.text("Rheobase", size="1", color="gray"),
             rx.text(_with_unit(s["rheobase"], "µA/cm²"), size="1", align="left"),
+            rx.cond(
+                AnalysisState.ap_is_multi_sweep,
+                rx.fragment(
+                    rx.text("F-I slope", size="1", color="gray"),
+                    rx.text(
+                        _with_unit(s["fi_slope"], "Hz/(µA/cm²)"),
+                        size="1",
+                        align="left",
+                    ),
+                ),
+            ),
             rx.cond(
                 ~AnalysisState.ap_is_multi_sweep,
                 rx.text("ISI", size="1", color="gray"),

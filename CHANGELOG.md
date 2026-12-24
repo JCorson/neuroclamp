@@ -69,6 +69,14 @@ listed under **Changed** or **Removed**.
 - `RheobaseEstimate`: the rheobase with the steps that bracket it, the weakest
   firing step and the strongest silent step below it, and whether the neuron
   fires spontaneously.
+- `estimate_fi_slope()`: the slope (gain) of an F-I curve, from a line fitted
+  to the mean firing rate over the steps that fire throughout, up to the highest
+  rate. It returns an `FISlope` with the slope in Hz/(µA/cm²), the intercept,
+  the range and number of steps fitted and R², and, given a membrane area, the
+  slope in Hz/nA. It returns `None` when fewer than two different currents can
+  be fitted.
+- In the app, an **F-I slope** in the summary of a multi-sweep current-clamp run,
+  and its fitted line on the F-I curve.
 - The `neuroclamp_agent` package, installed with the `agent` extra: tool
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.
@@ -78,7 +86,7 @@ listed under **Changed** or **Removed**.
   an overridable parameter names its unit in its own entry. Field names carry
   no units, and NaN and infinite values become `null`. A voltage-clamp run
   whose current is not finite returns a `simulation_failed` error.
-- Agent analysis tools in `neuroclamp_agent`: `fi_curve` (with the rheobase),
+- Agent analysis tools in `neuroclamp_agent`: `fi_curve` (with the rheobase and slope),
   `hyperpolarization`, `iv_curve`, `gv_curve`, `inactivation` and
   `tau_v` analyze a stored run by its ID and return the library's result with a
   `"units"` block. A run the analysis cannot use gives an `incompatible_run`
@@ -240,6 +248,11 @@ listed under **Changed** or **Removed**.
   field, the spikes that cross threshold before the stimulus window; in
   `FIPoint` it follows `spike_count`. `SagPoint` also has `baseline_voltage`,
   after `current_step`, and `sag_ratio`, after `sag_amplitude`.
+- **Breaking:** `FIPoint` has a required `fires_throughout` field, after the
+  firing rates: whether the neuron keeps firing until the end of the step. When
+  it is `False`, as for an onset burst or a neuron that goes into depolarization
+  block, the firing rates describe only the spikes before firing stopped, and can
+  be far above the rate over the whole step.
 - **Breaking:** `estimate_rheobase()` returns a `RheobaseEstimate` instead of a
   number. Its `rheobase` is the weakest firing step as before, or `None` when no
   step fires or the neuron fires spontaneously: a sweep fires before its

@@ -1,7 +1,7 @@
 """Unit tests for neuroclamp.analysis.fi_curve.
 
-Covers compute_fi_point, analyze_fi, and estimate_rheobase with synthetic
-voltage traces, hand-built runs and edge cases.
+Covers compute_fi_point, analyze_fi, estimate_rheobase and estimate_fi_slope
+with synthetic voltage traces, hand-built runs and edge cases.
 Integration tests against real HH simulations live in
 tests/integration/test_fi_curve_simulation.py.
 """
@@ -23,6 +23,7 @@ from neuroclamp.analysis.fi_curve import (
     RheobaseEstimate,
     analyze_fi,
     compute_fi_point,
+    estimate_fi_slope,
     estimate_rheobase,
 )
 from tests._runs import run_with_spikes
@@ -109,6 +110,7 @@ def _make_fi_result(
             mean_firing_rate=None,
             initial_firing_rate=None,
             steady_state_firing_rate=None,
+            fires_throughout=False,
         )
         for step, count, early in zip(
             current_steps, spike_counts, pre_stimulus_spike_counts
@@ -136,6 +138,38 @@ def test_compute_fi_point_current_step_stored():
     voltage = np.full_like(time, -65.0)
     point = compute_fi_point(analyze_aps(time, voltage), 12.5, 5.0, 25.0)
     assert point.current_step == pytest.approx(12.5)
+
+
+# ---------------------------------------------------------------------------
+# compute_fi_point — whether firing lasts throughout the step
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("spike_times", "expected"),
+    [
+        ([20.0, 40.0, 60.0, 80.0, 100.0], True),
+        ([12.0, 15.0], False),  # a burst at onset, then silence
+        ([30.0, 50.0, 71.0], True),  # 39 ms of silence, longest interval 21 ms
+        ([30.0, 50.0, 69.0], False),  # 41 ms of silence, longest interval 20 ms
+        ([100.0], False),
+        ([], False),
+    ],
+)
+def test_compute_fi_point_fires_throughout(
+    spike_times: list[float], expected: bool
+) -> None:
+    """Firing lasts when the final silence is within twice the longest interval.
+
+    Args:
+        spike_times: Peak times of the spikes in a step from 10 to 110 ms.
+        expected: Whether firing counts as lasting throughout the step.
+    """
+    time = _make_time(130.0)
+    voltage = _make_spike_voltage(time, spike_times)
+    point = compute_fi_point(analyze_aps(time, voltage), 5.0, 10.0, 110.0)
+    assert point.spike_count == len(spike_times)
+    assert point.fires_throughout is expected
 
 
 # ---------------------------------------------------------------------------
@@ -521,3 +555,154 @@ def test_estimate_rheobase_silent_negative_steps_bracket_from_below():
     assert estimate.rheobase == pytest.approx(5.0)
     assert estimate.highest_silent_step == pytest.approx(-2.5)
     assert estimate.fires_spontaneously is False
+
+
+# ---------------------------------------------------------------------------
+# estimate_fi_slope
+# ---------------------------------------------------------------------------
+
+
+def _curve(
+    *steps: tuple[float, float | None] | tuple[float, float | None, bool],
+) -> FIAnalysisResult:
+    """Build an F-I result from the current and mean rate of each step.
+
+    Args:
+        *steps: ``(current, rate)`` or ``(current, rate, fires_throughout)``
+            for each step. Without the flag, a step with a rate fires
+            throughout and a step without one does not.
+
+    Returns:
+        The F-I result, with its points in the order given.
+    """
+    points = []
+    for current, rate, *flag in steps:
+        points.append(
+            FIPoint(
+                current_step=current,
+                spike_count=0 if rate is None else 5,
+                pre_stimulus_spike_count=0,
+                mean_firing_rate=rate,
+                initial_firing_rate=rate,
+                steady_state_firing_rate=rate,
+                fires_throughout=flag[0] if flag else rate is not None,
+            )
+        )
+    return FIAnalysisResult(points=points)
+
+
+_SATURATING = ((1.0, 10.0), (2.0, 30.0), (3.0, 45.0), (4.0, 50.0), (5.0, 50.0))
+
+
+def test_fi_slope_of_a_linear_curve() -> None:
+    """A line is recovered exactly, and silent steps stay out of the fit."""
+    fi = _curve((0.0, None), (1.0, None), (2.0, 15.0), (3.0, 25.0), (4.0, 35.0))
+    slope = estimate_fi_slope(fi)
+    assert slope is not None
+    assert slope.slope == pytest.approx(10.0)
+    assert slope.intercept == pytest.approx(-5.0)
+    assert (slope.lowest_step, slope.highest_step, slope.n_points) == (2.0, 4.0, 3)
+    assert slope.r_squared == pytest.approx(1.0)
+    assert slope.slope_hz_per_na is None
+
+
+def test_fi_slope_of_a_saturating_curve_stops_at_the_plateau() -> None:
+    """The fit ends at the weakest step that reaches the highest rate."""
+    slope = estimate_fi_slope(_curve(*_SATURATING))
+    assert slope is not None
+    # Least squares over (1, 10), (2, 30), (3, 45), (4, 50).
+    assert slope.slope == pytest.approx(13.5)
+    assert slope.intercept == pytest.approx(0.0, abs=1e-9)
+    assert (slope.lowest_step, slope.highest_step, slope.n_points) == (1.0, 4.0, 4)
+    assert slope.r_squared == pytest.approx(1.0 - 57.5 / 968.75)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        (6.0, 274.0, False),  # two spikes, then depolarization block
+        (0.5, 250.0, False),  # an onset burst, then silence
+        (6.0, 40.0),  # the rate falls while firing continues
+        (6.0, None),  # silent at strong current
+    ],
+)
+def test_fi_slope_leaves_out_steps_off_the_rising_part(extra: tuple) -> None:
+    """Steps where firing stops, and steps above the peak, change nothing.
+
+    Args:
+        extra: A step to add to a saturating curve.
+    """
+    assert estimate_fi_slope(_curve(*_SATURATING, extra)) == estimate_fi_slope(
+        _curve(*_SATURATING)
+    )
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        (),
+        ((1.0, None), (2.0, None)),
+        ((1.0, None), (2.0, 20.0)),
+        ((1.0, 20.0), (2.0, 90.0, False)),
+        ((1.0, 50.0), (2.0, 40.0), (3.0, 30.0)),
+        ((2.0, 20.0), (2.0, 30.0)),
+    ],
+    ids=[
+        "no points",
+        "all silent",
+        "one firing step",
+        "one sustained step",
+        "rate falls from the weakest step",
+        "one current",
+    ],
+)
+def test_fi_slope_needs_two_currents_on_the_rising_part(steps: tuple) -> None:
+    """Fewer than two different currents to fit gives no slope.
+
+    Args:
+        steps: The steps of the F-I curve.
+    """
+    assert estimate_fi_slope(_curve(*steps)) is None
+
+
+def test_fi_slope_does_not_depend_on_the_order_of_points() -> None:
+    """Points in any order give the same fit."""
+    assert estimate_fi_slope(_curve(*reversed(_SATURATING))) == estimate_fi_slope(
+        _curve(*_SATURATING)
+    )
+
+
+def test_fi_slope_keeps_repeated_currents() -> None:
+    """Repeats of one current all count in the fit."""
+    slope = estimate_fi_slope(_curve((1.0, 10.0), (1.0, 20.0), (3.0, 35.0)))
+    assert slope is not None
+    assert slope.n_points == 3
+    assert slope.slope == pytest.approx(10.0)
+
+
+def test_fi_slope_of_a_neuron_that_fires_without_a_step() -> None:
+    """Steps of zero or negative current that fire are part of the fit."""
+    slope = estimate_fi_slope(_curve((-1.0, 10.0), (0.0, 20.0), (1.0, 30.0)))
+    assert slope is not None
+    assert slope.lowest_step == -1.0
+    assert slope.intercept == pytest.approx(20.0)
+
+
+@pytest.mark.parametrize(
+    ("area_cm2", "expected"), [(20e-6, 500.0), (None, None), (0.0, None), (-1.0, None)]
+)
+def test_fi_slope_for_absolute_current(
+    area_cm2: float | None, expected: float | None
+) -> None:
+    """1 µA/cm² over 20e-6 cm² is 0.02 nA, so 10 Hz/(µA/cm²) is 500 Hz/nA.
+
+    Args:
+        area_cm2: Membrane area.
+        expected: The absolute slope in Hz/nA.
+    """
+    slope = estimate_fi_slope(_curve((1.0, 10.0), (2.0, 20.0)), area_cm2=area_cm2)
+    assert slope is not None
+    if expected is None:
+        assert slope.slope_hz_per_na is None
+    else:
+        assert slope.slope_hz_per_na == pytest.approx(expected)

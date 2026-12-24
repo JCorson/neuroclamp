@@ -14,7 +14,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Generic, TypeVar
 
-from neuroclamp.analysis import FIAnalysisResult, RheobaseEstimate, result_units
+from neuroclamp.analysis import (
+    FIAnalysisResult,
+    FISlope,
+    RheobaseEstimate,
+    result_units,
+)
 from neuroclamp.analysis import to_jsonable as to_jsonable_value
 from neuroclamp.analysis import units as u
 from neuroclamp.presets import PROTOCOL_PRESETS
@@ -450,12 +455,14 @@ class AnalysisReport(Generic[R]):
 
 @dataclass(frozen=True)
 class FICurveReport:
-    """The F-I curve of a stored run and its rheobase.
+    """The F-I curve of a stored run, its rheobase and its slope.
 
     Attributes:
         run_id: ID of the analyzed run.
         fi: The F-I curve, one point per sweep.
         rheobase: The rheobase with the steps that bracket it.
+        slope: The slope (gain) of the rising part of the curve, or ``None``
+            when it has fewer than two different currents.
         notes: Caveats about the run or the result.
         ok: Always ``True``.
     """
@@ -463,6 +470,7 @@ class FICurveReport:
     run_id: str
     fi: FIAnalysisResult
     rheobase: RheobaseEstimate
+    slope: FISlope | None
     notes: tuple[str, ...] = ()
     ok: bool = True
 

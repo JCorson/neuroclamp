@@ -504,6 +504,7 @@ def test_compute_cc_multi_sweep_hyperpolarizing_rebound_has_no_rheobase() -> Non
     data = _compute_cc_multi_sweep_analysis(run)
     assert data.ap_summary["spike_count"] == "1"
     assert data.ap_summary["rheobase"] == "—"
+    assert data.ap_summary["fi_slope"] == "—"
 
 
 def test_compute_cc_multi_sweep_rejected_hyperpolarizing_has_no_rheobase() -> None:
@@ -522,6 +523,7 @@ def test_compute_cc_multi_sweep_step_without_duration_has_no_fi_data() -> None:
     assert data.fi_data == {}
     assert data.hyperpolarization_data == {}
     assert data.ap_summary["rheobase"] == "—"
+    assert data.ap_summary["fi_slope"] == "—"
 
 
 def test_compute_cc_multi_sweep_hyperpolarizing_step_without_duration() -> None:
@@ -548,6 +550,27 @@ def test_compute_cc_multi_sweep_spontaneous_firing_has_no_rheobase() -> None:
     )
     data = _compute_cc_multi_sweep_analysis(run)
     assert data.ap_summary["rheobase"] == "—"
+
+
+def test_compute_cc_multi_sweep_shows_the_fi_slope() -> None:
+    """Firing at 50 and 100 Hz one µA/cm² apart gives 50 Hz/(µA/cm²)."""
+    run = make_cc_run(
+        make_cc_step_protocol(0.0, 2.0, 1.0),
+        [[], list(np.arange(15.0, 110.0, 20.0)), list(np.arange(15.0, 110.0, 10.0))],
+    )
+    data = _compute_cc_multi_sweep_analysis(run)
+    assert data.ap_summary["fi_slope"] == "50.0"
+    fit = data.fi_data["slope_fit"]
+    assert fit["currents"] == pytest.approx([1.0, 2.0])
+    assert fit["rates"] == pytest.approx([50.0, 100.0], rel=1e-3)
+
+
+def test_compute_cc_multi_sweep_with_one_firing_step_has_no_fi_slope() -> None:
+    """One step with a rate gives an em-dash and no line, but still an F-I curve."""
+    run = make_cc_run(make_cc_step_protocol(0.0, 2.0, 1.0), [[], [40.0], [30.0, 60.0]])
+    data = _compute_cc_multi_sweep_analysis(run)
+    assert data.ap_summary["fi_slope"] == "—"
+    assert data.fi_data["slope_fit"] == {}
 
 
 def test_compute_cc_multi_sweep_labels_sfa_curves_with_step_levels() -> None:

@@ -250,10 +250,10 @@ The result objects are frozen dataclasses: assigning to a field raises, and
 - **Action potentials** — `analyze_aps(time, voltage)` returns an
   `APAnalysisResult` (`spike_count`, `firing_rate`, per-spike `SpikeMetrics`,
   inter-spike intervals, mean peak/threshold/half-width/AHP).
-- **F-I curves** — `analyze_fi` builds a firing-rate-vs-current curve from
-  a run (see [Analyzing a run](#analyzing-a-run)); `estimate_rheobase` brackets
-  the firing threshold; `compute_fi_point` scores one sweep from its
-  `APAnalysisResult`, for example
+- **F-I curves** — `analyze_fi` builds a firing-rate-vs-current curve from a run
+  (see [Analyzing a run](#analyzing-a-run)); `estimate_rheobase` brackets the
+  firing threshold; `estimate_fi_slope` fits the slope (gain);
+  `compute_fi_point` scores one sweep from its `APAnalysisResult`, for example
   `compute_fi_point(analyze_aps(time, voltage), level, start, end)`.
 - **I-V curves** — `analyze_iv(run)` builds a current-vs-voltage curve from a
   voltage-clamp Step `ClampRun`, measuring each sweep's total current in the
@@ -390,6 +390,7 @@ bursts = neuroclamp.analyze_run_bursts(run, 2)  # sweep 2
 spont = neuroclamp.detect_spontaneous_firing(run)
 fi = neuroclamp.analyze_fi(run, ap_results=aps)  # reuses the spikes
 rheobase = neuroclamp.estimate_rheobase(fi)
+gain = neuroclamp.estimate_fi_slope(fi, area_cm2=run.neuron.area_cm2)
 sag = neuroclamp.analyze_hyperpolarization(hyperpolarizing_run)
 ```
 
@@ -422,7 +423,10 @@ sag = neuroclamp.analyze_hyperpolarization(hyperpolarizing_run)
 - `analyze_fi(run, *, ap_results=None)` scores every sweep of a family of
   current steps and returns an `FIAnalysisResult`, one `FIPoint` per step sorted
   by current. Each point counts the spikes whose threshold time falls in the
-  stimulus window, and, as `pre_stimulus_spike_count`, those before it.
+  stimulus window, and, as `pre_stimulus_spike_count`, those before it. The
+  firing rates come from the intervals between spikes. When firing stops before
+  the step ends, as in an onset burst or depolarization block, they describe only
+  the spikes before it stopped, and `fires_throughout` is `False`.
 - `estimate_rheobase(fi)` returns a `RheobaseEstimate`: the weakest step that
   fires (`lowest_firing_step`), the strongest silent step below it
   (`highest_silent_step`), and `fires_spontaneously`, which is set when a sweep
@@ -431,6 +435,22 @@ sag = neuroclamp.analyze_hyperpolarization(hyperpolarizing_run)
   when no step fires or the neuron fires spontaneously, since such a neuron
   fires with no injected current. When no step fires, `highest_silent_step` is
   the strongest step tested; when the weakest step already fires, it is `None`.
+- `estimate_fi_slope(fi, *, area_cm2=None)` fits a line to the mean firing rate
+  against the step current and returns an `FISlope`: the `slope` in
+  Hz/(µA/cm²), the `intercept`, the fitted range (`lowest_step` to
+  `highest_step`), `n_points` and `r_squared`. The fit covers the steps that fire
+  throughout, up to the one with the highest rate. Silent steps, single spikes,
+  steps where firing stops early and steps above the peak are left out, so the
+  fit can start above the rheobase. It returns `None` when fewer than two
+  different currents are left. A neuron that fires spontaneously has a slope
+  although it has no rheobase.
+
+  F-I curves usually flatten at strong currents, and neurons adapt during a step,
+  so the slope depends on the range and duration of the steps. Compare slopes
+  measured with similar steps. With the membrane area, `slope_hz_per_na` gives the
+  gain for absolute current. Most presets' areas are close to that of the soma
+  alone, so it can be larger than in a recording from a whole cell with
+  dendrites, whose membrane area is larger.
 - `analyze_hyperpolarization(run, *, ap_results=None, rebound_window_ms=50.0)`
   measures sag and rebound in each negative step of a family of current steps
   (sweeps at zero or positive current are left out) and returns a

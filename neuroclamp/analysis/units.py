@@ -35,6 +35,8 @@ _UNIT_SYMBOLS: frozenset[str] = frozenset(
         "mV",
         "ms",
         "Hz",
+        "Hz/(µA/cm²)",
+        "Hz/nA",
         "µA/cm²",
         "(µA/cm²)²",
         "mS/cm²",
@@ -77,6 +79,10 @@ MV = _unit("mV")
 MS = _unit("ms")
 #: Hertz.
 HZ = _unit("Hz")
+#: Firing-rate gain, hertz per microampere per square centimeter.
+HZ_PER_UA_PER_CM2 = _unit("Hz/(µA/cm²)")
+#: Absolute firing-rate gain, hertz per nanoampere.
+HZ_PER_NA = _unit("Hz/nA")
 #: Current density, microamperes per square centimeter.
 UA_PER_CM2 = _unit("µA/cm²")
 #: Squared current density, for a fit's residual sum of squares.
@@ -218,6 +224,7 @@ def to_jsonable(value: object) -> Any:
         ...     mean_firing_rate=25.0,
         ...     initial_firing_rate=40.0,
         ...     steady_state_firing_rate=float("nan"),
+        ...     fires_throughout=True,
         ... )
         >>> to_jsonable(point)["current_step"]
         10.0

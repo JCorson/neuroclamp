@@ -268,3 +268,16 @@ async def test_thalamic_relay_family_pools_bursts_by_sweep(
     assert state_tree.analysis.burst_summary["burst_count"] == str(
         len(state_tree.analysis.burst_metrics)
     )
+
+
+async def test_fi_curve_shows_the_slope(state_tree: StateTree) -> None:
+    """The F-I Curve preset fills the slope and draws its fitted line."""
+    await run_flow(
+        state_tree,
+        neuron_preset=CORTICAL_PYRAMIDAL,
+        protocol_preset=FI_CURVE,
+    )
+
+    assert float(state_tree.analysis.ap_summary["fi_slope"]) > 0.0
+    names = [trace["name"] for trace in state_tree.analysis.fi_figure["data"]]
+    assert "Slope fit" in names

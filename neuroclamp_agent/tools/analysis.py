@@ -18,6 +18,7 @@ from neuroclamp.analysis import (
     analyze_inactivation,
     analyze_iv,
     analyze_tau_v,
+    estimate_fi_slope,
     estimate_rheobase,
 )
 from neuroclamp.constants import (
@@ -35,17 +36,32 @@ _IV_PRESETS = (IV_CURVE, NA_CHANNEL_ACTIVATION)
 
 
 def fi_curve(run_id: str) -> FICurveReport | ToolError:
-    """Measure the firing-rate versus current (F-I) curve and the rheobase.
+    """Measure the firing-rate versus current (F-I) curve, rheobase and slope.
 
     Use it on a current-clamp step family such as the ``F-I Curve`` protocol
     preset.  The report has one point per sweep and the rheobase with the steps
-    that bracket it.  The F-I slope is not computed yet.
+    that bracket it.
+
+    A point's rates come from the intervals between spikes.  When its
+    ``fires_throughout`` is false, firing stopped before the step ended, so they
+    describe only the first part of the step and can be misleadingly high.
+
+    ``slope`` is the gain: a line fitted to the mean firing rate from
+    ``lowest_step`` to ``highest_step``, over the steps that fire throughout, up
+    to the highest rate.  It is null when fewer than two different currents are
+    left: use stronger steps if few steps fire, or weaker or finer ones if firing
+    stops early.  It depends on the range and duration of the steps, so compare
+    slopes only between runs with similar steps, and give the fitted range with
+    the value.  ``slope_hz_per_na`` uses the preset's membrane area.  Most
+    presets' areas are close to that of the soma alone, so it can be larger than
+    in a recording from a whole cell with dendrites.  It is null for a preset
+    with no area.
 
     Args:
         run_id: ID of a current-clamp Step run of at least two sweeps.
 
     Returns:
-        The F-I curve and rheobase, or why they could not be computed.
+        The F-I curve, rheobase and slope, or why they could not be computed.
     """
     record = find_run(run_id)
     if isinstance(record, ToolError):
@@ -57,6 +73,7 @@ def fi_curve(run_id: str) -> FICurveReport | ToolError:
         run_id=record.summary.run_id,
         fi=fi,
         rheobase=estimate_rheobase(fi),
+        slope=estimate_fi_slope(fi, area_cm2=record.run.neuron.area_cm2),
         notes=record.summary.notes,
     )
 

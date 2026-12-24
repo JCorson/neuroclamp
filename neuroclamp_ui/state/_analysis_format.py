@@ -596,6 +596,25 @@ def _compute_cc_single_sweep_analysis(
     )
 
 
+def _slope_fit_line(slope: "neuroclamp.FISlope | None") -> dict[str, list[float]]:
+    """Give the ends of the line fitted to an F-I curve, for its plot.
+
+    Args:
+        slope: The fitted slope, or ``None`` when the curve has none.
+
+    Returns:
+        A dict with keys ``currents`` and ``rates``, the two ends of the line
+        over the fitted range, or an empty dict without a slope.
+    """
+    if slope is None:
+        return {}
+    currents = [slope.lowest_step, slope.highest_step]
+    return {
+        "currents": currents,
+        "rates": [slope.slope * current + slope.intercept for current in currents],
+    }
+
+
 def _compute_cc_multi_sweep_analysis(
     run: "neuroclamp.ClampRun",
 ) -> _SpikeAnalysisData:
@@ -608,9 +627,9 @@ def _compute_cc_multi_sweep_analysis(
     When every step is negative, the sag and rebound analysis of
     :func:`neuroclamp.analyze_hyperpolarization` is given in place of the F-I
     curve, which is not meaningful for negative currents.  Only the F-I curve
-    gives a rheobase; without one (hyperpolarizing steps, or an analysis that
-    rejects the run, such as one whose step has no duration) the rheobase is
-    an em-dash and the rejected analysis's data is empty.
+    gives a rheobase and an F-I slope; without one (hyperpolarizing steps, or an
+    analysis that rejects the run, such as one whose step has no duration) both
+    are an em-dash and the rejected analysis's data is empty.
 
     Args:
         run: A current-clamp run with two or more sweeps.
@@ -634,6 +653,7 @@ def _compute_cc_multi_sweep_analysis(
             "mean_half_width": _fmt_optional(aps.mean_half_width, ".2f"),
             "mean_ahp_depth": _fmt_optional(aps.mean_ahp_depth, ".1f"),
             "rheobase": "—",
+            "fi_slope": "—",
         }
 
     levels = run.protocol.step_levels
@@ -673,8 +693,12 @@ def _compute_cc_multi_sweep_analysis(
         logger.info("F-I analysis skipped: %s", exc)
         return _SpikeAnalysisData(ap_metrics, ap_summary, sfa_data=sfa_data)
     rheobase = neuroclamp.estimate_rheobase(fi_result).rheobase
+    slope = neuroclamp.estimate_fi_slope(fi_result)
     if ap_summary:
         ap_summary["rheobase"] = _fmt_optional(rheobase, ".2f")
+        ap_summary["fi_slope"] = _fmt_optional(
+            None if slope is None else slope.slope, ".1f"
+        )
     return _SpikeAnalysisData(
         ap_metrics,
         ap_summary,
@@ -683,6 +707,7 @@ def _compute_cc_multi_sweep_analysis(
             "mean_firing_rates": fi_result.mean_firing_rates,
             "initial_firing_rates": fi_result.initial_firing_rates,
             "steady_state_firing_rates": fi_result.steady_state_firing_rates,
+            "slope_fit": _slope_fit_line(slope),
         },
         sfa_data=sfa_data,
     )

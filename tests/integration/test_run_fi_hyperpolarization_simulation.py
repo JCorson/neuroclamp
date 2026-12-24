@@ -19,6 +19,7 @@ from neuroclamp import (
     build_protocol_from_preset,
     compute_fi_point,
     compute_sag_point,
+    estimate_fi_slope,
     estimate_rheobase,
     resolve_protocol_preset,
     simulate_current_clamp,
@@ -221,3 +222,44 @@ def test_unheld_trn_hyperpolarization_reports_spontaneous_firing() -> None:
     run = _simulate_preset_run(TRN, HYPERPOLARIZATION_STEPS, holding_current=0.0)
     result = analyze_hyperpolarization(run)
     assert result.fires_spontaneously is True
+
+
+def test_fi_slope_leaves_out_depolarization_block() -> None:
+    """The cortical fit ends below the step that blocks after two spikes."""
+    fi = analyze_fi(_simulate_preset_run(CORTICAL_PYRAMIDAL, FI_CURVE))
+    blocked = fi.points[-1]
+    assert not blocked.fires_throughout
+    assert blocked.mean_firing_rate == max(r for r in fi.mean_firing_rates if r)
+
+    slope = estimate_fi_slope(fi)
+
+    assert slope is not None
+    assert slope.slope > 0.0
+    assert slope.highest_step < blocked.current_step
+
+
+def test_fi_slope_leaves_out_onset_bursts() -> None:
+    """The thalamic relay fit starts above the steps that only burst at onset."""
+    fi = analyze_fi(_simulate_preset_run(THALAMIC_RELAY, FI_CURVE))
+    bursts = [p for p in fi.points if p.spike_count and not p.fires_throughout]
+    assert bursts
+
+    slope = estimate_fi_slope(fi)
+
+    assert slope is not None
+    assert slope.slope > 0.0
+    assert slope.lowest_step > max(p.current_step for p in bursts)
+
+
+def test_fi_slope_of_a_spontaneously_firing_neuron() -> None:
+    """The Purkinje neuron has a slope although it has no rheobase."""
+    run = _simulate_preset_run(PURKINJE, FI_CURVE)
+    fi = analyze_fi(run)
+    assert estimate_rheobase(fi).rheobase is None
+
+    slope = estimate_fi_slope(fi, area_cm2=run.neuron.area_cm2)
+
+    assert slope is not None
+    assert slope.slope > 0.0
+    assert slope.lowest_step == 0.0
+    assert slope.slope_hz_per_na is not None
