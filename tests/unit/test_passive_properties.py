@@ -107,6 +107,21 @@ def test_longest_subthreshold_run_one_spike_returns_trailing_gap() -> None:
     assert float(time[stop_idx - 1] - time[start_idx]) > 400.0
 
 
+def test_longest_subthreshold_run_ends_before_the_upstroke_starts() -> None:
+    """The slow rise between a step edge and the spike is not subthreshold."""
+    time = _make_time(240.0)
+    voltage = np.interp(
+        time, [200.0, 200.2, 230.0, 230.5, 231.0], [-65.0, -55.0, -45.0, 30.0, -65.0]
+    )
+
+    run = longest_subthreshold_run(time, voltage)
+
+    assert run is not None
+    start_idx, stop_idx = run
+    assert start_idx == 0
+    assert 195.0 < float(time[stop_idx - 1]) < 200.0
+
+
 def test_longest_subthreshold_run_spikes_throughout_returns_none() -> None:
     """Tightly-packed spikes leave no spike-free span; the function returns ``None``."""
     time, voltage = _flat_trace(duration_ms=300.0)
