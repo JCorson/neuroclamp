@@ -11,14 +11,12 @@ from neuroclamp.analysis import (
     HyperpolarizationAnalysisResult,
     InactivationAnalysisResult,
     IVAnalysisResult,
-    PassivePropertiesAnalysisResult,
     TauVAnalysisResult,
     analyze_fi,
     analyze_gv,
     analyze_hyperpolarization,
     analyze_inactivation,
     analyze_iv,
-    analyze_passive_properties,
     analyze_tau_v,
     estimate_rheobase,
 )
@@ -28,11 +26,10 @@ from neuroclamp.constants import (
     IV_CURVE,
     NA_CHANNEL_ACTIVATION,
     STEADY_STATE_INACTIVATION,
-    SUBTHRESHOLD_RESPONSE,
 )
 
 from ..results import AnalysisReport, FICurveReport, ToolError
-from ._analysis import analyze, check_flag, check_number, check_sweep, find_run
+from ._analysis import analyze, check_flag, check_number, find_run
 
 _IV_PRESETS = (IV_CURVE, NA_CHANNEL_ACTIVATION)
 
@@ -96,39 +93,6 @@ def hyperpolarization(
         return record
     result = analyze(
         lambda: analyze_hyperpolarization(record.run), (HYPERPOLARIZATION_STEPS,)
-    )
-    if isinstance(result, ToolError):
-        return result
-    return AnalysisReport(record.summary.run_id, result, record.summary.notes)
-
-
-def passive_properties(
-    run_id: str, sweep: int | None = None
-) -> AnalysisReport[PassivePropertiesAnalysisResult] | ToolError:
-    """Measure input resistance, membrane time constant and capacitance.
-
-    Use it on a current-clamp Step run with a baseline before a small step,
-    such as the ``Subthreshold Response`` or ``Hyperpolarization Steps``
-    protocol presets.
-
-    Args:
-        run_id: ID of a current-clamp Step run.
-        sweep: Index of the sweep to measure, from 0, or ``None`` to measure
-            the sweep with the smallest nonzero current that can be measured
-            (the hyperpolarizing one of two equal steps).
-
-    Returns:
-        The passive properties, or why they could not be measured.
-    """
-    record = find_run(run_id)
-    if isinstance(record, ToolError):
-        return record
-    error = check_sweep(record, sweep)
-    if error is not None:
-        return error
-    result = analyze(
-        lambda: analyze_passive_properties(record.run, sweep),
-        (SUBTHRESHOLD_RESPONSE, HYPERPOLARIZATION_STEPS),
     )
     if isinstance(result, ToolError):
         return result

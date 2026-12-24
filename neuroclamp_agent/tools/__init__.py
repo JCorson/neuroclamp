@@ -6,7 +6,6 @@ from .analysis import (
     hyperpolarization,
     inactivation,
     iv_curve,
-    passive_properties,
     tau_v,
 )
 from .membrane import impedance, membrane_test
@@ -30,7 +29,6 @@ __all__ = [
     "list_presets",
     "list_protocol_presets",
     "membrane_test",
-    "passive_properties",
     "run_current_clamp",
     "run_voltage_clamp",
     "sfa",

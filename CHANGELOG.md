@@ -79,8 +79,7 @@ listed under **Changed** or **Removed**.
   no units, and NaN and infinite values become `null`. A voltage-clamp run
   whose current is not finite returns a `simulation_failed` error.
 - Agent analysis tools in `neuroclamp_agent`: `fi_curve` (with the rheobase),
-  `hyperpolarization`, `passive_properties`, `iv_curve`, `gv_curve`,
-  `inactivation` and `tau_v` analyze a stored run by its ID and return the
+  `hyperpolarization`, `iv_curve`, `gv_curve`, `inactivation` and `tau_v` analyze a stored run by its ID and return the
   library's result with a `"units"` block. A run the analysis cannot use gives
   an `incompatible_run` error that lists protocol presets that suit it.
 - Agent spike tools in `neuroclamp_agent`: `ap_metrics`, `sfa` and
@@ -131,8 +130,6 @@ listed under **Changed** or **Removed**.
 - `initial_state=` on `simulate_current_clamp()` and `simulate_voltage_clamp()`
   starts a run from a `ClampState`, and `final_state()` reads that state from
   the end of a sweep.
-- `PassivePropertiesAnalysisResult`: the passive properties of a run with the
-  sweep they were measured on and its step current.
 
 ### Changed
 
@@ -150,21 +147,12 @@ listed under **Changed** or **Removed**.
   `analyze_run_bursts()` raise `ValueError` when `min_spikes_per_burst` is less
   than 2. A burst is defined by the intervals between its spikes, so a single
   spike is never a burst.
-- **Breaking:** `analyze_passive_properties()` takes a current-clamp Step
-  `ClampRun` and an optional `sweep` instead of one sweep's time and voltage
-  arrays, step current and window. It reads the window, step currents and
-  membrane area from the run. Spikes after a hyperpolarizing step no longer
-  rule a sweep out, since the measurement uses only the baseline and the step;
-  spikes after a depolarizing step still do. Without `sweep`, it measures the
-  smallest nonzero step that can be measured, preferring a hyperpolarizing
-  step. It returns a
-  `PassivePropertiesAnalysisResult` with the sweep used, its current and the
-  `PassiveProperties`. Where it returned `None`, it raises `ValueError` saying
-  why no sweep can be measured: the run is not a current-clamp Step, has no
-  baseline before the step, has a step shorter than 2 ms, injects no current,
-  fires spontaneously before the step, or fires with every step. A `sweep`
-  that is a `bool` or not an integer raises `TypeError`.
-- `run_membrane_test()` returns `PassiveProperties`, never `None`.
+- **Breaking:** `run_membrane_test()` returns `PassiveProperties`, never `None`,
+  and raises `ValueError` when it cannot measure the membrane: the neuron has no
+  leak conductance or one too weak to measure, or its time constant is shorter
+  than the 0.025 ms sample interval. The web app shows "—" for such a neuron.
+- `MEMBRANE_TEST_CURRENT` is -0.005 µA/cm². It was -0.5, which could drive a
+  neuron with a weak leak to the simulator's voltage limit.
 - **Breaking:** the voltage-clamp analyses take a `ClampRun` and read the step
   levels and the stimulus window from its protocol:
   - `analyze_iv(time, currents, voltage_steps, stim_start_ms, stim_end_ms)` is
@@ -287,6 +275,13 @@ listed under **Changed** or **Removed**.
 
 ### Removed
 
+- **Breaking:** `analyze_passive_properties()`. Use `run_membrane_test(neuron)`,
+  which the web app also reports. The removed function measured the full model's
+  response to a step, and its capacitance was wrong for most presets (1.35 to
+  194,000 µF/cm² for a true value of 1.0), because voltage-gated channels shape
+  that response.
+- **Breaking:** `PassiveProperties.fit_converged`. A membrane that cannot be
+  measured raises `ValueError` instead.
 - **Breaking:** `impedance_unavailable_reason()`. Catch the `ValueError` that
   `analyze_impedance()` raises; its message gives the reason.
 - **Breaking:** `analyze_sfa()` and `SFAAnalysisResult`. Use
@@ -324,6 +319,11 @@ listed under **Changed** or **Removed**.
 
 ### Fixed
 
+- The membrane test gives the right input resistance and capacitance for a
+  neuron with a weak leak, whose voltage does not settle within the test step.
+  With a twentieth of its leak, the SNc dopaminergic preset read 3.49 µF/cm²
+  instead of 1.0. With no leak, the web app showed a time constant of about
+  2,000,000 ms.
 - Burst analysis no longer reports regular tonic firing as bursts. When the
   inter-spike intervals have no bimodal split, a group of fast spikes is a burst
   only when the silence before it and after it are each at least 3.5 times its

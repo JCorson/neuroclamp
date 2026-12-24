@@ -360,7 +360,6 @@ def test_preset_passive_properties_in_physiological_range(
     """
     neuron = NEURON_PRESETS[preset_name]()
     props = run_membrane_test(neuron)
-    assert props is not None, f"Preset '{preset_name}': run_membrane_test returned None"
     assert tau_lo <= props.time_constant <= tau_hi, (
         f"Preset '{preset_name}': τ_m = {props.time_constant:.2f} ms "
         f"outside [{tau_lo}, {tau_hi}]"
@@ -721,7 +720,6 @@ def test_preset_with_area_yields_finite_absolute_passive_properties(
     """
     neuron = NEURON_PRESETS[preset_name]()
     props = run_membrane_test(neuron)
-    assert props is not None
     assert props.input_resistance_mohm is not None
     assert props.membrane_capacitance_pf is not None
     assert props.input_resistance_mohm > 0

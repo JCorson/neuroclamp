@@ -180,7 +180,6 @@ def run_membrane_test(neuron: Neuron) -> PassiveProperties:
         input_resistance=r_in,
         time_constant=tau,
         membrane_capacitance=c_m,
-        fit_converged=True,
         input_resistance_mohm=density_to_absolute_r_in(r_in, neuron.area_cm2),
         membrane_capacitance_pf=density_to_absolute_c_m(c_m, neuron.area_cm2),
         area_cm2=neuron.area_cm2,

@@ -55,7 +55,6 @@ class AnalysisState(rx.State):
     mt_c_units: str = "µF/cm²"  # units suffix for mt_membrane_capacitance
     mt_units_mode: str = "density"  # "density" or "absolute"
     mt_neuron_fingerprint: str = ""  # fingerprint used to detect stale cache
-    mt_fit_converged: bool = True  # False when exponential fit did not converge
 
     def clear_results(self) -> None:
         """Clear all analysis result fields to their empty defaults.

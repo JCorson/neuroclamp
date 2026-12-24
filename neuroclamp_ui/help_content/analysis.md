@@ -9,7 +9,9 @@ it to a thin strip, and the icon on that strip to reopen it.
 ## Passive membrane test
 
 Shown for every run: **Input resistance**, **Time constant**, and
-**Capacitance**, measured from a small built-in test pulse.
+**Capacitance**, measured from a small built-in test pulse with the
+voltage-gated channels blocked. They show "—" when the test cannot measure the
+membrane, for example when every leak conductance is 0.
 
 ## Current clamp
 

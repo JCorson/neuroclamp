@@ -13,7 +13,7 @@ Modules:
     inactivation: Steady-state inactivation (h∞) curve of a VC Inactivation run.
     iv_curve: I-V curve of a voltage-clamp Step run.
     membrane_test: Dedicated membrane test for passive property characterization.
-    passive_properties: Passive membrane property extraction (R_in, τₘ, Cₘ).
+    passive_properties: Passive membrane properties record; spike-free spans.
     run_spikes: Spike analyses of a current-clamp ClampRun.
     sfa: Spike-frequency adaptation curves and adaptation index.
     tau_v: Activation/inactivation time-constant fits of a voltage-clamp Step run.
@@ -84,8 +84,6 @@ from .membrane_test import (
 )
 from .passive_properties import (
     PassiveProperties,
-    PassivePropertiesAnalysisResult,
-    analyze_passive_properties,
     density_to_absolute_c_m,
     density_to_absolute_r_in,
     is_subthreshold,
@@ -128,7 +126,6 @@ __all__ = [
     "analyze_impedance",
     "analyze_inactivation",
     "analyze_iv",
-    "analyze_passive_properties",
     "analyze_run_aps",
     "analyze_run_bursts",
     "analyze_run_sfa",
@@ -177,7 +174,6 @@ __all__ = [
     "MEMBRANE_TEST_PRE_MS",
     "MEMBRANE_TEST_STEP_MS",
     "PassiveProperties",
-    "PassivePropertiesAnalysisResult",
     "RheobaseEstimate",
     "RunAPAnalysisResult",
     "RunBurstAnalysisResult",

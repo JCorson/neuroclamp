@@ -118,10 +118,10 @@ def membrane_test(run_id: str) -> AnalysisReport[PassiveProperties] | ToolError:
     and a small hyperpolarizing step is applied from the leak reversal
     potential.  The result is the input resistance, time constant and
     capacitance of the passive membrane of the neuron as it was run, with any
-    parameter overrides.  Any run of the neuron will do, in either clamp mode;
-    ``passive_properties`` instead measures the full model's response to one
-    of the run's own steps, voltage-gated currents included.  A leak channel
-    the run's protocol blocked stays blocked.
+    parameter overrides.  Any run of the neuron will do, in either clamp mode.  A leak
+    channel the run's protocol blocked stays blocked.  For the full model's
+    response to a step, voltage-gated currents included, use
+    ``hyperpolarization``.
 
     Args:
         run_id: ID of any run of the neuron.

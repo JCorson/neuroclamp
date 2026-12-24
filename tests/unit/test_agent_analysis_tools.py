@@ -21,7 +21,6 @@ from neuroclamp_agent.tools import (
     inactivation,
     iv_curve,
     membrane_test,
-    passive_properties,
     tau_v,
 )
 from tests._runs import run_with_spikes
@@ -71,7 +70,6 @@ def _stored_run() -> Iterator[None]:
 _ALL_TOOLS: list[Callable[..., Any]] = [
     fi_curve,
     hyperpolarization,
-    passive_properties,
     iv_curve,
     gv_curve,
     inactivation,
@@ -94,33 +92,6 @@ def test_unknown_run_lists_the_stored_ids(tool: Callable[..., Any]) -> None:
         assert isinstance(result, ToolError)
         assert result.error == "unknown_run"
         assert result.valid_values == (_RUN_ID,)
-
-
-@pytest.mark.parametrize("sweep", [True, 1.0, "0"])
-def test_passive_properties_rejects_a_sweep_of_the_wrong_type(sweep: object) -> None:
-    """A sweep index that is not an integer is an invalid argument.
-
-    Args:
-        sweep: A value that is not an int.
-    """
-    result = passive_properties(_RUN_ID, cast(Any, sweep))
-
-    assert isinstance(result, ToolError)
-    assert result.error == "invalid_argument"
-
-
-@pytest.mark.parametrize("sweep", [-1, 1, 99])
-def test_passive_properties_names_the_valid_sweeps(sweep: int) -> None:
-    """A sweep outside the run is out of range and the message gives the range.
-
-    Args:
-        sweep: An index outside the run's single sweep.
-    """
-    result = passive_properties(_RUN_ID, sweep)
-
-    assert isinstance(result, ToolError)
-    assert result.error == "out_of_range"
-    assert "0 to 0" in result.message
 
 
 def test_gv_curve_rejects_a_non_finite_reversal_potential() -> None:
