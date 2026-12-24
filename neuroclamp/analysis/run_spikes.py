@@ -140,7 +140,8 @@ def _analyze_sweeps(
         run: The run whose results are analyzed.
         indices: Zero-based indices of the sweeps to analyze.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         One :class:`APAnalysisResult` per index, in the order given.
@@ -225,7 +226,8 @@ def analyze_run_aps(
         sweeps: Zero-based indices of the sweeps to analyze, in the order
             wanted, or ``None`` for every sweep.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         A :class:`RunAPAnalysisResult`.
@@ -286,7 +288,8 @@ def _select_sweep(
         sweep: Zero-based index of the sweep, or ``None`` to detect spikes in
             every sweep and take the one with the most.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         The sweep index and that sweep's spike analysis.
@@ -319,7 +322,8 @@ def analyze_run_sfa(
         sweep: Zero-based index of the sweep to analyze, or ``None`` for the
             sweep with the most spikes.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         A :class:`RunSFAAnalysisResult`; its ``curve`` is ``None`` when the
@@ -368,7 +372,8 @@ def analyze_run_bursts(
         min_spikes_per_burst: Minimum spike count for a group to count as a
             burst; at least 2.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         A :class:`RunBurstAnalysisResult`.
@@ -421,7 +426,8 @@ def detect_spontaneous_firing(
         sweeps: Zero-based indices of the sweeps to check, in the order
             wanted, or ``None`` for every sweep.
         dvdt_threshold: dV/dt threshold for spike onset (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         A :class:`SpontaneousFiringResult`.

@@ -249,7 +249,11 @@ The result objects are frozen dataclasses: assigning to a field raises, and
 
 - **Action potentials** — `analyze_aps(time, voltage)` returns an
   `APAnalysisResult` (`spike_count`, `firing_rate`, per-spike `SpikeMetrics`,
-  inter-spike intervals, mean peak/threshold/half-width/AHP).
+  inter-spike intervals, mean peak/threshold/half-width/AHP). Two peaks count
+  as separate spikes when the voltage falls below `min_spike_height` (−20 mV by
+  default) between them, at any sampling rate that resolves the spikes. A
+  spike's threshold is the last point at or before the steepest part of its
+  upstroke where dV/dt rises to `dvdt_threshold`.
 - **F-I curves** — `analyze_fi` builds a firing-rate-vs-current curve from a run
   (see [Analyzing a run](#analyzing-a-run)); `estimate_rheobase` brackets the
   firing threshold; `estimate_fi_slope` fits the slope (gain);

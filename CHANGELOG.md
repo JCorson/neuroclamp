@@ -371,6 +371,20 @@ listed under **Changed** or **Removed**.
   rather than `-70.0`) gives the same stimulus as the equal float. The fractional
   levels of Step, Ramp and voltage-clamp Pulse Train protocols were cut to whole
   numbers, so the results of such protocols change.
+- Spike detection finds every spike of a neuron that fires very fast. It missed
+  about every other one, so the spike count and firing rate were about half of
+  the true values: the fast-spiking interneuron showed 12 of its 23 spikes in a
+  50 ms step of 57 µA/cm². Two peaks now count as separate spikes when the
+  voltage falls below `min_spike_height` between them, instead of when they are
+  at least 40 samples apart, so traces sampled below 40 kHz no longer lose
+  spikes either. Spike counts of the neuron presets with the protocol presets do
+  not change. With strong injected noise, small peaks on a sustained
+  depolarization no longer count as separate spikes.
+- The threshold of a spike that follows the edge of a strong current step is
+  measured at the spike's upstroke. It was measured at the step edge, which gave
+  the resting potential as the threshold, a rise time that was too long and a
+  half-width that was too wide. The spike of the fast-spiking interneuron in the
+  Action Potential protocol now has a threshold of −42 mV instead of −65 mV.
 
 ### Security
 

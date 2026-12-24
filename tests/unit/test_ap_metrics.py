@@ -208,3 +208,95 @@ def test_min_spike_height_filters_events():
 
     assert result_permissive.spike_count == 1
     assert result_strict.spike_count == 0
+
+
+# ---------------------------------------------------------------------------
+# Separating spikes and placing the threshold
+# ---------------------------------------------------------------------------
+
+
+def _piecewise_trace(
+    points: list[tuple[float, float]], dt: float = _DT
+) -> tuple[np.ndarray, np.ndarray]:
+    """Create a voltage trace of straight lines between given points.
+
+    Args:
+        points: ``(time, voltage)`` corners in ms and mV, in time order and
+            starting at 0 ms.
+        dt: Sample interval in ms.
+
+    Returns:
+        Tuple of (time, voltage) arrays.
+    """
+    corner_times, corner_voltages = zip(*points)
+    t = np.arange(round(corner_times[-1] / dt) + 1) * dt
+    return t, np.interp(t, corner_times, corner_voltages)
+
+
+@pytest.mark.parametrize("sampling_khz", [10, 20, 40, 100])
+def test_spikes_less_than_1_ms_apart_are_separate(sampling_khz: int):
+    """An upstroke 0.5 ms after the previous peak is a new spike at any rate."""
+    t, v = _piecewise_trace(
+        [(0, -65), (5, -65), (5.5, 30), (6, -65), (6.5, 30), (7, -65), (10, -65)],
+        dt=1.0 / sampling_khz,
+    )
+
+    result = analyze_aps(t, v)
+
+    assert result.spike_count == 2
+    assert result.isis == pytest.approx([1.0])
+
+
+@pytest.mark.parametrize(("dip", "expected"), [(-10.0, 1), (-30.0, 2)])
+def test_dip_between_peaks_separates_spikes_below_min_height(dip: float, expected: int):
+    """Two peaks are two spikes only if the voltage dips below min_spike_height."""
+    t, v = _piecewise_trace(
+        [(0, -65), (5, -65), (5.5, 30), (7, dip), (7.5, 30), (8.5, -65), (12, -65)]
+    )
+
+    assert analyze_aps(t, v, min_spike_height=-20.0).spike_count == expected
+
+
+def test_slowing_within_an_upstroke_is_one_spike():
+    """An upstroke that slows below the dV/dt threshold and resumes is one spike."""
+    t, v = _piecewise_trace(
+        [(0, -65), (5, -65), (5.2, -15), (5.7, -10), (6, 30), (6.5, -65), (10, -65)]
+    )
+
+    assert analyze_aps(t, v).spike_count == 1
+
+
+def test_threshold_is_at_the_upstroke_after_a_step_edge():
+    """A fast jump at the edge of a current step is not taken as the threshold."""
+    t, v = _piecewise_trace(
+        [(0, -65), (5, -65), (5.2, -55), (7, -45), (7.5, 30), (8, -65), (12, -65)]
+    )
+
+    spike = analyze_aps(t, v).spikes[0]
+
+    assert spike.threshold_voltage == pytest.approx(-45.0, abs=0.5)
+    assert spike.rise_time == pytest.approx(0.5, abs=0.05)
+
+
+def test_threshold_is_at_the_upstroke_after_an_ahp_rebound():
+    """A fast rebound from the previous AHP is not taken as the threshold."""
+    t, v = _piecewise_trace(
+        [
+            *[(0, -65), (5, -45), (5.5, 30), (6, -75)],
+            *[(6.5, -60), (8, -45), (8.5, 30), (9, -65), (12, -65)],
+        ]
+    )
+
+    result = analyze_aps(t, v)
+
+    assert result.spike_count == 2
+    assert result.spikes[1].threshold_voltage == pytest.approx(-45.0, abs=0.5)
+    assert result.spikes[0].ahp_depth == pytest.approx(-75.0, abs=0.5)
+
+
+def test_flat_trace_with_a_zero_dvdt_threshold_has_a_measurable_spike():
+    """A crossing where the voltage is flat before it falls is still measured."""
+    t = np.arange(4) * _DT
+    v = np.array([0.0, 0.0, -30.0, -60.0])
+
+    assert analyze_aps(t, v, dvdt_threshold=0.0).spike_count == 1

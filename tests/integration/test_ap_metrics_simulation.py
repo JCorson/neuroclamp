@@ -13,6 +13,8 @@ from neuroclamp.analysis.ap_metrics import (
     analyze_aps,
     analyze_aps_from_result,
 )
+from neuroclamp.constants import CURRENT_CLAMP, TRN
+from tests._stimuli import current_step
 
 _DT = 0.025  # ms, matches SIM_SAMPLING_FREQ = 40 kHz
 
@@ -107,3 +109,60 @@ def test_analyze_aps_from_result_matches_direct_call(hh_model):
         direct.mean_peak_voltage or 0.0, abs=1e-9
     )
     assert via_result.firing_rate == pytest.approx(direct.firing_rate or 0.0, abs=1e-9)
+
+
+# ---------------------------------------------------------------------------
+# Spike counts of the presets
+# ---------------------------------------------------------------------------
+
+
+def _upward_crossings(voltage: np.ndarray, level: float) -> int:
+    """Count the samples at which the voltage rises through a level.
+
+    Args:
+        voltage: Voltage of one sweep (mV).
+        level: Level to cross (mV).
+
+    Returns:
+        The number of upward crossings.
+    """
+    return int(np.sum((voltage[:-1] < level) & (voltage[1:] >= level)))
+
+
+@pytest.mark.parametrize(
+    "protocol_name",
+    [
+        name
+        for name, preset in neuroclamp.PROTOCOL_PRESETS.items()
+        if preset["clamp_mode"] == CURRENT_CLAMP
+    ],
+)
+@pytest.mark.parametrize("neuron_name", list(neuroclamp.NEURON_PRESETS))
+def test_every_preset_spike_is_detected(neuron_name: str, protocol_name: str):
+    """Each sweep has one spike per rise through the minimum spike height.
+
+    The level is -20 mV rather than 0 mV because the Purkinje, SNc and STN
+    presets have spikes that peak between the two.
+    """
+    neuron = neuroclamp.NEURON_PRESETS[neuron_name]()
+    protocol = neuroclamp.build_protocol_from_preset(protocol_name, neuron_name)
+    results = neuroclamp.simulate_current_clamp(
+        neuron, protocol.stimulus, initial_state=neuroclamp.starting_state(neuron)
+    )
+
+    detected = [analyze_aps_from_result(sweep).spike_count for sweep in results]
+
+    assert detected == [_upward_crossings(sweep["voltage"], -20.0) for sweep in results]
+
+
+def test_every_spike_is_detected_with_a_strong_current():
+    """Every spike counts when a TRN neuron is driven far above rheobase."""
+    neuron = neuroclamp.NEURON_PRESETS[TRN]()
+    stimulus = current_step(60.0, pre_ms=10.0, stimulus_ms=100.0, post_ms=20.0)
+    result = neuroclamp.simulate_current_clamp(
+        neuron, stimulus, initial_state=neuroclamp.starting_state(neuron)
+    )
+
+    crossings = _upward_crossings(result["voltage"], -20.0)
+    assert crossings > 40
+    assert analyze_aps_from_result(result).spike_count == crossings

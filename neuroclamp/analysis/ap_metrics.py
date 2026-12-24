@@ -32,7 +32,11 @@ class SpikeMetrics:
     Attributes:
         index: Zero-based spike number within the trace.
         threshold_voltage: Membrane voltage at spike onset (mV), defined as
-            the point where dV/dt first exceeds the detection threshold.
+            the last point at or before the steepest part of the upstroke
+            where dV/dt rises to the detection threshold.  A stimulus current
+            strong enough to hold dV/dt above the detection threshold by
+            itself hides the onset, and the value is then too negative (see
+            https://github.com/JCorson/neuroclamp/issues/555).
         threshold_time: Time of threshold crossing (ms).
         peak_voltage: Maximum membrane voltage during the spike (mV).
         peak_time: Time of peak voltage (ms).
@@ -88,14 +92,6 @@ class APAnalysisResult:
     mean_ahp_depth: float | None = dataclasses.field(metadata=MV)
     mean_isi: float | None = dataclasses.field(metadata=MS)
     firing_rate: float | None = dataclasses.field(metadata=HZ)
-
-
-#: Minimum number of samples that must separate two threshold crossings.
-#: Corresponds to a ~1 ms refractory period at the project's standard 40 kHz
-#: sampling rate (dt = 0.025 ms).  ``analyze_aps`` accepts arbitrary time
-#: arrays, so callers using a different sampling rate should be aware that
-#: the effective refractory window will scale with their dt.
-_REFRACTORY_SAMPLES: int = 40
 
 
 def _interpolate_crossing(
@@ -159,8 +155,14 @@ def analyze_aps(
     Spikes are detected by finding upward crossings of ``dvdt_threshold`` in
     the dV/dt signal.  For each candidate crossing the subsequent voltage peak
     is located.  Candidates are rejected when the peak is below
-    ``min_spike_height`` or when they fall within a refractory window after
-    the previous accepted spike.
+    ``min_spike_height`` or when the voltage has not fallen below
+    ``min_spike_height`` since the previous spike's peak.  No minimum interval
+    is imposed, so detection does not depend on the sampling rate as long as
+    the trace resolves the spikes.
+
+    A spike's threshold is the last crossing at or before the steepest point
+    of its upstroke, which leaves out earlier crossings caused by the edge of a
+    current step or the rebound from the previous spike's AHP.
 
     Args:
         time: Time array in ms, shape ``(N,)``.
@@ -170,7 +172,9 @@ def analyze_aps(
             The default of 20 mV/ms is standard for HH-type models.
         min_spike_height: Minimum peak voltage (mV) for a candidate event to
             be classified as a spike.  Subthreshold oscillations typically
-            peak well below 0 mV.
+            peak well below 0 mV.  The voltage must also fall below this level
+            between two spikes, so a value below the AHP troughs merges
+            successive spikes into one.
 
     Returns:
         An :class:`APAnalysisResult` containing per-spike metrics and
@@ -195,11 +199,16 @@ def analyze_aps(
     crossing_indices = np.where(crossing_mask)[0]
 
     spikes: list[SpikeMetrics] = []
-    last_peak_idx = -_REFRACTORY_SAMPLES - 1
+    last_peak_idx: int | None = None
 
     for c_idx in crossing_indices.tolist():
-        # Enforce refractory period
-        if c_idx - last_peak_idx < _REFRACTORY_SAMPLES:
+        # A crossing starts a new spike only once the voltage has fallen below
+        # min_spike_height since the last peak; before that it is a notch in
+        # the same spike.
+        if last_peak_idx is not None and (
+            c_idx <= last_peak_idx
+            or voltage[last_peak_idx : c_idx + 1].min() >= min_spike_height
+        ):
             continue
 
         # --- Step 2: find peak after crossing ---
@@ -217,6 +226,13 @@ def analyze_aps(
         # Reject subthreshold events
         if voltage[peak_idx] < min_spike_height:
             continue
+
+        # The upstroke can hold several crossings: a step edge or the rebound
+        # from an AHP can exceed the threshold before the regenerative rise
+        # does. The onset is the last one at or before the steepest point.
+        steepest_idx = c_idx + int(np.argmax(dvdt[c_idx : peak_idx + 1]))
+        onset_pos = np.searchsorted(crossing_indices, steepest_idx, side="right") - 1
+        c_idx = int(crossing_indices[onset_pos])
 
         # --- Step 3: per-spike metrics ---
         thresh_v = float(voltage[c_idx])
@@ -239,7 +255,7 @@ def analyze_aps(
         if half_width < 0:
             raise ValueError(
                 f"Spike {len(spikes)}: computed half_width={half_width:.4f} ms is "
-                "negative (rise_cross_t={rise_cross_t:.4f}, "
+                f"negative (rise_cross_t={rise_cross_t:.4f}, "
                 f"fall_cross_t={fall_cross_t:.4f}).  This indicates a bug in the "
                 "crossing-detection logic."
             )
@@ -321,7 +337,8 @@ def analyze_aps_from_result(
             :func:`~neuroclamp.simulate_current_clamp` or the voltage-clamp
             equivalents.  Must contain ``"time"`` and ``"voltage"`` fields.
         dvdt_threshold: dV/dt threshold for spike onset detection (mV/ms).
-        min_spike_height: Minimum peak voltage for a valid spike (mV).
+        min_spike_height: Minimum peak voltage for a valid spike (mV), and the
+            level the voltage must fall below between two spikes.
 
     Returns:
         An :class:`APAnalysisResult`.

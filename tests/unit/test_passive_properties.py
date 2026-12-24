@@ -110,7 +110,7 @@ def test_longest_subthreshold_run_one_spike_returns_trailing_gap() -> None:
 def test_longest_subthreshold_run_spikes_throughout_returns_none() -> None:
     """Tightly-packed spikes leave no spike-free span; the function returns ``None``."""
     time, voltage = _flat_trace(duration_ms=300.0)
-    # Refractory at 40 kHz is 1 ms, so 5 ms spacing is comfortably resolved.
+    # The voltage returns to baseline between spikes, so each is detected.
     # Spaced 5 ms apart, guard windows (~22 ms wide) fully overlap into one
     # merged excision interval — and we start at 1 ms and extend past the end
     # of the trace so the leading and trailing gaps both collapse to empty.
