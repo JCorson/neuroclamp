@@ -21,6 +21,7 @@ from neuroclamp_ui.constants import (
 )
 from neuroclamp_ui.plotting import (
     TraceVisibility,
+    build_fi_figure,
     build_figure,
     build_hyperpolarization_figure,
     build_inactivation_figure,
@@ -1461,3 +1462,40 @@ def test_build_phase_plane_figure_sends_float32_traces() -> None:
     trace = json.loads(pio.to_json(fig))["data"][0]
     assert trace["x"]["dtype"] == "f4"
     assert trace["y"]["dtype"] == "f4"
+
+
+# ---------------------------------------------------------------------------
+# build_fi_figure
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("slope_fit", "expected"),
+    [
+        ({"currents": [1.0, 2.0], "rates": [50.0, 100.0]}, True),
+        ({}, False),
+    ],
+)
+def test_build_fi_figure_draws_the_slope_fit(slope_fit: dict, expected: bool) -> None:
+    """The fitted line joins the rate curves only when the curve has a slope.
+
+    Args:
+        slope_fit: The ends of the fitted line, or an empty dict.
+        expected: Whether the figure has the line.
+    """
+    rates = [None, 50.0, 100.0]
+    fig = build_fi_figure(
+        {
+            "current_steps": [0.0, 1.0, 2.0],
+            "mean_firing_rates": rates,
+            "initial_firing_rates": rates,
+            "steady_state_firing_rates": rates,
+            "slope_fit": slope_fit,
+        }
+    )
+    lines = {trace.name: trace for trace in fig.data}
+    assert {"Mean", "Initial", "Steady-state"} <= set(lines)
+    assert ("Slope fit" in lines) is expected
+    if expected:
+        assert list(lines["Slope fit"].x) == [1.0, 2.0]
+        assert list(lines["Slope fit"].y) == [50.0, 100.0]

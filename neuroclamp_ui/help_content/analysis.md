@@ -19,13 +19,22 @@ For most current-clamp protocols the panel shows **AP Analysis**:
 
 - Summary metrics — **Spikes**, **Threshold**, **Peak**, **Rise time**,
   **Half-width**, **AHP depth**, and **Rheobase** (plus **ISI**, **Firing
-  rate**, and **Adapt. index** for single sweeps).
+  rate**, and **Adapt. index** for single sweeps, and **F-I slope** for
+  multi-sweep runs).
 - **Rheobase** is the weakest current step that fires during the stimulus. A
   single sweep only bounds it, so a single step that fires shows "≤" its step;
   a single sweep with no step, such as a ramp, shows "—".
   It shows "—" when no step fires, or when the neuron fires on its own, before
   the stimulus or at 0 µA/cm² (the Purkinje neuron, for example), since such a
   neuron has no threshold current.
+- **F-I slope** (gain) is how much the mean firing rate rises per µA/cm² of
+  current. It comes from a straight line fitted to the F-I curve, shown there as
+  the dashed gray **Slope fit** line. The fit leaves out steps where firing stops
+  before the step ends (a burst at the start, or a neuron that stops firing at
+  strong current), steps with fewer than two spikes, and steps above the highest
+  rate. It shows "—" when fewer than two steps are left.
+  The slope depends on the range and duration of the steps, so compare neurons
+  using similar steps.
 - A per-spike table with threshold, peak, rise time, half-width, and AHP depth.
 - A **phase-plane** plot (dV/dt vs. V).
 - For multi-sweep runs, an **F-I curve** (firing rate vs. injected current).

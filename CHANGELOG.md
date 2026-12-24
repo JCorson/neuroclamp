@@ -75,6 +75,8 @@ listed under **Changed** or **Removed**.
   the range and number of steps fitted and R², and, given a membrane area, the
   slope in Hz/nA. It returns `None` when fewer than two different currents can
   be fitted.
+- In the app, an **F-I slope** in the summary of a multi-sweep current-clamp run,
+  and its fitted line on the F-I curve.
 - The `neuroclamp_agent` package, installed with the `agent` extra: tool
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.
