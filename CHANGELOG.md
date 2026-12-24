@@ -349,6 +349,10 @@ listed under **Changed** or **Removed**.
   steps with rebound spikes shows "—" for the rheobase. It showed
   "undefined µA/cm²". A missing AP summary value, such as a rheobase or a
   half-width that cannot be measured, shows "—" without a unit.
+- A holding level, or the start current of a ramp, given as a whole number (`-70`
+  rather than `-70.0`) gives the same stimulus as the equal float. The fractional
+  levels of Step, Ramp and voltage-clamp Pulse Train protocols were cut to whole
+  numbers, so the results of such protocols change.
 
 ### Security
 
