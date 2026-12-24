@@ -69,6 +69,12 @@ listed under **Changed** or **Removed**.
 - `RheobaseEstimate`: the rheobase with the steps that bracket it, the weakest
   firing step and the strongest silent step below it, and whether the neuron
   fires spontaneously.
+- `estimate_fi_slope()`: the slope (gain) of an F-I curve, from a line fitted
+  to the mean firing rate over the steps that fire throughout, up to the highest
+  rate. It returns an `FISlope` with the slope in Hz/(µA/cm²), the intercept,
+  the range and number of steps fitted and R², and, given a membrane area, the
+  slope in Hz/nA. It returns `None` when fewer than two different currents can
+  be fitted.
 - The `neuroclamp_agent` package, installed with the `agent` extra: tool
   functions that list and describe neuron and protocol presets and run current-
   and voltage-clamp simulations, returning compact JSON-ready summaries.

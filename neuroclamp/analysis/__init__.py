@@ -46,9 +46,11 @@ from .derivatives import compute_dvdt
 from .fi_curve import (
     FIAnalysisResult,
     FIPoint,
+    FISlope,
     RheobaseEstimate,
     analyze_fi,
     compute_fi_point,
+    estimate_fi_slope,
     estimate_rheobase,
 )
 from .gv_curve import (
@@ -141,6 +143,7 @@ __all__ = [
     "density_to_absolute_r_in",
     "detect_spontaneous_firing",
     "double_exp_decay",
+    "estimate_fi_slope",
     "estimate_rheobase",
     "gv_sodium_channel",
     "is_subthreshold",
@@ -160,6 +163,7 @@ __all__ = [
     "ExponentialFit",
     "FIAnalysisResult",
     "FIPoint",
+    "FISlope",
     "HyperpolarizationAnalysisResult",
     "ImpedanceProfile",
     "InactivationAnalysisResult",
