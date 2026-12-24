@@ -352,8 +352,7 @@ listed under **Changed** or **Removed**.
 - A holding level, or the start current of a ramp, given as a whole number (`-70`
   rather than `-70.0`) gives the same stimulus as the equal float. The fractional
   levels of Step, Ramp and voltage-clamp Pulse Train protocols were cut to whole
-  numbers, while `step_levels` reported the requested values, so the results of
-  such protocols change.
+  numbers, so the results of such protocols change.
 
 ### Security
 
