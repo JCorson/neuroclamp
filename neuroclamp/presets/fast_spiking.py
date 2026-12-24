@@ -11,6 +11,7 @@ from neuroclamp.channels import (
 )
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
+    FI_CURVE,
     HYPERPOLARIZATION_STEPS,
     REPETITIVE_FIRING,
 )
@@ -36,6 +37,13 @@ PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
         "min_stimulus": 26.0,
         "max_stimulus": 26.0,
         "stimulus_duration": 180.0,
+    },
+    # The high leak puts the rheobase near 26 µA/cm², so the steps go up to
+    # 50 µA/cm², where the cell fires at about 420 Hz. That covers most of the
+    # 100-500 Hz range of recorded FS interneurons.
+    FI_CURVE: {
+        "max_stimulus": 50.0,
+        "stimulus_step": 5.0,
     },
     # Very low R_in (~0.67 kΩ·cm²) requires large currents for noticeable
     # hyperpolarization.  −20 → −5 µA/cm² gives peaks of −74 to −67 mV.

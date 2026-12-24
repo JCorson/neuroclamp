@@ -13,6 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from neuroclamp.analysis import analyze_fi
 from neuroclamp.clamp_simulations import (
     simulate_current_clamp,
     simulate_voltage_clamp,
@@ -20,6 +21,7 @@ from neuroclamp.clamp_simulations import (
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     DOPAMINERGIC,
+    FI_CURVE,
     PURKINJE,
     REPETITIVE_FIRING,
     STN,
@@ -30,6 +32,8 @@ from neuroclamp.presets import (
     NEURON_PRESETS,
     build_protocol_from_preset,
 )
+from neuroclamp.runs import ClampRun
+from neuroclamp.starting_point import starting_state
 
 # Purkinje is a spontaneous pacemaker — it fires without external current.
 # The "zero-current rest" assumption underlying these three tests does not hold:
@@ -284,6 +288,27 @@ def test_fi_curve_preset(preset_name: str) -> None:
         f"{preset_name}: last F-I sweep ({n_last} APs) should have ≥ first sweep "
         f"({n_first} APs)"
     )
+
+
+@pytest.mark.parametrize("preset_name", NEURON_PRESET_NAMES)
+def test_fi_curve_preset_spans_a_range_of_firing_rates(preset_name: str) -> None:
+    """The F-I Curve steps reach far enough above rheobase to show a curve.
+
+    Args:
+        preset_name: Name of the neuron preset under test.
+    """
+    neuron = NEURON_PRESETS[preset_name]()
+    protocol = build_protocol_from_preset(FI_CURVE, neuron_preset=preset_name)
+    results = simulate_current_clamp(
+        neuron,
+        protocol.stimulus,
+        initial_state=starting_state(neuron),
+    )
+
+    fi = analyze_fi(ClampRun(neuron=neuron, protocol=protocol, results=results))
+
+    rates = [rate for rate in fi.mean_firing_rates if rate is not None]
+    assert len(rates) >= 5, f"{preset_name}: only {len(rates)} steps have a rate"
 
 
 # ---------------------------------------------------------------------------
