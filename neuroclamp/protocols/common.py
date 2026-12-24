@@ -58,7 +58,7 @@ def _generate_step_protocol(
         Array of protocol values
     """
     num_points = _nearest_sample(duration, sampling_frequency) + 1
-    protocol_array = np.full(num_points, baseline)
+    protocol_array = np.full(num_points, baseline, dtype=float)
     step_mask = _window_mask(
         num_points, step_start, step_start + step_duration, sampling_frequency
     )
@@ -93,7 +93,7 @@ def _generate_ramp_protocol(
         Array of protocol values
     """
     num_points = _nearest_sample(duration, sampling_frequency) + 1
-    protocol_array = np.full(num_points, baseline)
+    protocol_array = np.full(num_points, baseline, dtype=float)
     ramp_end = ramp_start + ramp_duration
     first = _nearest_sample(ramp_start, sampling_frequency)
     last = _nearest_sample(ramp_end, sampling_frequency)
@@ -132,7 +132,7 @@ def _generate_pulse_train_protocol(
         Array of protocol values
     """
     num_points = _nearest_sample(duration, sampling_frequency) + 1
-    protocol_array = np.full(num_points, baseline)
+    protocol_array = np.full(num_points, baseline, dtype=float)
     pulse_index = 0
     while True:
         pulse_start = train_start + pulse_index * pulse_interval

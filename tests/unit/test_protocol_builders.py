@@ -1,5 +1,7 @@
 """Tests for neuroclamp.protocols.builders and build_protocol_from_preset."""
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 
@@ -10,6 +12,7 @@ from neuroclamp.presets import (
     PROTOCOL_PRESETS,
     resolve_protocol_preset,
 )
+from neuroclamp.protocols import ClampProtocol
 from neuroclamp.protocols.builders import (
     build_current_protocol,
     build_voltage_protocol,
@@ -63,6 +66,64 @@ def test_voltage_protocol_types(protocol_type: str) -> None:
     ).stimulus
     assert _is_valid_protocol_array(result)
     assert result.shape[0] == 1
+
+
+@pytest.mark.parametrize(
+    ("builder", "protocol_type", "baseline", "whole_number", "levels"),
+    [
+        pytest.param(
+            build_current_protocol,
+            "Step",
+            "holding_current",
+            -1,
+            {"min_stimulus": -2.0, "max_stimulus": -0.4, "stimulus_step": 0.4},
+            id="current-step",
+        ),
+        pytest.param(
+            build_current_protocol,
+            "Ramp",
+            "start_current",
+            0,
+            {"end_current": 2.5},
+            id="current-ramp",
+        ),
+        pytest.param(
+            build_voltage_protocol,
+            "Step",
+            "holding_voltage",
+            -70,
+            {"min_stimulus": -62.5, "max_stimulus": -62.5},
+            id="voltage-step",
+        ),
+        pytest.param(
+            build_voltage_protocol,
+            "Ramp",
+            "holding_voltage",
+            -70,
+            {"start_voltage": -70.5, "end_voltage": 40.25},
+            id="voltage-ramp",
+        ),
+        pytest.param(
+            build_voltage_protocol,
+            "Pulse Train",
+            "holding_voltage",
+            -70,
+            {"pulse_amplitude": 20.5},
+            id="voltage-pulse-train",
+        ),
+    ],
+)
+def test_whole_number_baseline_gives_the_same_stimulus_as_a_float(
+    builder: Callable[..., ClampProtocol],
+    protocol_type: str,
+    baseline: str,
+    whole_number: int,
+    levels: dict[str, float],
+) -> None:
+    """A baseline given as an int keeps the fractional levels of the stimulus."""
+    from_int = builder(protocol_type, **{baseline: whole_number}, **levels)
+    from_float = builder(protocol_type, **{baseline: float(whole_number)}, **levels)
+    np.testing.assert_array_equal(from_int.stimulus, from_float.stimulus)
 
 
 # ---------------------------------------------------------------------------
