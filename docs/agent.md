@@ -67,6 +67,8 @@ On Windows the command is `Scripts\neuroclamp.exe` in the virtual environment
 - Does the thalamic relay neuron fire a rebound burst after hyperpolarization?
 - How does doubling the leak conductance change the input resistance and rheobase
   of the squid giant axon?
+- How does the F-I slope of the thalamic relay neuron compare with that of the
+  cortical pyramidal neuron?
 - Which neuron presets show a membrane resonance, and at what frequency?
 
 ## Tools

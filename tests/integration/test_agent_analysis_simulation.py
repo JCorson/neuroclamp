@@ -21,6 +21,7 @@ from neuroclamp.analysis import (
     analyze_run_bursts,
     analyze_run_sfa,
     analyze_tau_v,
+    estimate_fi_slope,
     estimate_rheobase,
     result_units,
     run_membrane_test,
@@ -122,7 +123,7 @@ def _check(
 
 @pytest.mark.parametrize("neuron", _NEURONS)
 def test_fi_curve_matches_the_library(neuron: str) -> None:
-    """The report holds the library's F-I curve and rheobase.
+    """The report holds the library's F-I curve, rheobase and slope.
 
     Args:
         neuron: Neuron preset name.
@@ -136,6 +137,22 @@ def test_fi_curve_matches_the_library(neuron: str) -> None:
     assert report["rheobase"] == library_jsonable(estimate_rheobase(fi))
     assert report["units"]["fi"]["points"]["mean_firing_rate"] == "Hz"
     assert "rheobase" in report["units"]
+    slope = estimate_fi_slope(fi, area_cm2=run.neuron.area_cm2)
+    assert report["slope"] == library_jsonable(slope)
+    assert report["units"]["slope"]["slope"] == "Hz/(µA/cm²)"
+
+
+def test_fi_curve_without_enough_firing_steps_has_no_slope() -> None:
+    """A family that never fires reports a null slope, not an error."""
+    run_id, _ = _stored(
+        run_current_clamp(
+            SQUID_GIANT_AXON, FI_CURVE, max_stimulus=1.0, stimulus_step=0.5
+        )
+    )
+    report = to_jsonable(fi_curve(run_id))
+    assert report["ok"]
+    assert report["rheobase"]["rheobase"] is None
+    assert report["slope"] is None
 
 
 @pytest.mark.parametrize("neuron", _NEURONS)

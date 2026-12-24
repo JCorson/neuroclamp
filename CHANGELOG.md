@@ -84,7 +84,7 @@ listed under **Changed** or **Removed**.
   an overridable parameter names its unit in its own entry. Field names carry
   no units, and NaN and infinite values become `null`. A voltage-clamp run
   whose current is not finite returns a `simulation_failed` error.
-- Agent analysis tools in `neuroclamp_agent`: `fi_curve` (with the rheobase),
+- Agent analysis tools in `neuroclamp_agent`: `fi_curve` (with the rheobase and slope),
   `hyperpolarization`, `iv_curve`, `gv_curve`, `inactivation` and
   `tau_v` analyze a stored run by its ID and return the library's result with a
   `"units"` block. A run the analysis cannot use gives an `incompatible_run`
