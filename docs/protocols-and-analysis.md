@@ -258,7 +258,9 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   `upstroke_start_time` is the first time dV/dt reaches `dvdt_threshold`, which
   is earlier when the edge of a current step comes first. Low-pass filter a
   noisy recording before measuring thresholds: noise of 0.1 mV (SD) at 40 kHz
-  can move them by more than 5 mV.
+  can move them by more than 5 mV. Very strong currents, and currents that
+  switch off around the upstroke, can also shift the threshold; see `analyze_aps`
+  in the API reference.
 - **F-I curves** — `analyze_fi` builds a firing-rate-vs-current curve from a run
   (see [Analyzing a run](#analyzing-a-run)); `estimate_rheobase` brackets the
   firing threshold; `estimate_fi_slope` fits the slope (gain);
