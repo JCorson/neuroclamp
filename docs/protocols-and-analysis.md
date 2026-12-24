@@ -372,8 +372,9 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   exponential to the response. It takes a neuron rather than a run, so it works
   for a cell that fires spontaneously. The web app and the agent's
   `membrane_test` tool report the same measurement. It raises `ValueError` when
-  the neuron has no leak conductance, or one too weak to measure, and when the
-  time constant is shorter than the simulation's 0.025 ms sample interval. For
+  the neuron has no leak conductance, or one too weak to measure, when the
+  time constant is shorter than the simulation's 0.025 ms sample interval, and
+  when the leak potential is at the simulator's voltage limits (±150 mV). For
   the full model's response to a step, voltage-gated channels included, use
   `analyze_hyperpolarization(run)`.
 

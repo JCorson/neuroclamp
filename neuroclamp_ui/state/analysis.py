@@ -85,8 +85,9 @@ class AnalysisState(rx.State):
         """Return True when the membrane test has been run at least once.
 
         Uses ``mt_neuron_fingerprint`` as the sentinel: it is set unconditionally
-        at the end of ``run_membrane_test`` (even when the fit fails and values
-        are em-dashes), making it a more robust indicator than ``mt_input_resistance``.
+        at the end of ``run_membrane_test`` (even when the membrane cannot
+        be measured and the values are em-dashes), making it a more robust
+        indicator than ``mt_input_resistance``.
         """
         return self.mt_neuron_fingerprint != ""
 

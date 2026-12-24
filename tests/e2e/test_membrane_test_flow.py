@@ -15,10 +15,10 @@ async def _run_membrane_test(tree: StateTree) -> None:
         await SimulationState.run_membrane_test.fn(BackgroundSelf(tree.sim))
 
 
-async def test_membrane_test_shows_dashes_for_a_neuron_without_leak(
+async def test_membrane_test_shows_dashes_only_without_leak(
     state_tree: StateTree,
 ) -> None:
-    """Removing the leak replaces the measured values with dashes.
+    """Removing the leak shows dashes, and restoring it the measured values.
 
     Args:
         state_tree: Fresh state tree.
@@ -37,3 +37,8 @@ async def test_membrane_test_shows_dashes_for_a_neuron_without_leak(
     assert analysis.mt_input_resistance == "—"
     assert analysis.mt_time_constant == "—"
     assert analysis.mt_membrane_capacitance == "—"
+
+    state_tree.neuron.kl_g_max = 0.5
+    await _run_membrane_test(state_tree)
+    assert analysis.mt_time_constant == "2.00"
+    assert analysis.mt_membrane_capacitance == "1.00"

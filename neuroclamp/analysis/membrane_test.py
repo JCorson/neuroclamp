@@ -31,6 +31,7 @@ import dataclasses
 import numpy as np
 from scipy.optimize import curve_fit
 
+from neuroclamp._spec import _V_CLAMP_MAX, _V_CLAMP_MIN
 from neuroclamp.analysis.passive_properties import (
     PassiveProperties,
     density_to_absolute_c_m,
@@ -45,8 +46,8 @@ from neuroclamp.protocols.clamp_protocol import CurrentStepProtocol
 #: The step charges a membrane by at most I·t/C_m, so within 250 ms this
 #: current moves even a 0.1 µF/cm² membrane by no more than 12.5 mV.  The
 #: voltage therefore stays clear of the simulator's voltage limits however weak
-#: the leak is.  The simulation has no noise, so a small response is measured
-#: as accurately as a large one.
+#: the leak is, unless E_L itself lies close to one.  The simulation has no
+#: noise, so a small response is measured as accurately as a large one.
 MEMBRANE_TEST_CURRENT: float = -0.005
 
 #: Duration of the pre-stimulus baseline period in ms.
@@ -94,9 +95,11 @@ def run_membrane_test(neuron: Neuron) -> PassiveProperties:
     configured membrane parameters.
 
     R_in and τ_m come from one fit of ``V(t) = E_L + I·R_in·(1 - exp(-t/τ_m))``
-    to the whole step, and C_m is τ_m / R_in.  This is exact for a passive
-    membrane.  Taking R_in from the fit, rather than from the voltage at the
-    end of the step, keeps it right for a membrane too slow to settle.
+    to the whole step, and C_m is τ_m / R_in.  The model is exact for a
+    passive membrane; only a τ_m close to the simulation's sample interval is
+    less accurate (2% high when equal to it).  Taking R_in from the fit, rather
+    than from the voltage at the end of the step, keeps it right for a membrane
+    too slow to settle.
 
     When ``neuron.area_cm2`` is set, the returned :class:`PassiveProperties`
     carries absolute MΩ / pF counterparts alongside the per-area density
@@ -112,10 +115,11 @@ def run_membrane_test(neuron: Neuron) -> PassiveProperties:
         The passive properties of the neuron's membrane.
 
     Raises:
-        ValueError: If the neuron has no leak conductance, or one too weak to
-            tell from none within the step: its input resistance is then
-            unbounded. Also if τ_m = C_m / Σ g_max is shorter than the
-            simulation's sample interval, which cannot resolve it.
+        ValueError: If the neuron has no leak conductance, which leaves its
+            input resistance unbounded, or one so weak that the fit does not
+            converge; if τ_m = C_m / Σ g_max is shorter than the simulation's
+            sample interval, which cannot resolve it; or if E_L is so extreme
+            that the voltage reaches the simulator's limits.
     """
     # Effective leak equilibrium: weighted average of each passive channel's
     # reversal potential.  This is the zero-current voltage of the passive
@@ -130,7 +134,7 @@ def run_membrane_test(neuron: Neuron) -> PassiveProperties:
     sample_interval = 1000.0 / SIM_SAMPLING_FREQ
     if neuron.C_m / g_total < sample_interval:
         raise ValueError(
-            f"The membrane time constant, {neuron.C_m / g_total:.2g} ms, is shorter "
+            f"The membrane time constant, {neuron.C_m / g_total:.3g} ms, is shorter "
             f"than the simulation's {sample_interval:g} ms sample interval, so the "
             "membrane test cannot measure it."
         )
@@ -142,7 +146,11 @@ def run_membrane_test(neuron: Neuron) -> PassiveProperties:
     # Passive-only neuron: only ungated channels survive.  Equivalent to
     # pharmacological channel block in a real experiment — guarantees a pure RC
     # circuit regardless of which gated channels the original neuron carried.
-    passive_neuron = dataclasses.replace(neuron, channels=passive_channels, v_rest=e_l)
+    # Without calcium dynamics [Ca²⁺]_i stays at Ca_in, so the reversal potential
+    # of an ungated Ca²⁺ channel holds still during the step.
+    passive_neuron = dataclasses.replace(
+        neuron, channels=passive_channels, v_rest=e_l, calcium_dynamics=None
+    )
 
     protocol = CurrentStepProtocol(
         sampling_frequency=SIM_SAMPLING_FREQ,
@@ -154,12 +162,19 @@ def run_membrane_test(neuron: Neuron) -> PassiveProperties:
         stimulus_step=0.0,
     )
     sweep = simulate_current_clamp(passive_neuron, protocol.stimulus)[0]
+    voltage = sweep["voltage"]
+    if voltage.min() <= _V_CLAMP_MIN or voltage.max() >= _V_CLAMP_MAX:
+        raise ValueError(
+            f"The leak reversal potential, {e_l:.1f} mV, is too close to the "
+            f"simulator's voltage limits ({_V_CLAMP_MIN:g} to {_V_CLAMP_MAX:g} mV) "
+            "for the membrane test."
+        )
     start_ms, end_ms = protocol.stimulus_window_ms
     time = protocol.time_ms
     in_step = (time >= start_ms) & (time < end_ms)
     # Dividing by the current first gives the fit values of order R_in, so the
     # optimizer's absolute tolerances do not depend on the size of the step.
-    response = (sweep["voltage"][in_step] - e_l) / MEMBRANE_TEST_CURRENT
+    response = (voltage[in_step] - e_l) / MEMBRANE_TEST_CURRENT
     try:
         (r_in, tau), _ = curve_fit(
             _step_response,
@@ -169,10 +184,11 @@ def run_membrane_test(neuron: Neuron) -> PassiveProperties:
             bounds=(0.0, np.inf),
         )
     except RuntimeError as exc:
-        # The optimizer gives up only on a response with no visible curvature.
+        # Happens only when τ_m is millions of times the step, so that the
+        # response is almost a straight line.
         raise ValueError(
             "The neuron's leak conductance is too weak for the membrane test to "
-            "measure: the voltage does not bend toward a steady state in the step."
+            "measure: its time constant is far longer than the test step."
         ) from exc
     r_in, tau = float(r_in), float(tau)
     c_m = tau / r_in

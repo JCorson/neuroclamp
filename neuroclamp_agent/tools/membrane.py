@@ -145,7 +145,8 @@ def membrane_test(run_id: str) -> AnalysisReport[PassiveProperties] | ToolError:
             f"The run's protocol blocked {blocked}; run membrane_test on a run "
             "without that block."
             if blocked
-            else "Run the neuron with a different leak conductance."
+            else "Run the neuron with a different leak conductance, membrane "
+            "capacitance or ion concentrations, whichever the reason names."
         )
         return ToolError("incompatible_run", f"{exc}  {remedy}")
     notes = list(record.summary.notes)

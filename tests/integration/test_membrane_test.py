@@ -18,6 +18,10 @@ from neuroclamp.analysis.membrane_test import (
     MEMBRANE_TEST_STEP_MS,
     run_membrane_test,
 )
+from neuroclamp.calcium import CalciumDynamics
+from neuroclamp.channels import make_k_leak_channel, make_na_leak_channel
+from neuroclamp.channels.base import IonChannel, IonSpecies, NernstSpec
+from neuroclamp.constants import STN
 from neuroclamp.neuron import Neuron
 
 
@@ -87,6 +91,56 @@ def test_membrane_test_refuses_a_time_constant_below_the_sample_interval(
         run_membrane_test(_with_passive(hh_model, 100.0, 0.1))
 
 
+def test_membrane_test_measures_a_fast_membrane(hh_model: Neuron) -> None:
+    """A time constant of two sample intervals is still measured closely."""
+    props = run_membrane_test(_with_passive(hh_model, 2.0 / 0.3, 0.1))
+    assert props.time_constant == pytest.approx(0.05, rel=5e-3)
+    assert props.input_resistance == pytest.approx(0.5, rel=1e-5)
+
+
+@pytest.mark.parametrize(("k_in", "g_kl"), [(270.0, 0.002), (300.0, 0.04)])
+def test_membrane_test_refuses_a_leak_potential_at_the_voltage_limit(
+    k_in: float, g_kl: float
+) -> None:
+    """A voltage held by the simulator's limit is refused, not fitted.
+
+    STN has only a K⁺ leak, so an extreme K⁺ gradient puts E_L just above
+    -150 mV, where the step reaches the limit, or below it.
+
+    Args:
+        k_in: Intracellular K⁺ concentration in mM.
+        g_kl: K⁺ leak conductance in mS/cm².
+    """
+    neuron = neuroclamp.NEURON_PRESETS[STN]()
+    channels = tuple(
+        ch if ch.gating_variables else dataclasses.replace(ch, g_max=g_kl)
+        for ch in neuron.channels
+    )
+    neuron = dataclasses.replace(neuron, channels=channels, K_in=k_in, K_out=1.0)
+    with pytest.raises(ValueError, match="voltage limits"):
+        run_membrane_test(neuron)
+
+
+def test_membrane_test_holds_calcium_still_for_an_ungated_calcium_channel() -> None:
+    """Calcium dynamics do not shift the leak potential during the test."""
+    neuron = Neuron(
+        channels=(
+            make_k_leak_channel(g_max=0.1),
+            IonChannel(
+                name="Ca leak",
+                g_max=0.01,
+                gating_variables=(),
+                reversal_spec=NernstSpec(IonSpecies.CALCIUM),
+                carries_calcium=True,
+            ),
+        ),
+        calcium_dynamics=CalciumDynamics(),
+    )
+    props = run_membrane_test(neuron)
+    assert props.input_resistance == pytest.approx(1.0 / 0.11, rel=1e-5)
+    assert props.membrane_capacitance == pytest.approx(1.0, rel=1e-5)
+
+
 def test_membrane_test_sensitive_to_g_leak() -> None:
     """Changing total leak conductance produces the expected change in R_in.
 
@@ -94,8 +148,6 @@ def test_membrane_test_sensitive_to_g_leak() -> None:
     R_in = 1/(g_NaL+g_KL) exactly.  This test verifies the relationship holds
     and that R_in matches the analytical expectation.
     """
-    from neuroclamp.channels import make_k_leak_channel, make_na_leak_channel
-
     neuron_low_gl = Neuron(
         channels=(
             make_na_leak_channel(g_max=0.027),

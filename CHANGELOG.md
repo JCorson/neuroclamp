@@ -79,9 +79,10 @@ listed under **Changed** or **Removed**.
   no units, and NaN and infinite values become `null`. A voltage-clamp run
   whose current is not finite returns a `simulation_failed` error.
 - Agent analysis tools in `neuroclamp_agent`: `fi_curve` (with the rheobase),
-  `hyperpolarization`, `iv_curve`, `gv_curve`, `inactivation` and `tau_v` analyze a stored run by its ID and return the
-  library's result with a `"units"` block. A run the analysis cannot use gives
-  an `incompatible_run` error that lists protocol presets that suit it.
+  `hyperpolarization`, `iv_curve`, `gv_curve`, `inactivation` and
+  `tau_v` analyze a stored run by its ID and return the library's result with a
+  `"units"` block. A run the analysis cannot use gives an `incompatible_run`
+  error that lists protocol presets that suit it.
 - Agent spike tools in `neuroclamp_agent`: `ap_metrics`, `sfa` and
   `burst_metrics` analyze the spikes of a stored current-clamp run. They return
   counts and means over every spike, and list the first spikes, intervals or
@@ -149,8 +150,9 @@ listed under **Changed** or **Removed**.
   spike is never a burst.
 - **Breaking:** `run_membrane_test()` returns `PassiveProperties`, never `None`,
   and raises `ValueError` when it cannot measure the membrane: the neuron has no
-  leak conductance or one too weak to measure, or its time constant is shorter
-  than the 0.025 ms sample interval. The web app shows "—" for such a neuron.
+  leak conductance or one too weak to measure, its time constant is shorter
+  than the 0.025 ms sample interval, or its leak potential is at the simulator's
+  voltage limits (±150 mV). The web app shows "—" for such a neuron.
 - `MEMBRANE_TEST_CURRENT` is -0.005 µA/cm². It was -0.5, which could drive a
   neuron with a weak leak to the simulator's voltage limit.
 - **Breaking:** the voltage-clamp analyses take a `ClampRun` and read the step
