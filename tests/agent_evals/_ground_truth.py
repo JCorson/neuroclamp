@@ -221,7 +221,8 @@ def fires_until_end(neuron: Neuron, current: float) -> bool:
 
     Returns:
         Whether the neuron fires repeatedly and the silence after the last
-        spike is at most twice the longest interval between spikes.
+        spike is at most twice the longest interval between spikes. Spikes that
+        depolarization keeps from reaching 0 mV do not count.
     """
     times = spike_times(run_step(neuron, current, post=0.0))
     if len(times) < 2:
@@ -334,6 +335,9 @@ def follows_pulses(
         Whether there is exactly one spike between the start of each pulse and
         the start of the next. A last pulse without a full interval after it is
         left out.
+
+    Raises:
+        ValueError: If no pulse has a full interval after it.
     """
     interval = 1000.0 / frequency
     run = run_current(
@@ -351,6 +355,8 @@ def follows_pulses(
     edges = np.append(starts, starts[-1] + interval)
     if edges[-1] > time[-1] + 0.1:
         edges = edges[:-1]
+    if len(edges) < 2:
+        raise ValueError(f"the train is too short for {frequency} Hz")
     spikes_per_pulse, _ = np.histogram(spike_times(run), bins=edges)
     return bool(np.all(spikes_per_pulse == 1))
 

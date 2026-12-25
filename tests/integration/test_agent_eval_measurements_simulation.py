@@ -210,6 +210,10 @@ _NO_SODIUM = {"g_Na": 0.0, "g_NaP": 0.0}
         (lambda: gt.sag_ratio(gt.preset_neuron(_PURKINJE), -1.0), "spikes"),
         (lambda: gt.rheobase(gt.preset_neuron(_SQUID), 1.0), "no rheobase"),
         (
+            lambda: gt.follows_pulses(gt.preset_neuron(_SQUID), 0.5, 1.0, 4.0),
+            "too short",
+        ),
+        (
             lambda: gt.peak_inward_voltage(
                 gt.preset_neuron(_PYRAMIDAL, **_NO_SODIUM), -70.0
             ),
@@ -227,6 +231,7 @@ _NO_SODIUM = {"g_Na": 0.0, "g_NaP": 0.0}
         "rebound",
         "sag",
         "rheobase",
+        "pulses",
         "peak-inward",
     ],
 )
