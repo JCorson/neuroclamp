@@ -12,6 +12,31 @@ listed under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+This release lets AI agents run experiments, and reworks the Python API around
+a record of each run.
+
+- **Agent tools:** `neuroclamp mcp`, installed with the `agent` extra, serves
+  neuroclamp's presets, simulations and analyses to AI agents such as Claude Code
+  over the Model Context Protocol.
+- **New in the analyses and the app:** the F-I slope, the sag ratio, and a holding
+  current for current-clamp steps.
+- **More accurate spike measurements:** very fast firing is counted in full, and
+  the threshold under strong currents is measured at the spike's own upstroke, so
+  some spike counts, firing rates, thresholds and widths change.
+- **Upgrading Python code from 0.2:** most scripts need changes.
+  - The protocol builders return a record; its `stimulus` is the array they
+    returned before.
+  - `simulate_current_clamp()` and `simulate_voltage_clamp()` run single sweeps
+    and families of sweeps, and replace the batch and from-state functions.
+  - The F-I, sag, impedance, I-V, G-V, inactivation and τ-V analyses take a
+    `ClampRun`.
+  - The waveform generators, `analyze_passive_properties()`, `analyze_sfa()`, the
+    Python integrator and the `backend` argument are removed.
+
+  Entries marked **Breaking:** below give the details.
+
 ### Added
 
 - Protocol records: one frozen class per protocol type (`CurrentStepProtocol`,
@@ -785,6 +810,7 @@ conductance-based (Hodgkin-Huxley) neuron models. It ships as a Python library
 - A library documentation site covering the presets, protocols, and analysis,
   with a generated API reference.
 
-[Unreleased]: https://github.com/JCorson/neuroclamp/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/JCorson/neuroclamp/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/JCorson/neuroclamp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/JCorson/neuroclamp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/JCorson/neuroclamp/releases/tag/v0.1.0
