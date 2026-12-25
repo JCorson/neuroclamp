@@ -3,8 +3,10 @@
 The functions use ``neuroclamp`` directly, never ``neuroclamp_agent``, so a
 fault in the agent's tools cannot also be in the truth. Where a definition is
 simple enough, they read spike times, voltages or currents from the simulation
-instead of calling the library analysis that a tool wraps. Runs start from the
-neuron's resting state under the holding current, as the agent's runs do.
+instead of calling the library analysis that a tool wraps. Current-clamp runs
+start from the neuron's resting state under the holding current, as the agent's
+runs do. A measurement that is not defined for a neuron raises ``ValueError``,
+so that a preset change cannot turn it into a misleading truth.
 """
 
 from __future__ import annotations
@@ -19,7 +21,6 @@ from neuroclamp import (
     ClampRun,
     Neuron,
     analyze_fi,
-    analyze_impedance,
     analyze_inactivation,
     analyze_run_aps,
     build_current_protocol,
@@ -31,6 +32,7 @@ from neuroclamp import (
     simulate_voltage_clamp,
     starting_state,
 )
+from neuroclamp.constants import SIM_SAMPLING_FREQ
 
 #: Baseline before a current step, in ms.
 _PRE_MS = 50.0
@@ -74,8 +76,11 @@ def conductance(name: str, channel: str) -> float:
 
     Returns:
         The conductance in mS/cm².
+
+    Raises:
+        KeyError: If the preset has no such channel.
     """
-    return next(c.g_max for c in NEURON_PRESETS[name]().channels if c.name == channel)
+    return {c.name: c.g_max for c in NEURON_PRESETS[name]().channels}[channel]
 
 
 def passive_resistance(neuron: Neuron) -> float:
@@ -199,8 +204,8 @@ def spontaneous_rate(neuron: Neuron) -> float:
         neuron: The neuron.
 
     Returns:
-        The mean rate in Hz from 1 s to 5 s, after the onset has settled; 0 if
-        there are fewer than two spikes.
+        The mean rate in Hz over the last 4 s of a 5 s recording, after the
+        onset has settled; 0 if there are fewer than two spikes.
     """
     times = spike_times(run_step(neuron, 0.0, duration=5000.0, post=0.0))
     times = times[times >= 1000.0]
@@ -215,25 +220,34 @@ def fires_until_end(neuron: Neuron, current: float) -> bool:
         current: Step amplitude in µA/cm².
 
     Returns:
-        Whether there is a spike in the last 50 ms of the step.
+        Whether the neuron fires repeatedly and the silence after the last
+        spike is at most twice the longest interval between spikes.
     """
-    times = spike_times(run_step(neuron, current))
-    end = _PRE_MS + 500.0
-    return bool(np.any((times > end - 50.0) & (times <= end)))
+    times = spike_times(run_step(neuron, current, post=0.0))
+    if len(times) < 2:
+        return False
+    return bool(_PRE_MS + 500.0 - times[-1] <= 2.0 * np.diff(times).max())
 
 
 def rebound_spikes(neuron: Neuron, current: float) -> int:
     """Count the spikes in the 100 ms after a 500 ms hyperpolarizing step.
 
     Args:
-        neuron: A neuron that is silent at rest.
+        neuron: The neuron.
         current: Step amplitude in µA/cm², negative.
 
     Returns:
         The number of spikes.
+
+    Raises:
+        ValueError: If the neuron fires before the step ends, since later spikes
+            may then not be a rebound.
     """
     times = spike_times(run_step(neuron, current, post=100.0))
-    return int(np.sum(times > _PRE_MS + 500.0))
+    after = times > _PRE_MS + 500.0
+    if not after.all():
+        raise ValueError("the neuron fires before the step ends")
+    return len(times)
 
 
 def sag_ratio(neuron: Neuron, current: float, holding: float = 0.0) -> float:
@@ -269,11 +283,19 @@ def steady_resistance(neuron: Neuron, current: float) -> float:
         current: Step amplitude in µA/cm².
 
     Returns:
-        The voltage change divided by the current, in kΩ·cm².
+        The voltage change divided by the current, in kΩ·cm², where the voltage
+        is averaged over the last 50 ms of the step.
+
+    Raises:
+        ValueError: If the neuron fires before or during the step.
     """
     run = run_step(neuron, current, duration=1000.0, post=0.0)
+    if len(spike_times(run)):
+        raise ValueError("spikes distort the resistance")
     time, voltage = run.results["time"][0], run.results["voltage"][0]
-    return float((voltage[-2] - voltage[time < _PRE_MS - 1.0][-1]) / current)
+    baseline = voltage[time < _PRE_MS - 1.0][-1]
+    steady = voltage[time > _PRE_MS + 950.0].mean()
+    return float((steady - baseline) / current)
 
 
 def adaptation_index(neuron: Neuron, current: float) -> float:
@@ -285,8 +307,15 @@ def adaptation_index(neuron: Neuron, current: float) -> float:
 
     Returns:
         (first - last) / first instantaneous firing rate.
+
+    Raises:
+        ValueError: If there are fewer than three spikes, so that the first and
+            last intervals are not distinct.
     """
-    intervals = np.diff(spike_times(run_step(neuron, current)))
+    times = spike_times(run_step(neuron, current, post=0.0))
+    if len(times) < 3:
+        raise ValueError(f"only {len(times)} spikes at {current} µA/cm²")
+    intervals = np.diff(times)
     return float(1.0 - intervals[0] / intervals[-1])
 
 
@@ -302,21 +331,28 @@ def follows_pulses(
         frequency: Pulse frequency in Hz.
 
     Returns:
-        Whether there are as many spikes as pulses.
+        Whether there is exactly one spike between the start of each pulse and
+        the start of the next. A last pulse without a full interval after it is
+        left out.
     """
+    interval = 1000.0 / frequency
     run = run_current(
         neuron,
         "Pulse Train",
         pulse_amplitude=amplitude,
         pulse_width=width,
-        pulse_interval=1000.0 / frequency,
+        pulse_interval=interval,
         pre_stimulus_duration=_PRE_MS,
         stimulus_duration=200.0,
-        post_stimulus_duration=20.0,
+        post_stimulus_duration=0.0,
     )
-    stimulus = run.protocol.stimulus[0]
-    pulses = int(np.sum((stimulus[:-1] <= 0) & (stimulus[1:] > 0)))
-    return len(spike_times(run)) == pulses
+    stimulus, time = run.protocol.stimulus[0], run.protocol.time_ms
+    starts = time[1:][(stimulus[:-1] <= 0) & (stimulus[1:] > 0)]
+    edges = np.append(starts, starts[-1] + interval)
+    if edges[-1] > time[-1] + 0.1:
+        edges = edges[:-1]
+    spikes_per_pulse, _ = np.histogram(spike_times(run), bins=edges)
+    return bool(np.all(spikes_per_pulse == 1))
 
 
 def half_width(neuron: Neuron, current: float) -> float:
@@ -346,15 +382,19 @@ def narrowest_spike() -> str:
 
     Returns:
         The name of the neuron preset.
+
+    Raises:
+        ValueError: If a preset has no measurable half-width.
     """
     widths = {}
     for name in NEURON_PRESETS:
         neuron = preset_neuron(name)
         protocol = build_protocol_from_preset("Repetitive Firing", name)
-        results = simulate_current_clamp(
-            neuron, protocol.stimulus, initial_state=starting_state(neuron)
+        state = starting_state(neuron)
+        results = simulate_current_clamp(neuron, protocol.stimulus, initial_state=state)
+        run = ClampRun(
+            neuron=neuron, protocol=protocol, results=results, initial_state=state
         )
-        run = ClampRun(neuron=neuron, protocol=protocol, results=results)
         width = analyze_run_aps(run).mean_half_width
         if width is None:
             raise ValueError(f"{name} has no measurable half-width")
@@ -395,57 +435,60 @@ def fi_slope(neuron: Neuron, lowest: float, highest: float, step: float) -> floa
 def resonance_frequency(neuron: Neuron, amplitude: float) -> float:
     """Return the frequency at which the subthreshold impedance peaks.
 
+    Each frequency is measured with its own sinusoid around zero current, after
+    1 s in which the response settles.
+
     Args:
         neuron: The neuron.
-        amplitude: Amplitude of a 5 s chirp from 0.5 to 50 Hz in µA/cm².
+        amplitude: Amplitude of the sinusoids in µA/cm².
 
     Returns:
-        The frequency in Hz.
+        The frequency in Hz, from sinusoids of 1 to 20 Hz in steps of 1 Hz.
 
     Raises:
-        ValueError: If the impedance has no resonance peak.
+        ValueError: If the neuron fires, or if the impedance has no peak
+            between the lowest and the highest frequency.
     """
-    run = run_current(
-        neuron,
-        "Chirp",
-        dc_offset=0.0,
-        amplitude=amplitude,
-        start_frequency=0.5,
-        end_frequency=50.0,
-        pre_stimulus_duration=0.0,
-        stimulus_duration=5000.0,
-        post_stimulus_duration=0.0,
-    )
-    frequency = analyze_impedance(run).resonance_frequency
-    if frequency is None:
+    frequencies = np.arange(1.0, 21.0)
+    time = np.arange(0.0, 2.0, 1.0 / SIM_SAMPLING_FREQ)
+    phase = 2.0 * np.pi * frequencies[:, np.newaxis] * time
+    voltage = simulate_current_clamp(
+        neuron, amplitude * np.sin(phase), initial_state=starting_state(neuron)
+    )["voltage"]
+    if voltage.max() > 0.0:
+        raise ValueError("the neuron fires")
+    # One second holds a whole number of cycles of every frequency.
+    settled = time >= 1.0
+    response = voltage[:, settled] * np.exp(-1j * phase[:, settled])
+    best = int(np.argmax(np.abs(response.mean(axis=1))))
+    if best in (0, len(frequencies) - 1):
         raise ValueError("no resonance")
-    return frequency
+    return float(frequencies[best])
 
 
-def inactivation_midpoint(name: str) -> float:
+def inactivation_midpoint(neuron: Neuron, preset: str) -> float:
     """Return the midpoint of steady-state Na⁺ inactivation.
 
     Args:
-        name: Key in :data:`neuroclamp.NEURON_PRESETS`.
+        neuron: The neuron.
+        preset: The neuron preset whose adjustments the protocol uses.
 
     Returns:
         The V½ in mV of a Boltzmann fit to prepulses 5 mV apart.
 
     Raises:
-        ValueError: If the fit fails.
+        ValueError: If the fit does not converge.
     """
-    neuron = preset_neuron(name)
     params = resolve_protocol_preset(
-        "Steady-State Inactivation", name, stimulus_step=5.0
+        "Steady-State Inactivation", preset, stimulus_step=5.0
     )
     del params["clamp_mode"]
     protocol = build_voltage_protocol(params.pop("protocol_type"), **params)
     results = simulate_voltage_clamp(neuron, protocol.stimulus)
-    fit = analyze_inactivation(
-        ClampRun(neuron=neuron, protocol=protocol, results=results)
-    ).boltzmann
-    if fit is None:
-        raise ValueError("no Boltzmann fit")
+    run = ClampRun(neuron=neuron, protocol=protocol, results=results)
+    fit = analyze_inactivation(run).boltzmann
+    if not fit.converged:
+        raise ValueError("the Boltzmann fit did not converge")
     return fit.v_half
 
 
@@ -458,6 +501,9 @@ def peak_inward_voltage(neuron: Neuron, holding: float) -> float:
 
     Returns:
         The voltage in mV, from 20 ms steps 1 mV apart between -60 and 40 mV.
+
+    Raises:
+        ValueError: If the current has no inward peak in that range.
     """
     protocol = build_voltage_protocol(
         "Step",
@@ -471,4 +517,8 @@ def peak_inward_voltage(neuron: Neuron, holding: float) -> float:
     )
     current = simulate_voltage_clamp(neuron, protocol.stimulus)["Itotal"]
     during_step = current[:, protocol.time_ms > 5.0]
-    return -60.0 + float(np.argmin(during_step.min(axis=1)))
+    peaks = during_step.min(axis=1)
+    largest = int(np.argmin(peaks))
+    if peaks[largest] >= 0 or largest in (0, len(peaks) - 1):
+        raise ValueError("no inward current peak between -60 and 40 mV")
+    return -60.0 + float(largest)
