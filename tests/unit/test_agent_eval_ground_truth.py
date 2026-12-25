@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.agent_evals._ground_truth import preset_neuron
+from tests.agent_evals._ground_truth import conductance, preset_neuron
 
 _FAST_SPIKING = "Fast-Spiking Interneuron"
 
@@ -24,3 +24,5 @@ def test_preset_neuron_rejects_unknown_channel() -> None:
     """A misspelled channel is an error, not an unchanged neuron."""
     with pytest.raises(KeyError, match="Kleak"):
         preset_neuron(_FAST_SPIKING, g_Kleak=0.5)
+    with pytest.raises(KeyError, match="Kleak"):
+        conductance(_FAST_SPIKING, "Kleak")

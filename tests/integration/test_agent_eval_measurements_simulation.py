@@ -1,10 +1,14 @@
 """Tests that check the agent eval measurements against the library's analyses."""
 
+from collections.abc import Callable
+
+import numpy as np
 import pytest
 
 from neuroclamp import (
     ClampRun,
     analyze_hyperpolarization,
+    analyze_impedance,
     analyze_iv,
     analyze_run_aps,
     analyze_run_sfa,
@@ -38,12 +42,6 @@ def test_rheobase_separates_silent_from_firing_steps() -> None:
     for current, fires in ((rheobase, True), (rheobase - 0.02, False)):
         aps = analyze_run_aps(gt.run_step(neuron, current))
         assert (aps.per_sweep[0].spike_count > 0) is fires
-
-
-def test_rheobase_needs_a_sufficient_current() -> None:
-    """A bracket that does not contain the rheobase is an error."""
-    with pytest.raises(ValueError, match="no rheobase"):
-        gt.rheobase(gt.preset_neuron(_SQUID), 1.0)
 
 
 def test_spike_times_match_the_detected_spikes() -> None:
@@ -99,12 +97,6 @@ def test_sag_and_rebound_match_the_analysis(
         assert gt.rebound_spikes(neuron, current) == point.rebound_spike_count
 
 
-def test_sag_ratio_rejects_a_firing_neuron() -> None:
-    """Spikes would distort the baseline and the steady state."""
-    with pytest.raises(ValueError, match="spikes"):
-        gt.sag_ratio(gt.preset_neuron(_PURKINJE), -1.0)
-
-
 def test_adaptation_index_matches_the_analysis() -> None:
     """The index from zero crossings agrees with the library's."""
     neuron = gt.preset_neuron(_CA1)
@@ -147,19 +139,105 @@ def test_follows_pulses_depends_on_frequency() -> None:
     assert not gt.follows_pulses(neuron, 60.0, 1.0, 400.0)
 
 
-def test_library_measurements_are_physiological() -> None:
-    """Measurements that use a library analysis run and give plausible values."""
+def test_fi_slope_matches_the_rates_from_spike_times() -> None:
+    """The slope agrees with a line through independently counted rates."""
+    neuron = gt.preset_neuron(_CA1)
+    steps = np.arange(10.0, 31.0, 5.0)
+    rates = [
+        1000.0 / np.diff(gt.spike_times(gt.run_step(neuron, step))).mean()
+        for step in steps
+    ]
+    slope = np.polyfit(steps, rates, 1)[0]
+    assert gt.fi_slope(neuron, 10.0, 30.0, 5.0) == pytest.approx(slope, rel=0.02)
+
+
+def test_resonance_frequency_matches_a_chirp() -> None:
+    """Sinusoids and a slow chirp find the same broad impedance peak."""
+    neuron = gt.preset_neuron(_CA1)
+    chirp = gt.run_current(
+        neuron,
+        "Chirp",
+        dc_offset=0.0,
+        amplitude=0.1,
+        start_frequency=0.5,
+        end_frequency=30.0,
+        pre_stimulus_duration=0.0,
+        stimulus_duration=8000.0,
+        post_stimulus_duration=0.0,
+    )
+    measured = gt.resonance_frequency(neuron, 0.1)
+    expected = analyze_impedance(chirp).resonance_frequency
+    assert measured == pytest.approx(expected, abs=2.0)
+
+
+def test_half_width_measures_every_preset() -> None:
+    """The narrowest spike belongs to the preset with the smallest half-width."""
     assert 0.1 < gt.half_width(gt.preset_neuron(_FAST_SPIKING), 30.0) < 1.0
-    assert gt.fi_slope(gt.preset_neuron(_CA1), 10.0, 30.0, 5.0) > 0
-    assert 2.0 < gt.resonance_frequency(gt.preset_neuron(_CA1), 0.25) < 20.0
-    assert -90.0 < gt.inactivation_midpoint(_PYRAMIDAL) < -30.0
-    assert gt.narrowest_spike() in gt.NEURON_PRESETS
+    assert gt.narrowest_spike() == _FAST_SPIKING
 
 
-def test_measurements_that_find_nothing_raise() -> None:
-    """A missing result is an error rather than a misleading value."""
-    squid = gt.preset_neuron(_SQUID)
-    with pytest.raises(ValueError, match="no half-width"):
-        gt.half_width(squid, 0.0)
-    with pytest.raises(ValueError, match="too few steps"):
-        gt.fi_slope(squid, 0.0, 1.0, 0.5)
+def test_inactivation_midpoint_is_physiological() -> None:
+    """Half of the Na⁺ channels inactivate well below 0 mV."""
+    neuron = gt.preset_neuron(_PYRAMIDAL)
+    assert -80.0 < gt.inactivation_midpoint(neuron, _PYRAMIDAL) < -30.0
+
+
+_NO_SODIUM = {"g_Na": 0.0, "g_NaP": 0.0}
+
+
+@pytest.mark.parametrize(
+    ("measure", "message"),
+    [
+        (lambda: gt.half_width(gt.preset_neuron(_SQUID), 0.0), "no half-width"),
+        (lambda: gt.fi_slope(gt.preset_neuron(_SQUID), 0.0, 1.0, 0.5), "too few steps"),
+        (
+            lambda: gt.inactivation_midpoint(
+                gt.preset_neuron(_PYRAMIDAL, **_NO_SODIUM), _PYRAMIDAL
+            ),
+            "did not converge",
+        ),
+        (
+            lambda: gt.resonance_frequency(gt.preset_neuron(_FAST_SPIKING), 0.25),
+            "no resonance",
+        ),
+        (
+            lambda: gt.resonance_frequency(gt.preset_neuron(_SUBTHALAMIC), 0.25),
+            "fires",
+        ),
+        (lambda: gt.adaptation_index(gt.preset_neuron(_SQUID), 0.0), "only 0 spikes"),
+        (lambda: gt.steady_resistance(gt.preset_neuron(_SUBTHALAMIC), -0.5), "spikes"),
+        (lambda: gt.rebound_spikes(gt.preset_neuron(_SUBTHALAMIC), -0.1), "fires"),
+        (lambda: gt.sag_ratio(gt.preset_neuron(_PURKINJE), -1.0), "spikes"),
+        (lambda: gt.rheobase(gt.preset_neuron(_SQUID), 1.0), "no rheobase"),
+        (
+            lambda: gt.peak_inward_voltage(
+                gt.preset_neuron(_PYRAMIDAL, **_NO_SODIUM), -70.0
+            ),
+            "no inward current",
+        ),
+    ],
+    ids=[
+        "half-width",
+        "slope",
+        "inactivation",
+        "resonance-low-pass",
+        "resonance-firing",
+        "adaptation",
+        "resistance",
+        "rebound",
+        "sag",
+        "rheobase",
+        "peak-inward",
+    ],
+)
+def test_undefined_measurement_raises(
+    measure: Callable[[], float], message: str
+) -> None:
+    """A measurement that is not defined is an error, not a misleading value."""
+    with pytest.raises(ValueError, match=message):
+        measure()
+
+
+def test_slow_regular_firing_counts_as_sustained() -> None:
+    """Long intervals between spikes are not mistaken for a stop."""
+    assert gt.fires_until_end(gt.preset_neuron(_PYRAMIDAL), 1.0)
