@@ -146,9 +146,38 @@ def test_markdown_has_one_row_per_item() -> None:
     lines = format_markdown(report).splitlines()
     rows = [line for line in lines if line.startswith(("| tau", "| sag"))]
     assert lines[0] == "**Accuracy: 1/2 (50%)**, 1 not scored"
-    assert rows[0] == "| tau | correct | 10.5 ms | 10 ± 1 ms | 1 | 4 | 1,400 / 20 |"
+    assert (
+        rows[0] == "| tau | correct | 10.5 ms | 10 ± 1 ms | 1 | 4 | 1,400 in, 20 out |"
+    )
     assert r"a\|b c" in rows[1]
     assert "not_scored | infrastructure_error" in rows[2]
+
+
+def test_markdown_shows_the_scored_field_and_missing_usage() -> None:
+    """A stray number does not hide the label, and unknown cost is not zero."""
+    reply = dataclasses.replace(_answered(3.0, "ms", "yes"), usage=None)
+    text = format_markdown(_report((_LABEL, reply)))
+    assert "| sag | correct | yes | yes | 1 | 4 | not reported |" in text
+    assert "prices: not reported" in text
+
+
+def test_empty_report_is_not_complete() -> None:
+    """A run that lost all its items does not pass as complete."""
+    assert not _report().complete
+
+
+def test_write_report_does_not_overwrite(tmp_path: Path) -> None:
+    """An earlier report is kept."""
+    report = _report((_LABEL, _answered(label="yes")))
+    write_report(report, tmp_path)
+    with pytest.raises(FileExistsError):
+        write_report(report, tmp_path)
+
+
+def test_question_set_id_rejects_duplicate_ids() -> None:
+    """Two questions with one ID could not be told apart in a report."""
+    with pytest.raises(ValueError, match="'tau'"):
+        question_set_id([_NUMERIC, _NUMERIC])
 
 
 def test_question_set_id_tracks_wording_and_tolerance_but_not_order() -> None:
@@ -159,3 +188,5 @@ def test_question_set_id_tracks_wording_and_tolerance_but_not_order() -> None:
     assert question_set_id([_LABEL, _NUMERIC]) == base
     assert question_set_id([reworded, _LABEL]) != base
     assert question_set_id([looser, _LABEL]) != base
+    moved = dataclasses.replace(_NUMERIC, category=Category.COMPARISON)
+    assert question_set_id([moved, _LABEL]) != base

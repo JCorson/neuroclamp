@@ -1,10 +1,14 @@
 """Tests for the scoring of agent eval answers."""
 
+import dataclasses
+import json
 import math
+from typing import Any
 
 import pytest
 
 from tests.agent_evals._model import (
+    ANSWER_SCHEMA,
     Answer,
     Category,
     LabelScale,
@@ -53,6 +57,70 @@ def _reply(
         (65.0, "%", "", 0.65),
         (2.5, "fold", "", 2.5),
         (0.65, None, "", 0.65),
+    ]
+    + [
+        (2.0, unit, "", 2.0)
+        for unit in (
+            "Dimensionless",
+            "ratio (dimensionless)",
+            "None",
+            "N/A",
+            "1",
+            "fraction",
+            "X",
+            "×",
+        )
+    ]
+    + [(65.0, "percent", "", 0.65)]
+    + [
+        (2.0, unit, "ms", 2.0)
+        for unit in ("msec", "milliseconds", "Millisecond", "milli-seconds")
+    ]
+    + [(0.002, unit, "ms", 2.0) for unit in ("sec", "seconds")]
+    + [(2000.0, unit, "ms", 2.0) for unit in ("usec", "microseconds")]
+    + [
+        (2.0, unit, "Hz", 2.0)
+        for unit in (
+            "hz",
+            "Hertz",
+            "s^-1",
+            "s⁻¹",
+            "1/s",
+            "spikes/s",
+            "spikes/sec",
+            "spikes per second",
+            "APs/s",
+        )
+    ]
+    + [(2.0, unit, "mV", 2.0) for unit in ("mv", "millivolts", "Millivolt")]
+    + [
+        (2.0, unit, "µA/cm²", 2.0)
+        for unit in (
+            "μA/cm^{2}",
+            r"$\mu A/cm^2$",
+            "μA·cm^{-2}",
+            "µA per cm²",
+            "microamps/cm^2",
+            "microamps per square centimeter",
+            "microamperes per square centimeter",
+            "µA\u2219cm⁻²",
+            "µA\u2215cm²",
+            "µA\u2044cm²",
+        )
+    ]
+    + [
+        (2.0, unit, "kΩ·cm²", 2.0)
+        for unit in (
+            r"$k\Omega \cdot cm^2$",
+            "kilohm cm²",
+            "kiloohm·cm²",
+            "kilohm square centimeters",
+            "KOhm*cm2",
+            "kΩ×cm²",
+            "kohm-cm^2",
+            "kΩ.cm²",
+            "(kΩ·cm²)",
+        )
     ],
 )
 def test_convert_accepts_common_spellings(
@@ -71,6 +139,16 @@ def test_convert_accepts_common_spellings(
         ("nA", "µA/cm²"),
         ("MΩ", "kΩ·cm²"),
         ("mΩ·cm²", "kΩ·cm²"),
+        ("mohm cm2", "kΩ·cm²"),
+        ("kΩ", "kΩ·cm²"),
+        ("kΩ/cm²", "kΩ·cm²"),
+        ("µA", "µA/cm²"),
+        ("MA/cm²", "µA/cm²"),
+        ("µA·cm²", "µA/cm²"),
+        ("pA/pF", "µA/cm²"),
+        ("mS", "ms"),
+        ("ms^-1", "Hz"),
+        ("megavolts", "mV"),
         ("mV", "ms"),
         ("mV", ""),
     ],
@@ -127,21 +205,24 @@ def test_score_converts_units_before_comparing() -> None:
     [
         ("yes", Verdict.CORRECT),
         (" Yes ", Verdict.CORRECT),
+        ("**yes**", Verdict.CORRECT),
+        ("`yes`.", Verdict.CORRECT),
         ("no", Verdict.WRONG),
         ("yes, it does", Verdict.WRONG),
         (None, Verdict.NO_ANSWER),
     ],
 )
 def test_score_matches_labels_exactly(label: str | None, expected: Verdict) -> None:
-    """Labels ignore case and surrounding space but nothing else."""
+    """Labels ignore case and surrounding punctuation but nothing else."""
     assert score(_yes_no(), "yes", _reply(label=label)) is expected
 
 
 def test_score_label_ignores_word_separators() -> None:
     """A label written with spaces or hyphens matches one with underscores."""
     truth = "change_under_25_percent"
+    question = dataclasses.replace(_yes_no(), scale=LabelScale((truth, "other")))
     reply = _reply(label="Change under 25-percent")
-    assert score(_yes_no(), truth, reply) is Verdict.CORRECT
+    assert score(question, truth, reply) is Verdict.CORRECT
 
 
 def test_score_number_for_a_label_question_is_no_answer() -> None:
@@ -165,12 +246,36 @@ def test_score_unanswered_status(status: Status, expected: Verdict) -> None:
     assert score(_yes_no(), "yes", reply) is expected
 
 
-def test_score_rejects_truth_of_the_wrong_type() -> None:
-    """A question whose truth does not fit its scale is an error."""
-    with pytest.raises(TypeError, match="not a label"):
-        score(_yes_no(), 1.0, _reply(label="yes"))
-    with pytest.raises(TypeError, match="not a number"):
-        score(_numeric(NumericScale("ms", abs_tol=1.0)), "yes", _reply(1.0, "ms"))
+@pytest.mark.parametrize("truth", [math.nan, math.inf, "yes", None])
+def test_score_raises_for_an_unusable_number(truth: Any) -> None:
+    """A numeric question with a broken truth is an error, not a wrong answer."""
+    question = _numeric(NumericScale("ms", rel_tol=0.1))
+    with pytest.raises(ValueError, match="'q' has unusable truth"):
+        score(question, truth, _reply(5.0, "ms"))
+
+
+@pytest.mark.parametrize("truth", ["maybe", 1.0, None])
+def test_score_raises_for_an_unusable_label(truth: Any) -> None:
+    """A truth that the question does not offer as a label is an error."""
+    with pytest.raises(ValueError, match="'q' has unusable truth"):
+        score(_yes_no(), truth, _reply(label="maybe"))
+
+
+@pytest.mark.parametrize("tolerances", [(0.0, 0.0), (-1.0, 0.1), (0.1, -1.0)])
+def test_numeric_scale_needs_a_positive_tolerance(
+    tolerances: tuple[float, float],
+) -> None:
+    """A scale that no measured value could satisfy is rejected."""
+    with pytest.raises(ValueError, match="positive tolerance"):
+        NumericScale("ms", *tolerances)
+
+
+def test_answer_schema_matches_the_answer_record() -> None:
+    """The schema serializes and asks for exactly the fields of an answer."""
+    schema = json.loads(json.dumps(ANSWER_SCHEMA))
+    fields = [field.name for field in dataclasses.fields(Answer)]
+    assert list(schema["properties"]) == fields
+    assert schema["required"] == fields
 
 
 def test_prompt_states_the_answer_form() -> None:

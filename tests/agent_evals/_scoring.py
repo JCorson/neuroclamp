@@ -25,24 +25,18 @@ class Verdict(StrEnum):
 #: base unit.
 _UNITS: dict[str, tuple[str, float]] = {
     "": ("ratio", 1.0),
-    "ratio": ("ratio", 1.0),
-    "fold": ("ratio", 1.0),
-    "x": ("ratio", 1.0),
-    "×": ("ratio", 1.0),
-    "dimensionless": ("ratio", 1.0),
-    "unitless": ("ratio", 1.0),
-    "none": ("ratio", 1.0),
     "%": ("ratio", 1e-2),
     "V": ("voltage", 1e3),
     "mV": ("voltage", 1.0),
+    "mv": ("voltage", 1.0),
     "μV": ("voltage", 1e-3),
     "s": ("time", 1e3),
     "ms": ("time", 1.0),
     "μs": ("time", 1e-3),
     "Hz": ("frequency", 1.0),
+    "hz": ("frequency", 1.0),
     "kHz": ("frequency", 1e3),
-    "spikes/s": ("frequency", 1.0),
-    "1/s": ("frequency", 1.0),
+    "/s": ("frequency", 1.0),
     "mA/cm2": ("current density", 1e3),
     "μA/cm2": ("current density", 1.0),
     "nA/cm2": ("current density", 1e-3),
@@ -51,23 +45,88 @@ _UNITS: dict[str, tuple[str, float]] = {
     "MΩcm2": ("specific resistance", 1e3),
 }
 
+#: Ways to say that a value has no unit.
+_NO_UNIT_WORDS = frozenset(
+    "1 dimensionless fold fraction n/a none null ratio unitless x ×".split()
+)
 
-def _normalize_unit(unit: str) -> str:
-    """Rewrite a unit symbol in the spelling that ``_UNITS`` uses.
+_PREFIXES = {
+    "nano": "n",
+    "micro": "μ",
+    "milli": "m",
+    "kil": "k",
+    "kilo": "k",
+    "meg": "M",
+    "mega": "M",
+}
+_UNIT_WORDS = {"volt": "V", "sec": "s", "amp": "A", "ohm": "Ω", "hertz": "Hz"}
+_SPELLED_OUT = re.compile(
+    r"(nano|micro|milli|kilo?|mega?)?[ -]?"
+    r"(volt|sec(?=ond)|sec|amp(?=ere)|amp|ohm|hertz)(?:ond|ere)?s?",
+    re.IGNORECASE,
+)
 
-    Case is kept, because it separates milli from mega.
+
+def _spelled_out_symbol(match: re.Match[str]) -> str:
+    """Return the symbol for a unit name.
 
     Args:
-        unit: A unit symbol in any common spelling.
+        match: A match of ``_SPELLED_OUT``.
 
     Returns:
-        The symbol with one spelling of µ, Ω, exponents and products.
+        The symbol, such as ``"kΩ"`` for ``"kilohms"``.
     """
-    symbol = unicodedata.normalize("NFKC", unit).replace("\N{MINUS SIGN}", "-")
-    symbol = re.sub(r"[\s·⋅•*^]", "", symbol)
-    symbol = re.sub(r"[Oo]hms?", "Ω", symbol)
+    prefix, name = match.groups()
+    symbol = _UNIT_WORDS[name.casefold()]
+    return _PREFIXES[prefix.casefold()] + symbol if prefix else symbol
+
+
+def _normalize_unit(unit: str) -> str:
+    """Rewrite a unit in the spelling that ``_UNITS`` uses.
+
+    Names of units are read in any case. The case of symbols is kept, because
+    it separates milli from mega and seconds from siemens.
+
+    Args:
+        unit: A unit in any common spelling, including names and LaTeX.
+
+    Returns:
+        The symbol with one spelling of µ, Ω, exponents, products and
+        quotients.
+    """
+    symbol = unicodedata.normalize("NFKC", unit)
+    symbol = symbol.translate(
+        str.maketrans(
+            {
+                "\N{MINUS SIGN}": "-",
+                "\N{DIVISION SLASH}": "/",
+                "\N{FRACTION SLASH}": "/",
+            }
+        )
+    )
+    words = re.findall(r"[^\s()]+", symbol.casefold())
+    if all(word in _NO_UNIT_WORDS for word in words):
+        return ""
+
+    symbol = re.sub(r"\\(cdot|times|mathrm|text|,)", " ", symbol)
+    symbol = symbol.replace("\\mu", "μ").replace("\\Omega", "Ω")
+    symbol = re.sub(r"\bpercent\b", "%", symbol, flags=re.IGNORECASE)
+    symbol = re.sub(
+        r"\b(square centimeters?|centimeters? squared|square cm)\b",
+        "cm2",
+        symbol,
+        flags=re.IGNORECASE,
+    )
+    symbol = re.sub(r"\bper\b", "/", symbol, flags=re.IGNORECASE)
+    symbol = _SPELLED_OUT.sub(_spelled_out_symbol, symbol)
+    # Products and grouping carry no information here; a hyphen is a product
+    # unless it starts a negative exponent.
+    symbol = re.sub(r"[\s·⋅∙•×*.^${}()\\]", "", symbol)
+    symbol = re.sub(r"-(?!\d)", "", symbol)
     symbol = re.sub(r"^u(?=[AVs])", "μ", symbol)
-    return symbol.replace("cm-2", "/cm2").replace("//", "/")
+    symbol = re.sub(r"^K(?=Ω)", "k", symbol)
+    symbol = re.sub(r"/?cm-2$", "/cm2", symbol)
+    return re.sub(r"^(spikes?|APs?|actionpotentials?|1)?(/s|(?<!m)s-1)$", "/s", symbol)
 
 
 def convert(value: float, unit: str | None, to: str) -> float | None:
@@ -95,7 +154,7 @@ def convert(value: float, unit: str | None, to: str) -> float | None:
 
 
 def _normalize_label(label: str) -> str:
-    """Return a label in a form that ignores case and word separators.
+    """Return a label without case, word separators or surrounding quotes.
 
     Args:
         label: A label.
@@ -103,7 +162,30 @@ def _normalize_label(label: str) -> str:
     Returns:
         The normalized label.
     """
-    return re.sub(r"[\s_-]+", "_", label.strip()).casefold()
+    return re.sub(r"[\s_-]+", "_", label.strip(" \t\n\"'`*.")).casefold()
+
+
+def check_truth(question: Question, truth: float | str) -> None:
+    """Raise if a computed truth cannot be used to score its question.
+
+    A truth can become unusable when a preset changes, for example when a
+    measurement is no longer defined. That is a fault of the question and must
+    not count against the agent.
+
+    Args:
+        question: The question.
+        truth: Its computed answer.
+
+    Raises:
+        ValueError: If ``truth`` is not a finite number for a numeric
+            question, or not one of the labels of a label question.
+    """
+    if isinstance(question.scale, LabelScale):
+        usable = truth in question.scale.labels
+    else:
+        usable = isinstance(truth, (int, float)) and math.isfinite(truth)
+    if not usable:
+        raise ValueError(f"question {question.id!r} has unusable truth {truth!r}")
 
 
 def score(question: Question, truth: float | str, reply: Reply) -> Verdict:
@@ -120,8 +202,9 @@ def score(question: Question, truth: float | str, reply: Reply) -> Verdict:
         The verdict.
 
     Raises:
-        TypeError: If ``truth`` does not have the type the scale needs.
+        ValueError: If ``truth`` cannot be used to score the question.
     """
+    check_truth(question, truth)
     if reply.status is Status.INFRASTRUCTURE_ERROR:
         return Verdict.NOT_SCORED
     answer = reply.answer
@@ -129,17 +212,14 @@ def score(question: Question, truth: float | str, reply: Reply) -> Verdict:
         return Verdict.NO_ANSWER
 
     if isinstance(question.scale, LabelScale):
-        if not isinstance(truth, str):
-            raise TypeError(f"{question.id}: truth {truth!r} is not a label")
         if answer.label is None:
             return Verdict.NO_ANSWER
-        matches = _normalize_label(answer.label) == _normalize_label(truth)
+        matches = _normalize_label(answer.label) == _normalize_label(str(truth))
         return Verdict.CORRECT if matches else Verdict.WRONG
 
-    if isinstance(truth, str):
-        raise TypeError(f"{question.id}: truth {truth!r} is not a number")
     if answer.value is None:
         return Verdict.NO_ANSWER
+    truth = float(truth)
     value = convert(answer.value, answer.units, question.scale.unit)
     if value is None:
         return Verdict.WRONG_UNITS

@@ -12,7 +12,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from types import MappingProxyType
 from typing import Any, Protocol
 
 #: Agent tools that run a simulation. The other tools analyze a stored run or
@@ -39,11 +38,19 @@ class NumericScale:
         abs_tol: Accepted distance from the truth, in ``unit``.
         rel_tol: Accepted distance as a fraction of the truth. The larger of
             the two tolerances applies.
+
+    Raises:
+        ValueError: If a tolerance is negative or both are zero.
     """
 
     unit: str
     abs_tol: float = 0.0
     rel_tol: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Reject a scale that no measured value could satisfy."""
+        if min(self.abs_tol, self.rel_tol) < 0 or not (self.abs_tol or self.rel_tol):
+            raise ValueError("a numeric scale needs a positive tolerance")
 
     def tolerance(self, truth: float) -> float:
         """Return the accepted distance from a true value.
@@ -214,32 +221,30 @@ class Target(Protocol):
 
 
 #: JSON schema of the structured answer that every target asks the model for.
-ANSWER_SCHEMA: Mapping[str, Any] = MappingProxyType(
-    {
-        "type": "object",
-        "properties": {
-            "prose": {
-                "type": "string",
-                "description": "The answer in one to three sentences, with the "
-                "protocol and measurements that support it.",
-            },
-            "value": {
-                "type": ["number", "null"],
-                "description": "The numeric answer, or null if a label is asked for.",
-            },
-            "units": {
-                "type": ["string", "null"],
-                "description": "Units of value, or null if it has none.",
-            },
-            "label": {
-                "type": ["string", "null"],
-                "description": "The chosen label, or null if a number is asked for.",
-            },
+ANSWER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "prose": {
+            "type": "string",
+            "description": "The answer in one to three sentences, with the "
+            "protocol and measurements that support it.",
         },
-        "required": ["prose", "value", "units", "label"],
-        "additionalProperties": False,
-    }
-)
+        "value": {
+            "type": ["number", "null"],
+            "description": "The numeric answer, or null if a label is asked for.",
+        },
+        "units": {
+            "type": ["string", "null"],
+            "description": "Unit of value, or null if it has none.",
+        },
+        "label": {
+            "type": ["string", "null"],
+            "description": "The chosen label, or null if a number is asked for.",
+        },
+    },
+    "required": ["prose", "value", "units", "label"],
+    "additionalProperties": False,
+}
 
 
 def build_prompt(question: Question) -> str:
@@ -255,9 +260,9 @@ def build_prompt(question: Question) -> str:
         labels = ", ".join(question.scale.labels)
         form = f"Give the answer as `label`, exactly one of: {labels}."
     elif question.scale.unit:
-        form = f"Give the answer as `value`, with `units` in {question.scale.unit}."
+        form = f'Give the answer as `value` with `units` "{question.scale.unit}".'
     else:
-        form = "Give the answer as `value`, a dimensionless number."
+        form = "Give the answer as `value`, a dimensionless number, with `units` null."
     return (
         f"{question.text}\n\n"
         "Answer for the simulated neuron preset by running experiments with the "
