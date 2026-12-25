@@ -15,10 +15,13 @@ from neuroclamp.analysis.ap_metrics import (
     analyze_aps_from_result,
 )
 from neuroclamp.constants import (
+    CA1_PYRAMIDAL,
     CURRENT_CLAMP,
+    FAST_SPIKING_INTERNEURON,
     FI_CURVE,
     PURKINJE,
     SQUID_GIANT_AXON,
+    STN,
     TRN,
 )
 from tests._crossings import upward_crossings
@@ -164,6 +167,78 @@ def test_every_spike_is_detected_with_a_strong_current():
 
 
 # ---------------------------------------------------------------------------
+# Thresholds when the current alone exceeds the dV/dt threshold
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("neuron_name", "current", "spike_index", "expected"),
+    [
+        (FAST_SPIKING_INTERNEURON, 50.0, 0, -44.2),
+        (CA1_PYRAMIDAL, 24.0, 0, -45.6),
+        (CA1_PYRAMIDAL, 27.0, 0, -45.0),
+        (CA1_PYRAMIDAL, 30.0, 0, -44.9),
+        (PURKINJE, 20.0, 1, -48.2),
+        (PURKINJE, 17.5, -1, -39.2),
+    ],
+)
+def test_fi_curve_threshold_is_at_the_upstroke(
+    neuron_name: str, current: float, spike_index: int, expected: float
+):
+    """Strongly driven spikes of the F-I presets have their threshold at the upstroke.
+
+    The current charges the membrane at 20 mV/ms or more before the first five.
+    The Purkinje step at 17.5 uA/cm2 ends partway up the last spike, whose
+    threshold matches that of the spikes before it.
+    """
+    protocol = neuroclamp.build_protocol_from_preset(FI_CURVE, neuron_name)
+    run = _fi_run(neuron_name, protocol)
+    sweep = run.results[protocol.step_levels.index(current)]
+
+    spike = analyze_aps_from_result(sweep).spikes[spike_index]
+
+    assert spike.threshold_voltage == pytest.approx(expected, abs=1.0)
+
+
+@pytest.mark.parametrize("current", [24.0, 25.0, 28.0, 30.0, 35.0])
+def test_threshold_of_a_slow_upstroke_after_a_step_edge(current: float):
+    """A step onto a firing STN neuron does not move the threshold to its edge.
+
+    The upstroke peaks near 60 mV/ms, only about three times the rate at which
+    the current charges the membrane from -53 mV, the voltage at the step edge.
+    """
+    neuron = neuroclamp.NEURON_PRESETS[STN]()
+    stimulus = current_step(current, pre_ms=80.0, stimulus_ms=40.0, post_ms=20.0)
+    result = neuroclamp.simulate_current_clamp(
+        neuron, stimulus, initial_state=neuroclamp.starting_state(neuron)
+    )
+
+    spikes = analyze_aps_from_result(result).spikes
+    first = next(s for s in spikes if s.peak_time > 80.0)
+
+    assert -47.0 < first.threshold_voltage < -38.0
+
+
+def test_threshold_of_a_fast_spike_whose_step_ends_early_in_the_upstroke():
+    """The slowing when a step ends is not taken for the end of charging.
+
+    This Purkinje step ends partway up a spike, whose threshold matches that of
+    the spikes before it.
+    """
+    neuron = neuroclamp.NEURON_PRESETS[PURKINJE]()
+    stimulus = current_step(26.0, pre_ms=32.0, stimulus_ms=40.0, post_ms=68.0)
+    result = neuroclamp.simulate_current_clamp(
+        neuron, stimulus, initial_state=neuroclamp.starting_state(neuron)
+    )
+
+    spikes = analyze_aps_from_result(result).spikes
+    last = next(s for s in spikes if s.upstroke_start_time < 72.0 < s.peak_time)
+
+    before = spikes[last.index - 1].threshold_voltage
+    assert last.threshold_voltage == pytest.approx(before, abs=1.5)
+
+
+# ---------------------------------------------------------------------------
 # Spikes at the edges of the stimulus window
 # ---------------------------------------------------------------------------
 
@@ -188,8 +263,8 @@ def _fi_run(neuron_name: str, protocol) -> neuroclamp.ClampRun:
 def test_fi_counts_a_spike_rising_when_the_step_ends():
     """A spike whose upstroke starts within the step belongs to the step.
 
-    The Purkinje sweep at 17.5 uA/cm2 ends partway up a spike, and the drop in
-    current slows the rise enough to put the measured threshold after the step.
+    The Purkinje sweep at 17.5 uA/cm2 ends partway up a spike, which peaks
+    after the step.
     """
     protocol = neuroclamp.build_protocol_from_preset(FI_CURVE, PURKINJE)
     run = _fi_run(PURKINJE, protocol)

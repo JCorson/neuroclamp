@@ -252,9 +252,15 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   inter-spike intervals, mean peak/threshold/half-width/AHP). Two peaks count
   as separate spikes when the voltage falls below `min_spike_height` (−20 mV by
   default) between them, at any sampling rate that resolves the spikes. A
-  spike's threshold is the last point at or before the steepest part of its
-  upstroke where dV/dt rises to `dvdt_threshold`; `upstroke_start_time` is the
-  first such point, which is earlier when the edge of a current step comes first.
+  spike's threshold is where its regenerative upstroke starts: the last point
+  before the steepest part where dV/dt climbs past `dvdt_threshold` and past the
+  rate at which the injected current alone charges the membrane.
+  `upstroke_start_time` is the first time dV/dt reaches `dvdt_threshold`, which
+  is earlier when the edge of a current step comes first. Low-pass filter a
+  noisy recording before measuring thresholds: noise of 0.1 mV (SD) at 40 kHz
+  can move them by more than 5 mV. Very strong currents, and currents that
+  switch off around the upstroke, can also shift the threshold; see `analyze_aps`
+  in the API reference.
 - **F-I curves** — `analyze_fi` builds a firing-rate-vs-current curve from a run
   (see [Analyzing a run](#analyzing-a-run)); `estimate_rheobase` brackets the
   firing threshold; `estimate_fi_slope` fits the slope (gain);
