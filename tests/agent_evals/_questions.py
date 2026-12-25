@@ -53,27 +53,46 @@ def _yes_no(condition: Callable[[], bool]) -> Callable[[], str]:
     return lambda: "yes" if condition() else "no"
 
 
-def _doubled_leak() -> dict[str, float]:
-    """Return the change that doubles the K⁺ leak of the CA1 preset.
+def _scaled(name: str, channel: str, factor: float) -> dict[str, float]:
+    """Return the change that scales the conductance of a preset's channel.
+
+    Args:
+        name: The neuron preset.
+        channel: The channel name.
+        factor: The factor.
 
     Returns:
         The new conductance, as a keyword of ``preset_neuron``.
     """
-    return {"g_KL": 2 * gt.conductance(CA1, "KL")}
+    return {f"g_{channel}": factor * gt.conductance(name, channel)}
 
 
-def _leak_effect_on_slope() -> str:
-    """Classify how doubling the K⁺ leak changes the CA1 F-I slope.
+def _effect_on_ca1_slope(channel: str, factor: float) -> str:
+    """Classify how scaling a conductance changes the CA1 F-I slope.
+
+    Args:
+        channel: The channel name.
+        factor: Factor by which its conductance is multiplied.
 
     Returns:
-        One of the labels of the question.
+        One of the labels of ``_SLOPE_CHANGE``.
     """
+    changed = gt.preset_neuron(CA1, **_scaled(CA1, channel, factor))
     before = gt.fi_slope(gt.preset_neuron(CA1), 10.0, 30.0, 2.0)
-    after = gt.fi_slope(gt.preset_neuron(CA1, **_doubled_leak()), 10.0, 30.0, 2.0)
-    change = after / before - 1.0
+    change = gt.fi_slope(changed, 10.0, 30.0, 2.0) / before - 1.0
     if abs(change) <= 0.25:
         return "change_under_25_percent"
     return "increase_over_25_percent" if change > 0 else "decrease_over_25_percent"
+
+
+def _fast_spiking_half_width() -> float:
+    """Measure the fast-spiking half-width 10% above rheobase.
+
+    Returns:
+        The half-width in ms.
+    """
+    neuron = gt.preset_neuron(FAST_SPIKING)
+    return gt.half_width(neuron, 1.1 * gt.rheobase(neuron, 60.0))
 
 
 def _channel_behind_relay_sag() -> str:
@@ -96,6 +115,9 @@ def _channel_behind_relay_sag() -> str:
 
 
 _YES_NO = LabelScale(("yes", "no"))
+_SLOPE_CHANGE = LabelScale(
+    ("increase_over_25_percent", "decrease_over_25_percent", "change_under_25_percent")
+)
 
 QUESTIONS: tuple[Question, ...] = (
     Question(
@@ -124,7 +146,7 @@ QUESTIONS: tuple[Question, ...] = (
         f"What is the mean action potential half-width of the {FAST_SPIKING} preset "
         "when a 500 ms current step just above rheobase makes it fire repetitively?",
         NumericScale("ms", rel_tol=0.10),
-        lambda: gt.half_width(gt.preset_neuron(FAST_SPIKING), 30.0),
+        _fast_spiking_half_width,
     ),
     Question(
         "subthalamic-spontaneous-rate",
@@ -157,7 +179,7 @@ QUESTIONS: tuple[Question, ...] = (
         "current step of 12 µA/cm² from rest? Give the adaptation index "
         "(first - last) / first, computed from the first and last instantaneous "
         "firing rates (1 / inter-spike interval) of the step.",
-        NumericScale("", abs_tol=0.06),
+        NumericScale("", abs_tol=0.015),
         lambda: gt.adaptation_index(gt.preset_neuron(CA1), 12.0),
     ),
     Question(
@@ -188,7 +210,7 @@ QUESTIONS: tuple[Question, ...] = (
     ),
     Question(
         "fast-spiking-low-potassium-rest",
-        Category.PROTOCOL_CHOICE,
+        Category.MEASUREMENT,
         f"What is the resting potential of the {FAST_SPIKING} preset when the "
         "extracellular K⁺ concentration is lowered to 3 mM?",
         NumericScale("mV", abs_tol=1.5),
@@ -210,7 +232,7 @@ QUESTIONS: tuple[Question, ...] = (
         Category.PROTOCOL_CHOICE,
         f"At which frequency does the subthreshold impedance of the {CA1} preset "
         "peak at rest? Use a stimulus amplitude of 0.25 µA/cm² around zero current.",
-        NumericScale("Hz", abs_tol=2.0),
+        NumericScale("Hz", abs_tol=3.0),
         lambda: gt.resonance_frequency(gt.preset_neuron(CA1), 0.25),
     ),
     Question(
@@ -277,7 +299,7 @@ QUESTIONS: tuple[Question, ...] = (
         "smallest step that evokes at least one spike, and find it to within "
         "0.1 µA/cm².",
         NumericScale("µA/cm²", abs_tol=0.15),
-        lambda: gt.rheobase(gt.preset_neuron(CA1, **_doubled_leak()), 20.0),
+        lambda: gt.rheobase(gt.preset_neuron(CA1, **_scaled(CA1, "KL", 2.0)), 20.0),
     ),
     Question(
         "ca1-doubled-leak-slope",
@@ -285,14 +307,17 @@ QUESTIONS: tuple[Question, ...] = (
         f"How does doubling the K⁺ leak conductance g_KL of the {CA1} preset change "
         "the slope of its F-I curve? Compare linear fits over 500 ms current steps "
         "from 10 to 30 µA/cm².",
-        LabelScale(
-            (
-                "increase_over_25_percent",
-                "decrease_over_25_percent",
-                "change_under_25_percent",
-            )
-        ),
-        _leak_effect_on_slope,
+        _SLOPE_CHANGE,
+        lambda: _effect_on_ca1_slope("KL", 2.0),
+    ),
+    Question(
+        "ca1-kca-block-slope",
+        Category.COMPARISON,
+        "How does complete block of the Ca²⁺-activated K⁺ (KCa) channels of the "
+        f"{CA1} preset change the slope of its F-I curve? Compare linear fits over "
+        "500 ms current steps from 10 to 30 µA/cm².",
+        _SLOPE_CHANGE,
+        lambda: _effect_on_ca1_slope("KCa", 0.0),
     ),
     Question(
         "fast-spiking-cooling-half-width",
@@ -308,14 +333,13 @@ QUESTIONS: tuple[Question, ...] = (
         ),
     ),
     Question(
-        "dopaminergic-pacing-without-ih",
+        "dopaminergic-rate-without-ih",
         Category.COMPARISON,
-        f"Does the {DOPAMINERGIC} preset still fire spontaneously, without injected "
-        "current, when its Ih (h) channels are blocked completely?",
-        _YES_NO,
-        _yes_no(
-            lambda: gt.spontaneous_rate(gt.preset_neuron(DOPAMINERGIC, g_h=0.0)) > 0
-        ),
+        f"At what mean rate does the {DOPAMINERGIC} preset fire spontaneously, "
+        "without injected current, when its Ih (h) channels are blocked completely "
+        "and its firing has settled?",
+        NumericScale("Hz", rel_tol=0.15),
+        lambda: gt.spontaneous_rate(gt.preset_neuron(DOPAMINERGIC, g_h=0.0)),
     ),
     Question(
         "relay-sag-channel",

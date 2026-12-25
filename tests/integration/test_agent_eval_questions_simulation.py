@@ -12,6 +12,7 @@ import pytest
 from neuroclamp import (
     ClampRun,
     analyze_fi,
+    analyze_run_sfa,
     build_protocol_from_preset,
     estimate_rheobase,
     find_resting_equilibrium,
@@ -29,6 +30,7 @@ from tests.agent_evals._model import (
 )
 from tests.agent_evals._questions import (
     CA1,
+    DOPAMINERGIC,
     FAST_SPIKING,
     PYRAMIDAL,
     QUESTIONS,
@@ -46,6 +48,14 @@ def _score_value(question: Question, value: float) -> Verdict:
     answer = Answer("", value, question.scale.unit, None)
     reply = Reply(Status.ANSWERED, answer, (), None, 0.0)
     return score(question, question.truth(), reply)
+
+
+def _adaptation_index(name: str, current: float, duration: float) -> float:
+    """Return the library's adaptation index for a step from rest."""
+    run = gt.run_step(gt.preset_neuron(name), current, duration)
+    curve = analyze_run_sfa(run).curve
+    assert curve is not None and curve.adaptation_index is not None
+    return curve.adaptation_index
 
 
 def _preset_rheobase(name: str, **changes: float) -> float:
@@ -70,7 +80,7 @@ def test_truth_can_score_its_question(question: Question) -> None:
 def test_yes_no_answers_are_balanced() -> None:
     """Always giving the same answer cannot score well on yes/no questions."""
     answers = Counter(question.truth() for question in _YES_NO)
-    assert min(answers["yes"], answers["no"]) >= len(_YES_NO) // 3
+    assert min(answers["yes"], answers["no"]) >= 3
 
 
 @pytest.mark.parametrize(
@@ -92,6 +102,12 @@ def test_yes_no_answers_are_balanced() -> None:
         ),
         ("fast-spiking-cooling-half-width", lambda: 1.0),
         (
+            "dopaminergic-rate-without-ih",
+            lambda: gt.spontaneous_rate(gt.preset_neuron(DOPAMINERGIC)),
+        ),
+        ("ca1-adaptation-index", lambda: _adaptation_index(CA1, 12.0, 300.0)),
+        ("ca1-adaptation-index", lambda: _adaptation_index(CA1, 15.0, 500.0)),
+        (
             "ca1-intact-resistance",
             lambda: gt.passive_resistance(gt.preset_neuron(CA1)),
         ),
@@ -111,6 +127,9 @@ def test_yes_no_answers_are_balanced() -> None:
         "ca1-unmodified",
         "fast-spiking-unmodified",
         "fast-spiking-not-cooled",
+        "dopaminergic-unmodified",
+        "ca1-short-step",
+        "ca1-stronger-step",
         "ca1-passive",
         "pyramidal-intact",
         "relay-inverse-ratio",
@@ -121,3 +140,13 @@ def test_mistaken_approach_is_scored_wrong(
 ) -> None:
     """The tolerance excludes the mistake that the question is meant to catch."""
     assert _score_value(_BY_ID[question_id], mistaken()) is Verdict.WRONG
+
+
+def test_slope_questions_need_different_answers() -> None:
+    """The label for "no change" is not right for both slope questions.
+
+    Doubling the K⁺ leak leaves the slope nearly unchanged, so that question
+    alone would not notice an agent that never changed the conductance.
+    """
+    leak = _BY_ID["ca1-doubled-leak-slope"].truth()
+    assert leak != _BY_ID["ca1-kca-block-slope"].truth()
