@@ -127,6 +127,10 @@ def _capture(page: Page) -> None:
             break
         page.wait_for_timeout(500)
     page.wait_for_timeout(2_500)  # let the socket.io handshake settle
+    # Production builds show a fixed Reflex badge that overlaps the analysis panel.
+    page.add_style_tag(
+        content='a[aria-label="Built with Reflex"] { display: none !important; }'
+    )
 
     # Default load is the squid axon + Action Potential preset.
     _run_and_wait(page)
