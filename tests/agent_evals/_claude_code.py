@@ -3,7 +3,12 @@
 Claude Code runs in an empty directory outside the repository, with a fixed
 system prompt, no settings files, and no tools besides those of the MCP server
 of this checkout. The model therefore cannot read the ground truth, and
-results depend as little as possible on the Claude Code version.
+results depend as little as possible on the Claude Code version and on the
+user's environment.
+
+Claude Code itself tells the model a few things, such as the date and, with a
+subscription login, the email address of the account. Email addresses are
+removed from the text that goes into a report.
 """
 
 from __future__ import annotations
@@ -12,14 +17,16 @@ import contextlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +60,45 @@ _ERROR_STATUS = {
     "error_max_turns": Status.BUDGET_EXHAUSTED,
     "error_max_structured_output_retries": Status.NO_ANSWER,
 }
+
+#: Variables that Claude Code needs to log in. Its other variables, such as
+#: ``CLAUDE_CODE_EFFORT_LEVEL``, change its behavior and are not passed on.
+_LOGIN_VARIABLES = frozenset(
+    {
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "CLAUDE_CODE_USE_VERTEX",
+    }
+)
+
+
+def _environment() -> dict[str, str]:
+    """Return the environment for Claude Code.
+
+    Returns:
+        This process's environment without the variables that change how Claude
+        Code behaves.
+    """
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name in _LOGIN_VARIABLES
+        or not name.startswith(("CLAUDE", "MAX_THINKING_TOKENS"))
+    }
+
+
+def _redact(text: str) -> str:
+    """Remove email addresses from a text.
+
+    Args:
+        text: Text from the model or from Claude Code.
+
+    Returns:
+        The text with each address replaced.
+    """
+    return re.sub(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", "<email>", text)
 
 
 def _server_command() -> Path:
@@ -100,12 +146,25 @@ def _setup_problem(events: Iterable[Mapping[str, Any]]) -> str:
     servers = {s.get("name"): s.get("status") for s in event.get("mcp_servers", [])}
     if servers != {"neuroclamp": "connected"}:
         return f"expected only a connected neuroclamp server, got {servers}"
-    others = [
-        tool
-        for tool in event.get("tools", [])
-        if tool != _ANSWER_TOOL and not tool.startswith(_TOOL_PREFIX)
-    ]
-    return f"the agent was offered other tools: {others}" if others else ""
+    tools = [tool for tool in event.get("tools", []) if tool != _ANSWER_TOOL]
+    others = [tool for tool in tools if not tool.startswith(_TOOL_PREFIX)]
+    if others:
+        return f"the agent was offered other tools: {others}"
+    return "" if tools else "the neuroclamp server offered no tools"
+
+
+def _waiting_for_api(events: Iterable[Mapping[str, Any]]) -> bool:
+    """Return whether an unfinished run was held up by the model API.
+
+    Args:
+        events: The events of a run that has no result.
+
+    Returns:
+        Whether the model never replied, or the last request was being retried.
+    """
+    relevant = [e for e in events if e.get("type") != "rate_limit_event"]
+    replied = any(event.get("type") == "assistant" for event in relevant)
+    return not replied or relevant[-1].get("subtype") == "api_retry"
 
 
 def _sweep_count(result: Mapping[str, Any]) -> int | None:
@@ -204,6 +263,9 @@ def parse_stream(lines: Iterable[str]) -> Reply:
         status = _ERROR_STATUS.get(subtype, Status.INFRASTRUCTURE_ERROR)
         if result.get("api_error_status") is not None:
             status = Status.INFRASTRUCTURE_ERROR
+        # The model declining to answer is its own doing.
+        if any(str(e.get("subtype")).startswith("model_refusal") for e in events):
+            status = Status.NO_ANSWER
         problem = f"{subtype}: {result.get('errors') or result.get('result') or ''}"
     elif (output := result.get("structured_output")) is None:
         status, problem = Status.NO_ANSWER, "no structured answer"
@@ -211,7 +273,7 @@ def parse_stream(lines: Iterable[str]) -> Reply:
         status = Status.ANSWERED
         value = output["value"]
         answer = Answer(
-            prose=output["prose"],
+            prose=_redact(output["prose"]),
             value=None if value is None else float(value),
             units=output["units"],
             label=output["label"],
@@ -222,8 +284,20 @@ def parse_stream(lines: Iterable[str]) -> Reply:
         tool_calls=_tool_calls(events),
         usage=None if result is None else _usage(result),
         duration_s=0.0,
-        detail=problem,
+        detail=_redact(problem),
     )
+
+
+def _failure(detail: str) -> Reply:
+    """Return the reply for a question that could not be put to the agent.
+
+    Args:
+        detail: What went wrong.
+
+    Returns:
+        The reply.
+    """
+    return Reply(Status.INFRASTRUCTURE_ERROR, None, (), None, 0.0, _redact(detail))
 
 
 @dataclass(frozen=True)
@@ -235,15 +309,20 @@ class ClaudeCodeTarget:
 
     Attributes:
         model: Full ID of the model.
+        effort: Reasoning effort of the model.
         max_budget_usd: Limit for one question, at API prices.
         timeout_s: Wall-clock limit for one question in seconds.
         command: The Claude Code executable.
     """
 
     model: str
+    effort: str = "medium"
     max_budget_usd: float = 1.0
     timeout_s: float = 600.0
     command: str = "claude"
+    _canceled: threading.Event = field(
+        default_factory=threading.Event, init=False, repr=False, compare=False
+    )
 
     @property
     def name(self) -> str:
@@ -257,15 +336,19 @@ class ClaudeCodeTarget:
             *arguments: Its arguments.
 
         Returns:
-            Its standard output.
+            Its standard output, or ``""`` if it cannot run.
         """
-        return subprocess.run(
-            [self.command, *arguments],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        ).stdout.strip()
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            return subprocess.run(
+                [self.command, *arguments],
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                env=_environment(),
+                timeout=60,
+                check=False,
+            ).stdout.strip()
+        return ""
 
     def _login(self) -> Mapping[str, Any]:
         """Return the login state of Claude Code.
@@ -274,9 +357,8 @@ class ClaudeCodeTarget:
             The output of ``claude auth status``, or an empty mapping if it
             cannot be read.
         """
-        with contextlib.suppress(json.JSONDecodeError):
-            return json.loads(self._read("auth", "status"))
-        return {}
+        status = _events([self._read("auth", "status")])
+        return status[0] if status else {}
 
     def unavailable_reason(self) -> str:
         """Return why questions cannot be asked on this machine.
@@ -299,9 +381,15 @@ class ClaudeCodeTarget:
             The version, kind of login, limits and system prompt. They hold no
             account details.
         """
+        login = self._login()
+        method = str(login.get("authMethod", "unknown"))
+        if key_source := login.get("apiKeySource"):
+            # An API key takes precedence over a subscription and is billed.
+            method = f"API key from {key_source}"
         return {
             "Claude Code": self._read("--version"),
-            "Login": str(self._login().get("authMethod", "unknown")),
+            "Login": method,
+            "Effort": self.effort,
             "Limits per question": f"${self.max_budget_usd:g}, {self.timeout_s:g} s",
             "System prompt": SYSTEM_PROMPT,
         }
@@ -319,6 +407,7 @@ class ClaudeCodeTarget:
         return [
             *(self.command, "-p", prompt),
             *("--model", self.model),
+            *("--effort", self.effort),
             *("--system-prompt", SYSTEM_PROMPT),
             *("--output-format", "stream-json", "--verbose"),
             *("--json-schema", json.dumps(ANSWER_SCHEMA)),
@@ -333,6 +422,60 @@ class ClaudeCodeTarget:
             *("--max-budget-usd", str(self.max_budget_usd)),
         ]
 
+    def cancel(self) -> None:
+        """Stop the questions being answered and refuse new ones."""
+        self._canceled.set()
+
+    def _run(self, prompt: str) -> tuple[str, str, bool]:
+        """Run Claude Code until it ends, is canceled or runs out of time.
+
+        Args:
+            prompt: The question.
+
+        Returns:
+            Its standard output, its error output, and whether it was stopped.
+        """
+        deadline = time.monotonic() + self.timeout_s
+        stopped = False
+        with (
+            tempfile.TemporaryDirectory(prefix="neuroclamp-eval-") as directory,
+            subprocess.Popen(
+                self._arguments(prompt),
+                cwd=directory,
+                env=_environment(),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                # Its own process group, so that the MCP server stops with it.
+                start_new_session=True,
+            ) as process,
+        ):
+            try:
+                while True:
+                    try:
+                        output, errors = process.communicate(timeout=0.5)
+                        break
+                    except subprocess.TimeoutExpired:
+                        if self._canceled.is_set() or time.monotonic() > deadline:
+                            stopped = True
+                            break
+                if stopped:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    try:
+                        output, errors = process.communicate(timeout=5)
+                    except subprocess.TimeoutExpired as expired:
+                        # A process outside the group still holds the pipes.
+                        output, errors = expired.stdout, expired.stderr
+            except BaseException:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                raise
+        return (
+            (output or b"").decode("utf-8", errors="replace"),
+            (errors or b"").decode("utf-8", errors="replace"),
+            stopped,
+        )
+
     def ask(self, prompt: str) -> Reply:
         """Answer one question in a new Claude Code session.
 
@@ -340,43 +483,32 @@ class ClaudeCodeTarget:
             prompt: The question.
 
         Returns:
-            The reply. Running out of time counts as running out of budget.
+            The reply. Running out of time counts as running out of budget,
+            unless the model API held up the run.
         """
+        if self._canceled.is_set():
+            return _failure("canceled")
         start = time.monotonic()
-        timed_out = False
-        with tempfile.TemporaryDirectory(prefix="neuroclamp-eval-") as directory:
-            # A new session makes a process group, so that a timeout also stops
-            # the MCP server.
-            with subprocess.Popen(
-                self._arguments(prompt),
-                cwd=directory,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                start_new_session=True,
-            ) as process:
-                try:
-                    output, errors = process.communicate(timeout=self.timeout_s)
-                except subprocess.TimeoutExpired:
-                    timed_out = True
-                    os.killpg(process.pid, signal.SIGKILL)
-                    output, errors = process.communicate()
-        reply = replace(
-            parse_stream(output.splitlines()), duration_s=time.monotonic() - start
-        )
-        if timed_out:
-            # A run that had its tools was too slow; one that did not is broken.
-            started = not _setup_problem(_events(output.splitlines()))
-            return replace(
-                reply,
-                status=Status.BUDGET_EXHAUSTED
-                if started
-                else Status.INFRASTRUCTURE_ERROR,
-                answer=None,
-                detail=f"no answer within {self.timeout_s:g} s",
-            )
+        try:
+            output, errors, stopped = self._run(prompt)
+            # Only newlines separate events; splitlines() has other separators.
+            lines = output.split("\n")
+            events = _events(lines)
+            reply = parse_stream(lines)
+        except OSError as error:
+            return _failure(f"cannot run {self.command}: {error}")
+        except (AttributeError, KeyError, TypeError, ValueError) as error:
+            return _failure(f"cannot read the output of Claude Code: {error!r}")
+        reply = replace(reply, duration_s=time.monotonic() - start)
+        finished = any(event.get("type") == "result" for event in events)
+        if stopped and not finished and not _setup_problem(events):
+            if self._canceled.is_set():
+                return replace(reply, detail="canceled")
+            detail = f"no answer within {self.timeout_s:g} s"
+            if _waiting_for_api(events):
+                return replace(reply, detail=f"{detail}: the model API did not reply")
+            return replace(reply, status=Status.BUDGET_EXHAUSTED, detail=detail)
         if reply.status is Status.INFRASTRUCTURE_ERROR and errors.strip():
-            return replace(reply, detail=f"{reply.detail} ({errors.strip()[-500:]})")
+            detail = f"{reply.detail} ({_redact(errors.strip())[-500:]})"
+            return replace(reply, detail=detail)
         return reply

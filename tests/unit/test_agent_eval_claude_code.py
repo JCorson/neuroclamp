@@ -3,6 +3,7 @@
 import json
 import sys
 import textwrap
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -128,6 +129,7 @@ def test_parse_stream_classifies_sessions_without_an_answer(
         (_init(status="failed"), "failed"),
         (_init(tools=[*_TOOLS, "Bash"]), "Bash"),
         (_init(tools=[*_TOOLS, "mcp__other__read"]), "mcp__other__read"),
+        (_init(tools=["StructuredOutput"]), "no tools"),
     ],
 )
 def test_parse_stream_rejects_an_unintended_setup(
@@ -195,13 +197,27 @@ def test_ask_runs_in_an_empty_directory_with_only_the_server(tmp_path: Path) -> 
     assert not Path(directory).is_relative_to(repository)
 
 
+def _is_running(pid: int) -> bool:
+    """Return whether a process exists and is not a zombie."""
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except FileNotFoundError:
+        return False
+    return state != "Z"
+
+
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="needs /proc")
 def test_ask_stops_the_whole_process_group_on_timeout(tmp_path: Path) -> None:
     """A slow answer ends at the limit, together with the processes it started."""
+    pid_file = tmp_path / "pid"
     command = _fake_claude(
         tmp_path,
         f"""
         emit({_init()!r})
-        subprocess.run(["sleep", "30"])
+        emit({_call("1", "mcp__neuroclamp__ap_metrics", {})!r})
+        child = subprocess.Popen(["sleep", "30"])
+        open({str(pid_file)!r}, "w").write(str(child.pid))
+        child.wait()
         """,
     )
     start = time.monotonic()
@@ -209,6 +225,114 @@ def test_ask_stops_the_whole_process_group_on_timeout(tmp_path: Path) -> None:
     assert time.monotonic() - start < 15.0
     assert reply.status is Status.BUDGET_EXHAUSTED
     assert "2 s" in reply.detail
+    time.sleep(0.2)
+    assert not _is_running(int(pid_file.read_text()))
+
+
+@pytest.mark.parametrize(
+    ("events", "status"),
+    [
+        ([], Status.INFRASTRUCTURE_ERROR),
+        ([_init()], Status.INFRASTRUCTURE_ERROR),
+        (
+            [
+                _init(),
+                _call("1", "mcp__neuroclamp__ap_metrics", {}),
+                {"type": "system", "subtype": "api_retry"},
+            ],
+            Status.INFRASTRUCTURE_ERROR,
+        ),
+        ([_init(), _result()], Status.ANSWERED),
+    ],
+    ids=["no-session", "no-reply", "retrying", "finished"],
+)
+def test_ask_blames_the_agent_only_for_its_own_timeouts(
+    tmp_path: Path, events: list[dict[str, Any]], status: Status
+) -> None:
+    """Waiting for the API is not the agent's fault, and a result is kept."""
+    body = "\n".join([*(f"emit({event!r})" for event in events), "time.sleep(30)"])
+    target = ClaudeCodeTarget("m", timeout_s=1.0, command=_fake_claude(tmp_path, body))
+    assert target.ask("?").status is status
+
+
+def test_ask_can_be_canceled(tmp_path: Path) -> None:
+    """Canceling stops a running question and refuses the next one."""
+    command = _fake_claude(tmp_path, f"emit({_init()!r})\ntime.sleep(30)")
+    target = ClaudeCodeTarget("m", command=command)
+    threading.Timer(1.0, target.cancel).start()
+    start = time.monotonic()
+    reply = target.ask("?")
+    assert time.monotonic() - start < 15.0
+    assert (reply.status, reply.detail) == (Status.INFRASTRUCTURE_ERROR, "canceled")
+    assert target.ask("?").detail == "canceled"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "sys.stdout.buffer.write(b'\\xff\\xfe')",
+        f"emit({_init()!r}); emit({_result(modelUsage={'m': {}})!r})",
+        f"emit({_init()!r}); emit({_result(structured_output={'value': 1})!r})",
+        "emit({'type': 'assistant', 'message': {'content': None}})",
+    ],
+    ids=["not-utf-8", "partial-usage", "partial-answer", "no-content"],
+)
+def test_ask_reports_malformed_output_instead_of_raising(
+    tmp_path: Path, body: str
+) -> None:
+    """Output of an unexpected form does not end the whole eval run."""
+    target = ClaudeCodeTarget("m", command=_fake_claude(tmp_path, body))
+    assert target.ask("?").status is Status.INFRASTRUCTURE_ERROR
+
+
+def test_ask_ignores_undecodable_error_output(tmp_path: Path) -> None:
+    """Noise on the error stream does not discard a good answer."""
+    body = f"""
+        sys.stderr.buffer.write(b"\\xff")
+        emit({_init()!r})
+        emit({_result()!r})
+        """
+    target = ClaudeCodeTarget("m", command=_fake_claude(tmp_path, body))
+    assert target.ask("?").status is Status.ANSWERED
+
+
+def test_ask_reports_a_missing_command(tmp_path: Path) -> None:
+    """A command that is not there is an infrastructure error."""
+    reply = ClaudeCodeTarget("m", command=str(tmp_path / "missing")).ask("?")
+    assert reply.status is Status.INFRASTRUCTURE_ERROR
+    assert "cannot run" in reply.detail
+
+
+def test_ask_does_not_pass_on_settings_from_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Variables that change results are dropped; those for the login stay."""
+    monkeypatch.setenv("CLAUDE_CODE_EFFORT_LEVEL", "low")
+    monkeypatch.setenv("MAX_THINKING_TOKENS", "0")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/config")
+    record = tmp_path / "environment.json"
+    body = f"json.dump([dict(os.environ), sys.argv], open({str(record)!r}, 'w'))"
+    ClaudeCodeTarget("m", command=_fake_claude(tmp_path, body)).ask("?")
+    environment, arguments = json.loads(record.read_text())
+    assert "CLAUDE_CODE_EFFORT_LEVEL" not in environment
+    assert "MAX_THINKING_TOKENS" not in environment
+    assert environment["CLAUDE_CONFIG_DIR"] == "/config"
+    assert arguments[arguments.index("--effort") + 1] == "medium"
+
+
+def test_parse_stream_counts_a_refusal_as_no_answer() -> None:
+    """A model that declines to answer has failed the question."""
+    refusal = {"type": "system", "subtype": "model_refusal_no_fallback"}
+    reply = parse_stream(_lines(_init(), refusal, _result(is_error=True)))
+    assert reply.status is Status.NO_ANSWER
+
+
+def test_parse_stream_removes_email_addresses() -> None:
+    """The account's address, which the model can see, stays out of reports."""
+    output = _OUTPUT | {"prose": "Asked by first.last+x@mail.example.org."}
+    reply = parse_stream(_lines(_init(), _result(structured_output=output)))
+    assert reply.answer is not None
+    assert reply.answer.prose == "Asked by <email>."
 
 
 def test_ask_reports_a_client_that_fails_to_start(tmp_path: Path) -> None:
@@ -240,3 +364,5 @@ def test_unavailable_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     login.write_text('{"loggedIn": true, "authMethod": "claude.ai", "email": "a@b.c"}')
     assert target.unavailable_reason() == ""
     assert target.client_info()["Login"] == "claude.ai"
+    login.write_text('{"loggedIn": true, "authMethod": "x", "apiKeySource": "KEY"}')
+    assert target.client_info()["Login"] == "API key from KEY"

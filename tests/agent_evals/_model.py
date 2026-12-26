@@ -219,6 +219,10 @@ class Target(Protocol):
         """
         ...
 
+    def cancel(self) -> None:
+        """Stop the questions being answered and refuse new ones."""
+        ...
+
 
 #: JSON schema of the structured answer that every target asks the model for.
 ANSWER_SCHEMA: dict[str, Any] = {
