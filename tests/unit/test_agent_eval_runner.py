@@ -1,5 +1,6 @@
 """Tests for the agent eval runner, with a stand-in for the agent."""
 
+import argparse
 import math
 import threading
 from collections import Counter
@@ -16,12 +17,21 @@ from tests.agent_evals._model import (
     Reply,
     Status,
     Target,
+    ToolCall,
+    Usage,
 )
 from tests.agent_evals._runner import run_evals
 from tests.agent_evals._scoring import Verdict
-from tests.agent_evals.conftest import _is_eval_path
+from tests.agent_evals.conftest import _fraction, _is_eval_path, _positive_int
 
-_FAILED = Reply(Status.INFRASTRUCTURE_ERROR, None, (), None, 0.0, "offline")
+_FAILED = Reply(
+    Status.INFRASTRUCTURE_ERROR,
+    None,
+    (ToolCall("list_presets", {}, ok=True),),
+    Usage(10, 1, 0, 0, cost_usd=0.5),
+    2.0,
+    "offline",
+)
 
 
 @dataclass
@@ -108,6 +118,20 @@ def test_run_evals_retries_an_infrastructure_error_once(
     assert report.items[0].verdict is verdict
 
 
+def test_run_evals_keeps_the_cost_of_a_failed_attempt() -> None:
+    """The report shows a retry and what the first attempt used."""
+    reply = run_evals(_FakeAgent(failures=1), [_question("a")]).items[0].reply
+    assert reply.status is Status.ANSWERED
+    assert reply.usage == _FAILED.usage
+    assert reply.tool_calls == _FAILED.tool_calls
+    assert reply.duration_s == pytest.approx(3.0)
+    assert reply.detail == "first attempt: offline"
+
+    reply = run_evals(_FakeAgent(failures=2), [_question("a")]).items[0].reply
+    assert reply.usage == Usage(20, 2, 0, 0, cost_usd=1.0)
+    assert reply.detail == "first attempt: offline; offline"
+
+
 def test_run_evals_does_not_retry_a_wrong_answer() -> None:
     """A wrong answer is the result, not a failure to retry."""
     agent = _FakeAgent()
@@ -148,3 +172,15 @@ def test_evals_run_only_when_named(
 ) -> None:
     """Collecting all tests does not start a paid run."""
     assert _is_eval_path(argument, pytestconfig.rootpath) is expected
+
+
+def test_option_ranges() -> None:
+    """Values that would waste a run are rejected when options are read."""
+    assert _positive_int("3") == 3
+    assert _fraction("0.9") == pytest.approx(0.9)
+    for text in ("0", "-1"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            _positive_int(text)
+    for text in ("90", "-0.1", "nan"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            _fraction(text)

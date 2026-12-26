@@ -1,13 +1,12 @@
 """Run the agent evals and write a report.
 
-This calls a language model. It runs only when ``tests/agent_evals`` is named
-on the command line::
+This calls a language model. It runs only when pytest is started for this
+directory::
 
     uv run --frozen -m pytest tests/agent_evals
 """
 
 from collections.abc import Callable
-from pathlib import Path
 
 import pytest
 
@@ -17,8 +16,6 @@ from ._report import format_markdown, write_report
 from ._runner import run_evals
 from ._scoring import Verdict
 from .conftest import REPORT_PROPERTY
-
-_RESULTS = Path(__file__).parent / "results"
 
 
 def test_agent_evals(
@@ -51,7 +48,7 @@ def test_agent_evals(
         repeats=pytestconfig.getoption("--eval-repeats"),
         jobs=pytestconfig.getoption("--eval-jobs"),
     )
-    path = write_report(report, _RESULTS)
+    path = write_report(report, pytestconfig.getoption("--eval-output"))
     record_property(REPORT_PROPERTY, f"{format_markdown(report)}\nWritten to {path}")
 
     failures = [
