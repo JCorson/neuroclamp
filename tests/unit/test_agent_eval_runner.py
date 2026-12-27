@@ -2,6 +2,7 @@
 
 import argparse
 import math
+import signal
 import threading
 from collections import Counter
 from collections.abc import Mapping
@@ -20,7 +21,7 @@ from tests.agent_evals._model import (
     ToolCall,
     Usage,
 )
-from tests.agent_evals._runner import run_evals
+from tests.agent_evals._runner import _interrupt_when_terminated, run_evals
 from tests.agent_evals._scoring import Verdict
 from tests.agent_evals.conftest import _fraction, _is_eval_path, _positive_int
 
@@ -172,6 +173,24 @@ def test_evals_run_only_when_named(
 ) -> None:
     """Collecting all tests does not start a paid run."""
     assert _is_eval_path(argument, pytestconfig.rootpath) is expected
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGHUP"), reason="needs SIGHUP")
+def test_termination_interrupts_once_and_handlers_are_restored() -> None:
+    """Repeated signals do not cut the cleanup short; ignored ones stay ignored."""
+    terminate = signal.getsignal(signal.SIGTERM)
+    hang_up = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        with pytest.raises(KeyboardInterrupt), _interrupt_when_terminated():
+            signal.raise_signal(signal.SIGHUP)
+            try:
+                signal.raise_signal(signal.SIGTERM)
+            finally:
+                signal.raise_signal(signal.SIGTERM)
+        assert signal.getsignal(signal.SIGTERM) is terminate
+        assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+    finally:
+        signal.signal(signal.SIGHUP, hang_up)
 
 
 def test_option_ranges() -> None:

@@ -12,6 +12,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
+from types import FrameType
 
 from ._model import Question, Reply, Status, Target, Usage, build_prompt
 from ._report import EvalReport, RunMetadata, grade, question_set_id
@@ -66,8 +67,10 @@ def _interrupt_when_terminated() -> Generator[None]:
     """Treat a request to terminate, or a closed terminal, like Ctrl-C.
 
     Agents run in their own process groups, so they would otherwise go on
-    working after this process has ended. Only the main thread can do this; in
-    any other thread it has no effect.
+    working after this process has ended. The first signal interrupts, and later
+    ones are ignored while the agents are being stopped. A signal that is already
+    ignored, as under ``nohup``, stays ignored. Only the main thread can do this;
+    in any other thread it has no effect.
 
     Yields:
         Nothing.
@@ -75,12 +78,24 @@ def _interrupt_when_terminated() -> Generator[None]:
     names = [n for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)]
     if threading.current_thread() is not threading.main_thread():
         names = []
-    signals = [getattr(signal, name) for name in names]
-    previous = [signal.signal(s, signal.default_int_handler) for s in signals]
+    previous = {
+        number: handler
+        for number in (getattr(signal, name) for name in names)
+        if (handler := signal.getsignal(number)) is not signal.SIG_IGN
+    }
+
+    def interrupt(number: int, frame: FrameType | None) -> None:
+        """Interrupt the main thread and ignore further signals."""
+        for handled in previous:
+            signal.signal(handled, signal.SIG_IGN)
+        raise KeyboardInterrupt
+
+    for number in previous:
+        signal.signal(number, interrupt)
     try:
         yield
     finally:
-        for number, handler in zip(signals, previous, strict=True):
+        for number, handler in previous.items():
             signal.signal(number, handler)
 
 
