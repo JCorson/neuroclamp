@@ -116,6 +116,21 @@ invalid-assignment = "ignore"
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit", "tests/integration", "tests/ui"]
+# pytest's defaults plus two directories of scripts. Their names can match what
+# pytest collects, and importing a script may run it.
+norecursedirs = [
+    "*.egg",
+    ".*",
+    "_darcs",
+    "build",
+    "CVS",
+    "dist",
+    "node_modules",
+    "venv",
+    "{arch}",
+    "scratch",
+    "tools",
+]
 asyncio_mode = "auto"
 addopts = "-n auto --dist=loadscope"
 filterwarnings = [
