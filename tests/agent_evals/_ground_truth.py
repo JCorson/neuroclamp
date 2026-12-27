@@ -1,12 +1,28 @@
 """Measurements that give the eval questions their true answers.
 
-The functions use ``neuroclamp`` directly, never ``neuroclamp_agent``, so a
-fault in the agent's tools cannot also be in the truth. Where a definition is
-simple enough, they read spike times, voltages or currents from the simulation
-instead of calling the library analysis that a tool wraps. Current-clamp runs
-start from the neuron's resting state under the holding current, as the agent's
-runs do. A measurement that is not defined for a neuron raises ``ValueError``,
-so that a preset change cannot turn it into a misleading truth.
+The evals test the agent, not ``neuroclamp``. The true answer is what the
+simulator gives when a neuron is measured properly, so the truth and the agent's
+answer come from the same simulator, and the evals cannot detect an error in it.
+
+The functions never use ``neuroclamp_agent``, so a fault in the agent's tools
+cannot also be in the truth. They differ in how much they share with the library
+analyses that the tools wrap:
+
+- ``passive_resistance`` follows from the leak conductances, without simulation.
+- ``rheobase``, ``spontaneous_rate``, ``steady_resistance``, ``follows_pulses``
+  and ``resonance_frequency`` use their own protocol and calculation.
+- ``sag_ratio``, ``rebound_spikes``, ``adaptation_index``, ``fires_until_end``
+  and ``peak_inward_voltage`` compute what a library analysis also computes, but
+  from the simulated traces. An error in that analysis makes the agent's answer
+  differ from the truth.
+- ``half_width``, ``narrowest_spike``, ``fi_slope`` and ``inactivation_midpoint``
+  call the library analysis. An error in it affects the truth and the agent's
+  answer alike, so the evals cannot detect it.
+
+Current-clamp runs start from the neuron's resting state under the holding
+current, as the agent's runs do. A measurement that is not defined for a neuron
+raises ``ValueError``, so that a preset change cannot turn it into a misleading
+truth.
 """
 
 from __future__ import annotations
