@@ -19,6 +19,13 @@ from neuroclamp import (
     simulate_current_clamp,
     starting_state,
 )
+from neuroclamp.constants import (
+    CA1_PYRAMIDAL,
+    CORTICAL_PYRAMIDAL,
+    DOPAMINERGIC,
+    FAST_SPIKING_INTERNEURON,
+    SQUID_GIANT_AXON,
+)
 from tests.agent_evals import _ground_truth as gt
 from tests.agent_evals._model import (
     Answer,
@@ -28,14 +35,7 @@ from tests.agent_evals._model import (
     Reply,
     Status,
 )
-from tests.agent_evals._questions import (
-    CA1,
-    DOPAMINERGIC,
-    FAST_SPIKING,
-    PYRAMIDAL,
-    QUESTIONS,
-    SQUID,
-)
+from tests.agent_evals._questions import QUESTIONS
 from tests.agent_evals._scoring import Verdict, check_truth, score
 
 _BY_ID = {question.id: question for question in QUESTIONS}
@@ -86,34 +86,38 @@ def test_yes_no_answers_are_balanced() -> None:
 @pytest.mark.parametrize(
     ("question_id", "mistaken"),
     [
-        ("squid-rheobase", lambda: _preset_rheobase(SQUID)),
-        ("fast-spiking-rheobase", lambda: _preset_rheobase(FAST_SPIKING)),
+        ("squid-rheobase", lambda: _preset_rheobase(SQUID_GIANT_AXON)),
+        ("fast-spiking-rheobase", lambda: _preset_rheobase(FAST_SPIKING_INTERNEURON)),
         (
             "ca1-doubled-leak-rheobase",
-            lambda: _preset_rheobase(CA1, g_KL=2 * gt.conductance(CA1, "KL")),
+            lambda: _preset_rheobase(
+                CA1_PYRAMIDAL, g_KL=2 * gt.conductance(CA1_PYRAMIDAL, "KL")
+            ),
         ),
         (
             "ca1-doubled-leak-rheobase",
-            lambda: gt.rheobase(gt.preset_neuron(CA1), 20.0),
+            lambda: gt.rheobase(gt.preset_neuron(CA1_PYRAMIDAL), 20.0),
         ),
         (
             "fast-spiking-low-potassium-rest",
-            lambda: float(find_resting_equilibrium(gt.preset_neuron(FAST_SPIKING)).v),
+            lambda: float(
+                find_resting_equilibrium(gt.preset_neuron(FAST_SPIKING_INTERNEURON)).v
+            ),
         ),
         ("fast-spiking-cooling-half-width", lambda: 1.0),
         (
             "dopaminergic-rate-without-ih",
             lambda: gt.spontaneous_rate(gt.preset_neuron(DOPAMINERGIC)),
         ),
-        ("ca1-adaptation-index", lambda: _adaptation_index(CA1, 12.0, 300.0)),
-        ("ca1-adaptation-index", lambda: _adaptation_index(CA1, 15.0, 500.0)),
+        ("ca1-adaptation-index", lambda: _adaptation_index(CA1_PYRAMIDAL, 12.0, 300.0)),
+        ("ca1-adaptation-index", lambda: _adaptation_index(CA1_PYRAMIDAL, 15.0, 500.0)),
         (
             "ca1-intact-resistance",
-            lambda: gt.passive_resistance(gt.preset_neuron(CA1)),
+            lambda: gt.passive_resistance(gt.preset_neuron(CA1_PYRAMIDAL)),
         ),
         (
             "pyramidal-passive-resistance",
-            lambda: gt.steady_resistance(gt.preset_neuron(PYRAMIDAL), -0.5),
+            lambda: gt.steady_resistance(gt.preset_neuron(CORTICAL_PYRAMIDAL), -0.5),
         ),
         (
             "relay-sag-ratio",
