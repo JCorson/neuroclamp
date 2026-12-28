@@ -3,11 +3,12 @@
 import dataclasses
 from collections.abc import Mapping
 
+from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS
 
-from .._battery import METRIC_UNITS, Measurement, measure
+from .._battery import METRIC_UNITS, Conditions, Measurement, measure
 from .._overrides import apply_overrides
-from .._targets import Target, target_sets
+from .._targets import Target, TargetSet, target_sets
 from ..results import TargetReport, TargetResult, TargetStatus, ToolError
 from .neuron import unknown_preset
 
@@ -67,6 +68,41 @@ def _result(target: Target, measurement: Measurement) -> TargetResult:
     )
 
 
+def resolve_targets(
+    neuron_preset: object, overrides: object
+) -> tuple[Neuron, TargetSet, Conditions] | ToolError:
+    """Return the neuron, its targets and the conditions to measure it under.
+
+    Args:
+        neuron_preset: Neuron preset name.
+        overrides: Neuron parameters to replace, or ``None``.
+
+    Returns:
+        The changed neuron, the preset's targets, and the paper's conditions with
+        the temperature replaced if ``T`` is overridden; or an error.
+    """
+    if not isinstance(neuron_preset, str) or neuron_preset not in NEURON_PRESETS:
+        return unknown_preset(str(neuron_preset))
+    if overrides is not None and not isinstance(overrides, Mapping):
+        return ToolError(
+            "invalid_argument", "Overrides must map parameter names to numbers."
+        )
+    targets = target_sets().get(neuron_preset)
+    if targets is None:
+        return ToolError(
+            "no_targets",
+            f"{neuron_preset!r} has no published targets yet.",
+            tuple(target_sets()),
+        )
+    neuron = apply_overrides(NEURON_PRESETS[neuron_preset](), overrides or {})
+    if isinstance(neuron, ToolError):
+        return neuron
+    conditions = targets.conditions
+    if overrides and "T" in overrides:
+        conditions = dataclasses.replace(conditions, temperature=neuron.T)
+    return neuron, targets, conditions
+
+
 def check_targets(
     neuron_preset: str, parameter_overrides: dict[str, float] | None = None
 ) -> TargetReport | ToolError:
@@ -97,28 +133,11 @@ def check_targets(
         The source and one result per published measurement; or an error, which
         lists the presets that have targets when this one has none.
     """
-    if not isinstance(neuron_preset, str) or neuron_preset not in NEURON_PRESETS:
-        return unknown_preset(neuron_preset)
-    overrides = {} if parameter_overrides is None else parameter_overrides
-    if not isinstance(overrides, Mapping):
-        return ToolError(
-            "invalid_argument",
-            "parameter_overrides must map parameter names to numbers.",
-        )
-    targets = target_sets().get(neuron_preset)
-    if targets is None:
-        return ToolError(
-            "no_targets",
-            f"{neuron_preset!r} has no published targets yet.",
-            tuple(target_sets()),
-        )
-    neuron = apply_overrides(NEURON_PRESETS[neuron_preset](), overrides)
-    if isinstance(neuron, ToolError):
-        return neuron
-
-    conditions = targets.conditions
-    if "T" in overrides:
-        conditions = dataclasses.replace(conditions, temperature=neuron.T)
+    resolved = resolve_targets(neuron_preset, parameter_overrides)
+    if isinstance(resolved, ToolError):
+        return resolved
+    neuron, targets, conditions = resolved
+    overrides = parameter_overrides or {}
     battery = measure(neuron, conditions, (t.metric for t in targets.targets))
     return TargetReport(
         neuron_preset=neuron_preset,
