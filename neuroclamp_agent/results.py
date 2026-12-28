@@ -12,7 +12,7 @@ import dataclasses
 import functools
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 from neuroclamp.analysis import (
     FIAnalysisResult,
@@ -473,6 +473,112 @@ class FICurveReport:
     slope: FISlope | None
     notes: tuple[str, ...] = ()
     ok: bool = True
+
+
+#: How a measured value compares with a published one.
+TargetStatus = Literal[
+    "pass",
+    "fail",
+    "known_deviation",
+    "resolved_deviation",
+    "undefined",
+    "informational",
+]
+
+
+@dataclass(frozen=True)
+class Citation:
+    """The paper that published measurements come from.
+
+    Attributes:
+        citation: Authors, year, journal, volume and first page.
+        doi: Digital object identifier.
+        preparation: The recorded cells and tissue.
+        temperature: Recording temperature.
+    """
+
+    citation: str
+    doi: str
+    preparation: str
+    temperature: str
+
+
+@dataclass(frozen=True)
+class KnownDeviation:
+    """Why a preset is known to miss a published measurement.
+
+    Attributes:
+        reason: What in the preset causes it.
+        limit: The value furthest from the accepted range that this explains. A
+            neuron beyond it has got worse, and fails.
+        issue: URL of the issue that tracks it, or ``None``.
+    """
+
+    reason: str
+    limit: float
+    issue: str | None = None
+
+
+@dataclass(frozen=True)
+class TargetResult:
+    """One property of a neuron compared with its published value.
+
+    Attributes:
+        metric: What was measured.
+        status: How the value compares; see ``check_targets``.
+        value: The neuron's value, or ``None`` when it has none.
+        low: Lower end of the accepted range, the published mean - 2 SD.
+        high: Upper end of the accepted range, the published mean + 2 SD.
+        published_mean: The published mean.
+        published_sd: The published standard deviation between cells.
+        cell_count: Number of recorded cells.
+        unit: Unit of the value, the range, the mean and the SD.
+        undefined_reason: Why there is no value, else ``None``.
+        note: What to know when comparing, or ``None``.
+        known_deviation: Why the preset is known to miss the range, or ``None``.
+    """
+
+    metric: str
+    status: TargetStatus
+    value: float | None
+    low: float
+    high: float
+    published_mean: float
+    published_sd: float
+    cell_count: int
+    unit: str
+    undefined_reason: str | None
+    note: str | None
+    known_deviation: KnownDeviation | None
+
+
+@dataclass(frozen=True)
+class TargetReport(_ValueUnits):
+    """A neuron compared with published recordings of its cell type.
+
+    Attributes:
+        neuron_preset: Neuron preset name.
+        parameter_overrides: Parameters replaced on the preset.
+        source: The paper the published values come from.
+        results: One comparison per published measurement, each with its unit.
+        sweep_count: Sweeps simulated to make the measurements.
+        ok: Always ``True``.
+    """
+
+    neuron_preset: str
+    parameter_overrides: dict[str, float]
+    source: Citation
+    results: tuple[TargetResult, ...]
+    sweep_count: int = field(metadata=u.UNITLESS)
+    ok: bool = True
+
+    def value_units(self) -> dict[str, Any]:
+        """Return the units of the overrides.
+
+        Returns:
+            Unit symbols nested like the record's JSON.
+        """
+        return {"parameter_overrides": override_units(self.parameter_overrides)}
 
 
 def _without_empty(units: dict[str, Any]) -> dict[str, Any]:

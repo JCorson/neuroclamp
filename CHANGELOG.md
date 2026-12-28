@@ -12,6 +12,13 @@ listed under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+### Added
+
+- **Agent tools:** `check_targets` compares a neuron preset, with or without
+  parameter changes, with published recordings of the same cell type, and says
+  which properties lie outside the range of the recorded cells. The
+  fast-spiking interneuron and cortical pyramidal presets have published values.
+
 ## [0.3.0] - 2026-12-24
 
 This release lets AI agents run experiments, and reworks the Python API around

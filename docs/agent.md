@@ -82,10 +82,32 @@ On Windows the command is `Scripts\neuroclamp.exe` in the virtual environment
 | Membrane properties | `membrane_test`, `hyperpolarization`, `impedance` |
 | Voltage-clamp currents | `iv_curve`, `gv_curve`, `inactivation`, `tau_v` |
 | Traces | `trace_summary` |
+| Comparison with published recordings | `check_targets` |
 
 A simulation tool returns a summary with a `run_id`, which the other tools take to
 analyze that run. Every result gives the unit of each number in a `units` block.
 The tools return metrics and thinned traces, never full recordings.
+
+## Comparison with published recordings
+
+`check_targets` measures a preset, with or without parameter changes, and compares
+it with recordings of the same cell type. Two presets have published values so far:
+
+| Preset | Source |
+| --- | --- |
+| Fast-Spiking Interneuron | [Goldberg et al. (2008)](https://doi.org/10.1016/j.neuron.2008.03.003), mouse barrel cortex, layer 2/3 |
+| Cortical Pyramidal Neuron | [Kroon et al. (2019)](https://doi.org/10.1038/s41598-019-41661-9), mouse prefrontal cortex, layer 5 |
+
+A value passes if it lies within two standard deviations of the paper's mean. Every
+value for a preset comes from one paper, because papers differ in species, age and
+method. Keep in mind:
+
+- **Known deviations.** Some values are known to miss the range. They are reported
+  as `known_deviation` with the reason, and as `fail` if they get worse.
+- **Cell size.** Input resistance in MΩ and rheobase in pA depend on the size of the
+  cell, and the presets model small cells. These are `informational`, not judged.
+- **Temperature.** The recordings were made near 31 °C and the presets are not
+  corrected for the difference.
 
 ## Limits
 
