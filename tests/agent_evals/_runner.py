@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-import contextlib
-import signal
 import subprocess
-import threading
-from collections.abc import Generator, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
-from types import FrameType
 
 from ._model import Question, Reply, Status, Target, Usage, build_prompt
 from ._report import EvalReport, RunMetadata, grade, question_set_id
@@ -60,43 +56,6 @@ def _total_usage(first: Usage | None, second: Usage | None) -> Usage | None:
         cache_write_tokens=first.cache_write_tokens + second.cache_write_tokens,
         cost_usd=sum(costs) if costs else None,
     )
-
-
-@contextlib.contextmanager
-def _interrupt_when_terminated() -> Generator[None]:
-    """Treat a request to terminate, or a closed terminal, like Ctrl-C.
-
-    Agents run in their own process groups, so they would otherwise go on
-    working after this process has ended. The first signal interrupts, and later
-    ones are ignored while the agents are being stopped. A signal that is already
-    ignored, as under ``nohup``, stays ignored. Only the main thread can do this;
-    in any other thread it has no effect.
-
-    Yields:
-        Nothing.
-    """
-    names = [n for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)]
-    if threading.current_thread() is not threading.main_thread():
-        names = []
-    previous = {
-        number: handler
-        for number in (getattr(signal, name) for name in names)
-        if (handler := signal.getsignal(number)) is not signal.SIG_IGN
-    }
-
-    def interrupt(number: int, frame: FrameType | None) -> None:
-        """Interrupt the main thread and ignore further signals."""
-        for handled in previous:
-            signal.signal(handled, signal.SIG_IGN)
-        raise KeyboardInterrupt
-
-    for number in previous:
-        signal.signal(number, interrupt)
-    try:
-        yield
-    finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
 
 
 def _ask(target: Target, question: Question) -> Reply:
@@ -166,12 +125,12 @@ def run_evals(
         for question, truth in zip(questions, truths, strict=True)
         for repeat in range(repeats)
     ]
-    with _interrupt_when_terminated(), ThreadPoolExecutor(max_workers=jobs) as pool:
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
         futures = [pool.submit(_ask, target, question) for question, _, _ in attempts]
         try:
             replies = [future.result() for future in futures]
         except BaseException:
-            # Interrupting the run must not leave agents working.
+            # Agents run in their own process groups, so Ctrl-C does not reach them.
             pool.shutdown(wait=False, cancel_futures=True)
             target.cancel()
             raise
