@@ -39,7 +39,7 @@ from neuroclamp.protocols.builders import (
     build_voltage_protocol,
 )
 
-from .._limits import VOLTAGE_BOUND_MV, check_protocol
+from .._limits import VOLTAGE_BOUND_MV, check_protocol, reaches_voltage_bound
 from .._overrides import apply_overrides
 from ..registry import RunRecord, default_registry
 from ..results import RunSpec, RunSummary, SweepSummary, ToolError
@@ -319,9 +319,7 @@ def _run(
         neuron=neuron, protocol=protocol, results=results, initial_state=initial_state
     )
 
-    if clamp_mode == CURRENT_CLAMP and not np.all(
-        np.abs(run.results["voltage"]) < VOLTAGE_BOUND_MV
-    ):
+    if clamp_mode == CURRENT_CLAMP and reaches_voltage_bound(run.results["voltage"]):
         return ToolError(
             "simulation_unstable",
             f"The membrane voltage reached the simulator's ±{VOLTAGE_BOUND_MV:g} mV "

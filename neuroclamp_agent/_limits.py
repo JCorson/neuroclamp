@@ -7,6 +7,8 @@ gigabytes, and reject values the builders would accept without complaint.
 import math
 from collections.abc import Mapping
 
+import numpy as np
+
 from neuroclamp.constants import SIM_SAMPLING_FREQ, VOLTAGE_CLAMP
 
 from .results import ToolError
@@ -32,6 +34,19 @@ MAX_CURRENT_UA_PER_CM2: float = 1000.0
 #: looks like spiking.  The limits above do not prevent this, because the
 #: current that causes it depends on the neuron, so finished runs are checked.
 VOLTAGE_BOUND_MV: float = 150.0
+
+
+def reaches_voltage_bound(voltage: np.ndarray) -> bool:
+    """Return whether a current-clamp trace is cut off at the voltage limit.
+
+    Args:
+        voltage: Membrane voltage in mV, of any shape.
+
+    Returns:
+        Whether any sample reaches :data:`VOLTAGE_BOUND_MV` or is not a number.
+    """
+    return not bool(np.all(np.abs(voltage) < VOLTAGE_BOUND_MV))
+
 
 _DURATIONS = ("pre_stimulus_duration", "stimulus_duration", "post_stimulus_duration")
 _TIMES = (*_DURATIONS, "pulse_width", "pulse_interval")
