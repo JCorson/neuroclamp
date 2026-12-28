@@ -11,6 +11,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@v7
@@ -25,7 +26,8 @@ jobs:
         # The step fails if a preset does, after writing the report and the drafts.
         run: |
           status=0
-          uv run --frozen neuroclamp audit --issues drafts > report.md || status=$?
+          uv run --frozen neuroclamp audit --issues drafts | tee report.md || status=$?
+          [ -s report.md ] || echo 'The audit did not finish; see the log.' > report.md
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           for draft in drafts/*.md; do
             if [ -e "$draft" ]; then

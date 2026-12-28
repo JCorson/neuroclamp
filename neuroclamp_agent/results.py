@@ -599,19 +599,14 @@ class AuditReport:
     """The neuron presets compared with their published targets.
 
     Attributes:
+        passed: Whether no checked preset has a regression.
         reports: One report per preset that has targets.
         without_targets: Presets that were not checked, for want of targets.
-        ok: Always ``True``: the audit ran. See ``passed`` for its outcome.
     """
 
+    passed: bool
     reports: tuple[TargetReport, ...]
     without_targets: tuple[str, ...]
-    ok: bool = True
-
-    @property
-    def passed(self) -> bool:
-        """Whether no checked preset has a regression."""
-        return not any(report.regressions for report in self.reports)
 
 
 def _without_empty(units: dict[str, Any]) -> dict[str, Any]:

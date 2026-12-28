@@ -17,6 +17,7 @@ INFO, ``Warning:`` and ``Error:`` prefixes above it, and DEBUG detail with
 import argparse
 import importlib.metadata
 import importlib.util
+import io
 import json
 import logging
 import os
@@ -215,8 +216,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="compare the neuron presets with published recordings",
         description=(
             "Measure the neuron presets and compare them with published recordings "
-            "of the same cell types. Prints a Markdown report. The exit code is 1 "
-            "if a value is out of range without being a known deviation."
+            "of the same cell types. Prints a Markdown report. The exit code is 0 "
+            "if every checked preset passes, 1 if a value fails or cannot be "
+            "measured, and 2 for a mistake in the command. Known deviations pass."
         ),
     )
     audit.add_argument(
@@ -234,7 +236,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help=(
             "write a draft issue for each preset that fails to this directory, "
-            "replacing earlier drafts; nothing is filed"
+            "replacing its earlier draft; drafts of presets that now pass are "
+            "left there, and nothing is filed"
         ),
     )
     return parser
@@ -313,11 +316,21 @@ def _run_audit(args: argparse.Namespace) -> int:
         2 if a preset is unknown or the drafts cannot be written.
     """
     from neuroclamp_agent import to_jsonable
-    from neuroclamp_agent.audit import audit_presets, draft_issue, format_audit
+    from neuroclamp_agent.audit import (
+        UnknownPresetError,
+        audit_presets,
+        draft_issue,
+        draft_name,
+        format_audit,
+    )
+
+    # Redirected output uses the locale's encoding on Windows, which can lack Ω.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
 
     try:
         audit = audit_presets(args.presets or None)
-    except ValueError as exc:
+    except UnknownPresetError as exc:
         logger.error("%s", exc)
         return 2
     if args.json:
@@ -331,8 +344,7 @@ def _run_audit(args: argparse.Namespace) -> int:
             for report in audit.reports:
                 draft = draft_issue(report)
                 if draft is not None:
-                    slug = report.neuron_preset.lower().replace(" ", "-")
-                    path = args.issues / f"{slug}.md"
+                    path = args.issues / draft_name(report)
                     path.write_text(draft, encoding="utf-8")
                     logger.info("Wrote a draft issue to %s", path)
         except OSError as exc:

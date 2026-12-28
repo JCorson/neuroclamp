@@ -5,12 +5,19 @@ which values are out of range, and drafts issue text for a person to edit and fi
 It needs neither a model nor the ``agent`` extra.
 """
 
+import re
 from collections.abc import Iterable, Sequence
 
 from neuroclamp.presets import NEURON_PRESETS
 
 from ._targets import target_sets
-from .results import AuditReport, TargetReport, TargetResult, ToolError
+from .results import (
+    AuditReport,
+    KnownDeviation,
+    TargetReport,
+    TargetResult,
+    ToolError,
+)
 from .tools import check_targets
 
 #: How each status reads in a report.
@@ -24,6 +31,10 @@ _STATUS_LABELS = {
 }
 
 
+class UnknownPresetError(ValueError):
+    """A name that is not a neuron preset."""
+
+
 def audit_presets(names: Iterable[str] | None = None) -> AuditReport:
     """Check neuron presets against their published targets.
 
@@ -34,12 +45,13 @@ def audit_presets(names: Iterable[str] | None = None) -> AuditReport:
         A report for each preset that has targets, and the names of the others.
 
     Raises:
-        ValueError: If a name is not a neuron preset.
+        UnknownPresetError: If a name is not a neuron preset.
+        RuntimeError: If a preset with targets cannot be checked.
     """
     selected = tuple(NEURON_PRESETS if names is None else dict.fromkeys(names))
     for name in selected:
         if name not in NEURON_PRESETS:
-            raise ValueError(
+            raise UnknownPresetError(
                 f"Unknown neuron preset {name!r}. The presets are: "
                 f"{', '.join(NEURON_PRESETS)}."
             )
@@ -51,6 +63,7 @@ def audit_presets(names: Iterable[str] | None = None) -> AuditReport:
                 raise RuntimeError(f"{name}: {report.message}")
             reports.append(report)
     return AuditReport(
+        passed=not any(report.regressions for report in reports),
         reports=tuple(reports),
         without_targets=tuple(name for name in selected if name not in target_sets()),
     )
@@ -64,9 +77,9 @@ def _number(value: float | None, unit: str) -> str:
         unit: Its unit, empty for a ratio.
 
     Returns:
-        The value to three significant digits, or a dash.
+        The value to four significant digits, or a dash.
     """
-    return "–" if value is None else f"{value:.3g} {unit}".rstrip()
+    return "–" if value is None else f"{value:.4g} {unit}".rstrip()
 
 
 def _table(results: Sequence[TargetResult]) -> list[str]:
@@ -86,8 +99,8 @@ def _table(results: Sequence[TargetResult]) -> list[str]:
         unit = f" {r.unit}" if r.unit else ""
         lines.append(
             f"| {r.metric.replace('_', ' ')} | {_number(r.value, r.unit)} "
-            f"| {r.low:.3g} to {r.high:.3g}{unit} "
-            f"| {r.published_mean:.3g} ± {r.published_sd:.3g}{unit} "
+            f"| {r.low:.4g} to {r.high:.4g}{unit} "
+            f"| {r.published_mean:.4g} ± {r.published_sd:.4g}{unit} "
             f"| {_STATUS_LABELS[r.status]} |"
         )
     return lines
@@ -108,6 +121,49 @@ def _source_line(report: TargetReport) -> str:
         f"{source.preparation}, recorded at {source.temperature}. Simulated at "
         f"{report.temperature - 273.15:.0f} °C."
     )
+
+
+def _exceeded_deviation(
+    report: TargetReport, result: TargetResult
+) -> KnownDeviation | None:
+    """Return the known deviation that a regression goes beyond.
+
+    An audit checks presets without parameter changes, so what the target file
+    says about the preset applies to a regression too.
+
+    Args:
+        report: The report of one preset.
+        result: One of its regressions.
+
+    Returns:
+        The deviation in the target file, or ``None`` when the metric has none.
+    """
+    targets = target_sets().get(report.neuron_preset)
+    for target in targets.targets if targets else ():
+        if target.metric == result.metric:
+            return target.known_deviation
+    return None
+
+
+def _regression_line(report: TargetReport, result: TargetResult) -> str | None:
+    """Explain a regression.
+
+    Args:
+        report: The report of one preset.
+        result: One of its regressions.
+
+    Returns:
+        A Markdown list item, or ``None`` when there is nothing to add to the table.
+    """
+    parts = [result.undefined_reason] if result.undefined_reason else []
+    known = _exceeded_deviation(report, result)
+    if known is not None:
+        tracked = f", tracked in {known.issue}" if known.issue else ""
+        limit = f"(limit {_number(known.limit, result.unit)})"
+        parts.append(f"This is worse than the known deviation {limit}{tracked}.")
+    if not parts:
+        return None
+    return f"- Regression, {result.metric.replace('_', ' ')}: {' '.join(parts)}"
 
 
 def _verdict(report: TargetReport) -> str:
@@ -151,14 +207,32 @@ def format_audit(audit: AuditReport) -> str:
                     f"- Resolved, {metric}: now in range, so its known_deviation "
                     "entry can be removed from the target file."
                 )
+            elif r in report.regressions:
+                if line := _regression_line(report, r):
+                    lines.append(line)
             elif r.undefined_reason is not None:
                 lines.append(f"- Undefined, {metric}: {r.undefined_reason}")
+            if r.note is not None:
+                lines.append(f"- Note, {metric}: {r.note}")
         if lines[-1]:
             lines.append("")
     if audit.without_targets:
         names = ", ".join(audit.without_targets)
         lines += [f"No published targets, so not checked: {names}.", ""]
     return "\n".join(lines)
+
+
+def draft_name(report: TargetReport) -> str:
+    """Return the file name for the draft issue of a preset.
+
+    Args:
+        report: The report of one preset.
+
+    Returns:
+        The preset's name in lower case, joined with hyphens, as a ``.md`` file.
+    """
+    words = re.findall(r"[a-z0-9]+", report.neuron_preset.lower())
+    return f"{'-'.join(words)}.md"
 
 
 def draft_issue(report: TargetReport) -> str | None:
@@ -170,28 +244,37 @@ def draft_issue(report: TargetReport) -> str | None:
     Returns:
         Markdown that starts with a title, or ``None`` when nothing regressed.
     """
-    if not report.regressions:
+    regressions = report.regressions
+    if not regressions:
         return None
-    metrics = ", ".join(r.metric.replace("_", " ") for r in report.regressions)
-    lines = [
-        f"# {report.neuron_preset}: {metrics} outside the published range",
-        "",
-        _source_line(report),
-        "",
-        *_table(report.regressions),
-        "",
-    ]
-    for r in report.regressions:
-        notes = [text for text in (r.undefined_reason, r.note) if text]
-        if notes:
-            lines.append(f"- {r.metric.replace('_', ' ')}: {' '.join(notes)}")
+    titles = []
+    for status, text in (
+        ("fail", "outside the accepted range"),
+        ("undefined", "cannot be measured"),
+    ):
+        metrics = [
+            r.metric.replace("_", " ") for r in regressions if r.status == status
+        ]
+        if metrics:
+            titles.append(f"{', '.join(metrics)} {text}")
+    lines = [f"# {report.neuron_preset}: {'; '.join(titles)}", ""]
+    lines += [_source_line(report), "", *_table(regressions), ""]
+    for r in regressions:
+        if line := _regression_line(report, r):
+            lines.append(line)
+        if r.note is not None:
+            lines.append(f"- Note, {r.metric.replace('_', ' ')}: {r.note}")
     if lines[-1]:
         lines.append("")
-    lines += [
-        f'Reproduce with `neuroclamp audit "{report.neuron_preset}"`.',
-        "",
+    advice = (
         "To do before filing: find the change that caused this, and decide whether "
-        "to correct the preset or to record a known deviation with its reason.",
-        "",
-    ]
+        "to correct the preset or to record a known deviation with its reason."
+    )
+    if any(_exceeded_deviation(report, r) for r in regressions):
+        advice += (
+            " Where a known deviation got worse, comment on the issue that tracks it "
+            "instead of filing another."
+        )
+    lines += [f'Reproduce with `neuroclamp audit "{report.neuron_preset}"`.', ""]
+    lines += [advice, ""]
     return "\n".join(lines)

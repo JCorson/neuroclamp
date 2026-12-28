@@ -82,7 +82,7 @@ def test_only_failures_and_undefined_values_fail_the_audit(
     """
     report = _report(_result("rheobase", "pass"), _result("half_width", status))
 
-    assert AuditReport((report,), ()).passed == passed
+    assert (report.regressions == ()) == passed
     assert (draft_issue(report) is None) == passed
 
 
@@ -94,7 +94,7 @@ def test_report_shows_the_verdict_reasons_and_unchecked_presets() -> None:
         _result("spike_threshold", "undefined", None),
     )
     good = dataclasses.replace(bad, neuron_preset="Other", results=())
-    text = format_audit(AuditReport((bad, good), ("Third",)))
+    text = format_audit(AuditReport(False, (bad, good), ("Third",)))
 
     assert "## Some Neuron: FAIL, with 1 known deviation\n" in text
     assert "## Other: PASS\n" in text
@@ -116,11 +116,25 @@ def test_draft_issue_covers_only_the_regressions() -> None:
     assert "https://doi.org/10.1000/1" in draft
 
 
+def test_draft_title_tells_a_failure_from_a_missing_value() -> None:
+    """A value that does not exist is not called out of range."""
+    draft = draft_issue(
+        _report(_result("rheobase", "fail"), _result("half_width", "undefined", None))
+    )
+
+    assert draft is not None
+    title = draft.splitlines()[0]
+    assert title.endswith(
+        "rheobase outside the accepted range; half width cannot be measured"
+    )
+
+
 def test_audit_converts_to_json_with_units() -> None:
     """The report has a JSON form, in which an undefined value is null."""
-    audit = AuditReport((_report(_result("half_width", "undefined", None)),), ())
+    audit = AuditReport(False, (_report(_result("half_width", "undefined", None)),), ())
     converted = json.loads(json.dumps(to_jsonable(audit), allow_nan=False))
 
+    assert converted["passed"] is False
     assert converted["reports"][0]["results"][0]["value"] is None
     assert converted["units"]["reports"]["temperature"] == "K"
 

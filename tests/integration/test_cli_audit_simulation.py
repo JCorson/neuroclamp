@@ -1,6 +1,9 @@
 """Tests of ``neuroclamp audit`` on the shipped presets."""
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -43,11 +46,30 @@ def test_failing_preset_sets_the_exit_code_and_drafts_an_issue(
 
     assert main(["audit", _CORTICAL, "--json", "--issues", str(drafts)]) == 1
 
-    (report,) = json.loads(capsys.readouterr().out)["reports"]
+    output = json.loads(capsys.readouterr().out)
+    assert output["passed"] is False
+    (report,) = output["reports"]
     statuses = {r["metric"]: r["status"] for r in report["results"]}
     assert statuses["sag_ratio"] == "fail"
     (draft,) = drafts.iterdir()
-    assert "sag ratio" in draft.read_text(encoding="utf-8")
+    text = draft.read_text(encoding="utf-8")
+    assert "sag ratio" in text
+    # The sag is a known deviation that got worse, so the draft names its issue.
+    assert "worse than the known deviation" in text
+    assert "/issues/572" in text
+
+
+def test_output_is_utf8_whatever_the_locale() -> None:
+    """Redirected output on Windows defaults to an encoding without Ω."""
+    result = subprocess.run(
+        [sys.executable, "-m", "neuroclamp_cli", "audit", _CORTICAL],
+        capture_output=True,
+        env=os.environ | {"PYTHONIOENCODING": "cp1252"},
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "MΩ" in result.stdout.decode("utf-8")
 
 
 def test_unknown_preset_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
