@@ -42,7 +42,7 @@ class FitResult:
         parameters: Their values, keyed by name.
         start: The measurements at the start of the search.
         best: The measurements with those parameters.
-        evaluations: Parameter sets measured, including the start.
+        evaluations: Different parameter sets measured, including the start.
         sweep_count: Sweeps simulated to measure them.
         stop_reason: Why the search ended.
     """
@@ -97,7 +97,7 @@ def fit(
         start: Value of each free parameter at which the search starts. One outside
             its bounds is moved to the nearer bound.
         bounds: Lowest and highest value of each free parameter, above 0.
-        max_evaluations: Most parameter sets to measure.
+        max_evaluations: Most different parameter sets to measure.
 
     Returns:
         The best parameters found, whether or not they reach the targets.
@@ -107,6 +107,7 @@ def fit(
     first = np.clip(np.log([start[name] for name in names]), low, high)
 
     tried: list[tuple[float, dict[str, float], BatteryResult]] = []
+    losses: dict[tuple[float, ...], float] = {}
 
     def evaluate(point: np.ndarray) -> float:
         """Measure one parameter set and return its loss.
@@ -126,8 +127,13 @@ def fit(
             name: float(np.clip(value, *bounds[name]))
             for name, value in zip(names, values, strict=True)
         }
+        # Points beyond a bound share its value, which needs measuring only once.
+        key = tuple(parameters.values())
+        if key in losses:
+            return losses[key]
         result = measure(parameters)
         loss = target_loss(targets, result)
+        losses[key] = loss
         tried.append((loss, parameters, result))
         if loss == 0.0 or len(tried) >= max_evaluations:
             raise _Stop
@@ -147,8 +153,9 @@ def fit(
                 "initial_simplex": simplex,
                 "xatol": _PARAMETER_TOLERANCE,
                 "fatol": _LOSS_TOLERANCE,
-                "maxiter": max_evaluations,
-                "maxfev": max_evaluations + 1,
+                # `evaluate` enforces the limit: it does not count repeated points.
+                "maxiter": 10 * max_evaluations,
+                "maxfev": np.inf,
             },
         )
     except _Stop:

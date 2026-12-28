@@ -89,9 +89,18 @@ def test_fit_reaches_the_targets_and_stops() -> None:
 def test_fit_that_cannot_reach_a_target_returns_the_best_at_the_bound() -> None:
     """With bounds that exclude the target, the nearest bound is proposed."""
     bounds = {"a": (4.0, 10.0)}
+    measured: list[float] = []
 
     def measure(parameters: Mapping[str, float]) -> BatteryResult:
-        """Measure with ``b`` fixed."""
+        """Measure with ``b`` fixed, and note the value of ``a``.
+
+        Args:
+            parameters: The value of ``a``.
+
+        Returns:
+            The measurements.
+        """
+        measured.append(parameters["a"])
         return _measure({**parameters, "b": 5.0})
 
     found = fit(measure, (_REST, _TAU), {"a": 8.0}, bounds, 200)
@@ -99,6 +108,7 @@ def test_fit_that_cannot_reach_a_target_returns_the_best_at_the_bound() -> None:
     assert found.stop_reason == "converged"
     assert found.parameters["a"] == pytest.approx(4.0, rel=0.01)
     assert found.parameters["a"] >= 4.0
+    assert found.evaluations == len(measured) == len(set(measured))
 
 
 def test_fit_keeps_to_the_evaluation_limit() -> None:
