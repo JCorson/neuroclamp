@@ -1,5 +1,6 @@
 """Tool that compares a neuron with published recordings."""
 
+import dataclasses
 from collections.abc import Mapping
 
 from neuroclamp.presets import NEURON_PRESETS
@@ -49,9 +50,10 @@ def _result(target: Target, measurement: Measurement) -> TargetResult:
     Returns:
         The comparison.
     """
+    status = _status(target, measurement.value)
     return TargetResult(
         metric=target.metric,
-        status=_status(target, measurement.value),
+        status=status,
         value=measurement.value,
         low=target.low,
         high=target.high,
@@ -61,7 +63,7 @@ def _result(target: Target, measurement: Measurement) -> TargetResult:
         unit=METRIC_UNITS[target.metric],
         undefined_reason=measurement.undefined_reason,
         note=target.note,
-        known_deviation=target.known_deviation,
+        known_deviation=target.known_deviation if status == "known_deviation" else None,
     )
 
 
@@ -71,21 +73,25 @@ def check_targets(
     """Compare a neuron preset with published recordings of the same cell type.
 
     Measures the preset with a fixed set of protocols that follow the paper's
-    methods, and judges each value against the paper's mean ± 2 SD.  Use it to
+    methods, at its recording temperature instead of the preset's 37 °C, and
+    judges each value against the paper's mean ± 2 SD.  Other tools simulate at
+    37 °C, so their values differ unless you override T.  Use this tool to
     see how realistic a preset is, or what a parameter change does to that.  To
     answer a question about one property, run a protocol and analyze it instead.
     The runs are not stored, so there is no run_id.
 
     Each status is "pass", "fail", "known_deviation" (outside the range for a
     recorded reason, and no further out than recorded), "resolved_deviation"
-    (such a value is now inside), "undefined" (the neuron has no such value;
-    undefined_reason says why) or "informational" (depends on cell size, so it
-    is not judged).
+    (such a value is now inside), "undefined" (the neuron has no such value) or
+    "informational" (depends on cell size, so do not judge it by the range).  A
+    result without a value gives the undefined_reason.  The reason of a known
+    deviation describes the preset without parameter changes.
 
     Args:
         neuron_preset: Neuron preset name, as returned by ``list_presets``.
         parameter_overrides: Neuron parameters to replace, keyed as in the
-            ``overridable_parameters`` of ``describe_preset``.
+            ``overridable_parameters`` of ``describe_preset``.  ``T`` replaces
+            the recording temperature.
 
     Returns:
         The source and one result per published measurement; or an error, which
@@ -110,11 +116,15 @@ def check_targets(
     if isinstance(neuron, ToolError):
         return neuron
 
-    battery = measure(neuron, targets.conditions, (t.metric for t in targets.targets))
+    conditions = targets.conditions
+    if "T" in overrides:
+        conditions = dataclasses.replace(conditions, temperature=neuron.T)
+    battery = measure(neuron, conditions, (t.metric for t in targets.targets))
     return TargetReport(
         neuron_preset=neuron_preset,
         parameter_overrides={k: float(v) for k, v in overrides.items()},
         source=targets.source,
+        temperature=conditions.temperature,
         results=tuple(
             _result(target, battery.measurements[target.metric])
             for target in targets.targets

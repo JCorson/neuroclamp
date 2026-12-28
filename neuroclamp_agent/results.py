@@ -507,6 +507,9 @@ class Citation:
 class KnownDeviation:
     """Why a preset is known to miss a published measurement.
 
+    It describes the unmodified preset. With parameter changes, a value within
+    the limit is no worse than recorded, but its cause may be another.
+
     Attributes:
         reason: What in the preset causes it.
         limit: The value furthest from the accepted range that this explains. A
@@ -527,7 +530,8 @@ class TargetResult:
         metric: What was measured.
         status: How the value compares; see ``check_targets``.
         value: The neuron's value, or ``None`` when it has none.
-        low: Lower end of the accepted range, the published mean - 2 SD.
+        low: Lower end of the accepted range, the published mean - 2 SD. An
+            informational value is not judged against the range.
         high: Upper end of the accepted range, the published mean + 2 SD.
         published_mean: The published mean.
         published_sd: The published standard deviation between cells.
@@ -535,7 +539,8 @@ class TargetResult:
         unit: Unit of the value, the range, the mean and the SD.
         undefined_reason: Why there is no value, else ``None``.
         note: What to know when comparing, or ``None``.
-        known_deviation: Why the preset is known to miss the range, or ``None``.
+        known_deviation: Why the unmodified preset misses the range, when the
+            status is ``"known_deviation"``, else ``None``.
     """
 
     metric: str
@@ -560,6 +565,8 @@ class TargetReport(_ValueUnits):
         neuron_preset: Neuron preset name.
         parameter_overrides: Parameters replaced on the preset.
         source: The paper the published values come from.
+        temperature: Temperature in K at which the neuron was simulated: that of
+            the recordings, unless ``T`` is overridden.
         results: One comparison per published measurement, each with its unit.
         sweep_count: Sweeps simulated to make the measurements.
         ok: Always ``True``.
@@ -568,6 +575,7 @@ class TargetReport(_ValueUnits):
     neuron_preset: str
     parameter_overrides: dict[str, float]
     source: Citation
+    temperature: float = field(metadata=u.KELVIN)
     results: tuple[TargetResult, ...]
     sweep_count: int = field(metadata=u.UNITLESS)
     ok: bool = True

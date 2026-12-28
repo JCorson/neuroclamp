@@ -18,7 +18,12 @@ _DATA: dict[str, Any] = {
         "preparation": "cells",
         "temperature": "31 °C",
     },
-    "conditions": {"step_duration": 500.0, "deflection": 7.5, "dvdt_threshold": 20.0},
+    "conditions": {
+        "step_duration": 500.0,
+        "deflection": 7.5,
+        "dvdt_threshold": 20.0,
+        "temperature": 304.15,
+    },
     "target": [
         {"metric": "half_width", "unit": "ms", "mean": 1.0, "sem": 0.1, "n": 16}
     ],

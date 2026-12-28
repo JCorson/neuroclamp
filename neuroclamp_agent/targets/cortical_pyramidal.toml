@@ -11,10 +11,13 @@ preparation = "Layer 5 pyramidal neurons of mouse medial prefrontal cortex, 4 we
 temperature = "31 °C"
 
 [conditions]
-# The paper does not give the duration of its steps.
+# The paper gives neither the duration of its steps nor the deflection at which
+# sag was measured. 7.5 mV is that of the step it fitted the time constant to.
 step_duration = 500.0
 deflection = 7.5
 dvdt_threshold = 20.0
+# 31 °C, in K.
+temperature = 304.15
 
 [[target]]
 metric = "resting_potential"
@@ -29,8 +32,10 @@ unit = ""
 mean = 0.2013
 sem = 0.0172
 n = 15
-known_deviation.reason = "With an Ih of 0.3 mS/cm² against a leak of 0.05 mS/cm², more than half of the preset's hyperpolarization relaxes back."
-known_deviation.limit = 0.61
+note = "The paper does not give the step's duration or size. Measured here at the end of a 500 ms step of 7.5 mV; a longer step gives more sag."
+known_deviation.reason = "With an Ih (g_h) of 0.3 mS/cm² against a leak (g_NaL + g_KL) of 0.05 mS/cm², more than half of the preset's hyperpolarization relaxes back."
+known_deviation.limit = 0.62
+known_deviation.issue = "https://github.com/JCorson/neuroclamp/issues/572"
 
 [[target]]
 metric = "spike_threshold"
