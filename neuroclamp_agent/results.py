@@ -609,6 +609,10 @@ class AuditReport:
     without_targets: tuple[str, ...]
 
 
+#: Why a fit ended.
+FitStopReason = Literal["targets_reached", "converged", "evaluation_limit"]
+
+
 def _without_empty(units: dict[str, Any]) -> dict[str, Any]:
     """Drop the nested blocks that hold no units.
 
