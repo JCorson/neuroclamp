@@ -1,0 +1,36 @@
+name: Preset audit
+
+# Started by hand. The simulator is deterministic, so a schedule would repeat the
+# last result until the code changes, and the tests check the targets on every PR.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Audit the presets
+        # The step fails if a preset does, after writing the report and the drafts.
+        run: |
+          status=0
+          uv run --frozen neuroclamp audit --issues drafts > report.md || status=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          for draft in drafts/*.md; do
+            if [ -e "$draft" ]; then
+              printf '\n---\n\nDraft issue:\n\n' >> "$GITHUB_STEP_SUMMARY"
+              cat "$draft" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          exit "$status"
