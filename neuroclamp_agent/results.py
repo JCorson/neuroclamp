@@ -644,14 +644,16 @@ class FittedMetric:
     Attributes:
         metric: What was measured.
         fitted: Whether the fit tried to bring it into range.
-        before: Value at the start of the fit, with any free parameter outside its
-            bounds moved to the nearer one, or ``None``.
+        before: Value at the start of the fit, with ``start_overrides``, or ``None``.
         after: Value with the proposed parameters, or ``None``.
         low: Lower end of the accepted range.
         high: Upper end of the accepted range.
-        in_range: Whether ``after`` is within the range.
+        in_range: Whether ``after`` is within the range, or ``None`` for a metric
+            that depends on cell size and was not fitted, which is not judged.
         unit: Unit of the values.
         undefined_reason: Why ``after`` is ``None``, else ``None``.
+        known_deviation: Why the unmodified preset misses the range, if it is known
+            to. Parameters that bring the value into range may hide that cause.
     """
 
     metric: str
@@ -660,9 +662,10 @@ class FittedMetric:
     after: float | None
     low: float
     high: float
-    in_range: bool
+    in_range: bool | None
     unit: str
     undefined_reason: str | None
+    known_deviation: KnownDeviation | None
 
 
 @dataclass(frozen=True)

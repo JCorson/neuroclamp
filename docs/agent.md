@@ -139,6 +139,10 @@ every metric before and after; the preset itself does not change.
   that its values are the real ones.
 - If the targets are not reached, the search did not find them with those
   parameters and bounds. They may still be reachable with others.
+- A search takes about half a second per try and stops after 50 tries by default,
+  so that it ends before the one-minute limit of some MCP clients. If the agent
+  uses more tries, raise the client's tool timeout: a search whose client stopped
+  waiting runs on, and its result is lost.
 - Conductances, capacitance and ion concentrations can be fitted. The gating
   kinetics and the Ca²⁺ dynamics cannot.
 

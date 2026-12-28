@@ -109,3 +109,36 @@ def test_fit_reports_a_parameter_at_its_bound_and_unfitted_metrics() -> None:
     assert parameter.at_bound
     assert [m.metric for m in report.metrics if m.fitted] == ["sag_ratio"]
     assert len(report.metrics) > 1
+
+
+def test_only_metrics_that_do_not_depend_on_cell_size_are_judged() -> None:
+    """Resistance has a verdict only if it is fitted; known deviations are named."""
+    free = {"g_KL": [0.001, 1.0]}
+    default = fit_parameters(_CORTICAL, free, max_evaluations=1)
+    named = fit_parameters(
+        _CORTICAL, free, metrics=["input_resistance"], max_evaluations=1
+    )
+
+    assert isinstance(default, FitReport)
+    assert isinstance(named, FitReport)
+    judged = {m.metric: m.in_range for m in default.metrics}
+    assert judged["input_resistance"] is None
+    assert judged["rheobase"] is None
+    assert judged["sag_ratio"] is False
+    assert {m.metric for m in default.metrics if m.known_deviation} == {"sag_ratio"}
+    assert {m.metric: m.in_range for m in named.metrics}["input_resistance"] is False
+
+
+def test_fit_starts_from_the_neuron_that_check_targets_measures() -> None:
+    """The values before the fit are those with the start overrides, also for T."""
+    start = {"g_h": 0.1, "T": 310.15}
+    report = fit_parameters(
+        _CORTICAL, {"g_h": [0.01, 0.5]}, start, metrics=["sag_ratio"], max_evaluations=1
+    )
+    check = check_targets(_CORTICAL, start)
+
+    assert isinstance(report, FitReport)
+    assert isinstance(check, TargetReport)
+    assert report.temperature == check.temperature == 310.15
+    expected = {r.metric: r.value for r in check.results}
+    assert {m.metric: m.before for m in report.metrics} == pytest.approx(expected)

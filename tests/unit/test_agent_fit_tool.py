@@ -22,11 +22,14 @@ _CORTICAL = "Cortical Pyramidal Neuron"
         ({"free_parameters": {"g_h": [0.1]}}, "invalid_argument"),
         ({"free_parameters": {"g_h": 0.1}}, "invalid_argument"),
         ({"free_parameters": {"g_h": [0.1, 1e9]}}, "out_of_range"),
+        ({"free_parameters": {"g_h": [1.0, 10**400]}}, "invalid_argument"),
+        ({"free_parameters": {"g_h": [1.0, 5.0]}}, "out_of_range"),
+        ({"start_overrides": {"g_h": 0.0}}, "out_of_range"),
         ({"start_overrides": {"g_h": -1.0}}, "out_of_range"),
         ({"metrics": []}, "invalid_argument"),
         ({"metrics": ["charm"]}, "unknown_metric"),
         ({"max_evaluations": 0}, "out_of_range"),
-        ({"max_evaluations": 301}, "out_of_range"),
+        ({"max_evaluations": 201}, "out_of_range"),
     ],
 )
 def test_arguments_that_cannot_be_fitted_are_errors(

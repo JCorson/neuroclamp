@@ -1,6 +1,6 @@
 """Tool that fits neuron parameters to published recordings."""
 
-import math
+import sys
 from collections.abc import Mapping
 
 from .._battery import METRIC_UNITS, BatteryResult, measure
@@ -10,9 +10,10 @@ from .._targets import Target
 from ..results import FitReport, FittedMetric, FittedParameter, ToolError
 from .targets import resolve_targets
 
-#: Most parameter sets one call measures. At about half a second each, a call ends
-#: within a few minutes.
-MAX_EVALUATIONS: int = 300
+#: Most parameter sets one call measures. Each takes up to about 0.8 s, so a call
+#: ends within a few minutes. MCP clients may stop waiting after one minute, which
+#: the default limit of ``fit_parameters`` stays within.
+MAX_EVALUATIONS: int = 200
 
 #: Relative distance from a bound at which a fitted value counts as stopped by it.
 _AT_BOUND = 0.01
@@ -53,8 +54,7 @@ def _check_bounds(
             not isinstance(value, list | tuple)
             or len(value) != 2
             or any(isinstance(v, bool) or not isinstance(v, int | float) for v in value)
-            or not all(math.isfinite(v) for v in value)
-            or not 0.0 < value[0] < value[1]
+            or not 0.0 < value[0] < value[1] <= sys.float_info.max
         ):
             return ToolError(
                 "invalid_argument",
@@ -105,6 +105,7 @@ def _fitted_metric(
         The comparison.
     """
     after = best.measurements[target.metric]
+    in_range = after.value is not None and target.low <= after.value <= target.high
     return FittedMetric(
         metric=target.metric,
         fitted=fitted,
@@ -112,9 +113,10 @@ def _fitted_metric(
         after=after.value,
         low=target.low,
         high=target.high,
-        in_range=after.value is not None and target.low <= after.value <= target.high,
+        in_range=in_range if fitted or not target.informational else None,
         unit=METRIC_UNITS[target.metric],
         undefined_reason=after.undefined_reason,
+        known_deviation=target.known_deviation,
     )
 
 
@@ -123,7 +125,7 @@ def fit_parameters(
     free_parameters: dict[str, list[float]],
     start_overrides: dict[str, float] | None = None,
     metrics: list[str] | None = None,
-    max_evaluations: int = 100,
+    max_evaluations: int = 50,
 ) -> FitReport | ToolError:
     """Search for parameter values that bring a preset into its published ranges.
 
@@ -135,9 +137,22 @@ def fit_parameters(
     give the same metrics, so a fit is a proposal, not a measurement.  No preset
     is changed.
 
-    A call can take a minute or more.  When the targets are not reached, this
-    search did not find them with these parameters and bounds; that alone does not
-    show that they cannot be reached.
+    Read ``check_targets`` first.  A metric with a ``known_deviation`` misses its
+    range for the reason given there; if no free parameter addresses that reason,
+    leave the metric out of ``metrics`` instead of forcing it into range.
+
+    ``stop_reason`` is "targets_reached" when every fitted metric is in range (the
+    others may have left theirs, so look at all of them), "evaluation_limit" when
+    the search ran out of tries, or "converged" when it found nothing better.
+    Neither of the last two shows that the targets cannot be reached: other
+    parameters, bounds or start values may reach them.  A fitted value
+    ``at_bound`` was held there by the bound.  A search that starts where a fitted
+    metric has no value, such as in a neuron without a stable resting potential,
+    may not find its way out; start it from a neuron that has one.
+
+    Each try takes about half a second, up to 0.8 s.  To continue a search that
+    ran out of tries, call again with the returned ``parameter_overrides`` as
+    ``start_overrides``.
 
     Args:
         neuron_preset: Neuron preset name.  It must have published targets.
@@ -146,16 +161,20 @@ def fit_parameters(
             ``overridable_parameters`` of ``describe_preset``.  ``T`` cannot be
             fitted.
         start_overrides: Parameters to replace before the fit.  A free parameter
-            starts from its value here, else from the preset's; the others keep it.
+            starts from its value here, else from the preset's, which must be
+            within its bounds; the others keep theirs.  ``T`` (in K) also replaces
+            the recording temperature.
         metrics: Metrics to bring into range, by default every one that
-            ``check_targets`` judges.  The others are reported but not fitted.
-        max_evaluations: Most parameter sets to try, from 1 to 300.
+            ``check_targets`` judges.  The others are reported but not fitted, and
+            those that depend on cell size have no ``in_range``.
+        max_evaluations: Most parameter sets to try, from 1 to 200.  Above about
+            75, your client may stop waiting before the result arrives.
 
     Returns:
         The proposed overrides, each metric before and after, whether a parameter
         stopped at its bound, and what the search cost; or an error.
     """
-    resolved = resolve_targets(neuron_preset, start_overrides)
+    resolved = resolve_targets(neuron_preset, start_overrides, "start_overrides")
     if isinstance(resolved, ToolError):
         return resolved
     neuron, targets, conditions = resolved
@@ -167,6 +186,15 @@ def fit_parameters(
         checked = apply_overrides(neuron, {k: b[end] for k, b in bounds.items()})
         if isinstance(checked, ToolError):
             return checked
+    start = {name: parameters[name].value for name in bounds}
+    for name, (low, high) in bounds.items():
+        if not low <= start[name] <= high:
+            return ToolError(
+                "out_of_range",
+                f"{name} starts at {start[name]:g}, outside its bounds "
+                f"[{low:g}, {high:g}]. Widen them, or set a start value within them "
+                "in start_overrides.",
+            )
     chosen = _select_targets(targets.targets, metrics)
     if isinstance(chosen, ToolError):
         return chosen
@@ -195,8 +223,6 @@ def fit_parameters(
         assert not isinstance(changed, ToolError)
         return measure(changed, conditions, every_metric)
 
-    # A channel that start_overrides removed has no logarithm; it starts at its bound.
-    start = {name: parameters[name].value or bounds[name][0] for name in bounds}
     result = fit(measure_with, chosen, start, bounds, max_evaluations)
     return FitReport(
         neuron_preset=neuron_preset,

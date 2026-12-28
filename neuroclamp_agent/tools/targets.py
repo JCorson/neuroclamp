@@ -69,13 +69,14 @@ def _result(target: Target, measurement: Measurement) -> TargetResult:
 
 
 def resolve_targets(
-    neuron_preset: object, overrides: object
+    neuron_preset: object, overrides: object, argument: str
 ) -> tuple[Neuron, TargetSet, Conditions] | ToolError:
     """Return the neuron, its targets and the conditions to measure it under.
 
     Args:
         neuron_preset: Neuron preset name.
         overrides: Neuron parameters to replace, or ``None``.
+        argument: Name of the tool's argument that gave the overrides, for errors.
 
     Returns:
         The changed neuron, the preset's targets, and the paper's conditions with
@@ -85,7 +86,7 @@ def resolve_targets(
         return unknown_preset(str(neuron_preset))
     if overrides is not None and not isinstance(overrides, Mapping):
         return ToolError(
-            "invalid_argument", "Overrides must map parameter names to numbers."
+            "invalid_argument", f"{argument} must map parameter names to numbers."
         )
     targets = target_sets().get(neuron_preset)
     if targets is None:
@@ -133,7 +134,9 @@ def check_targets(
         The source and one result per published measurement; or an error, which
         lists the presets that have targets when this one has none.
     """
-    resolved = resolve_targets(neuron_preset, parameter_overrides)
+    resolved = resolve_targets(
+        neuron_preset, parameter_overrides, "parameter_overrides"
+    )
     if isinstance(resolved, ToolError):
         return resolved
     neuron, targets, conditions = resolved
