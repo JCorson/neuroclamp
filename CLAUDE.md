@@ -267,6 +267,17 @@ If the commit touches `rust/`, also run, from `rust/`, `cargo fmt --check`,
 `cargo clippy --all-targets -- -D warnings`, and
 `cargo test --no-default-features`.
 
+In Claude Code, a hook (`.claude/hooks/pre_commit_checks.py`) runs these checks
+on every `git commit` Claude makes, and blocks the commit if one fails or if the
+checkout is on `main`. Do not run them separately just before committing.
+
+- The hook checks the whole working tree, so unfinished edits outside the commit
+  can block it.
+- Create the branch in a separate command, before the one that commits.
+- The hook builds the docs only when `docs/` or `mkdocs.yml` changes. For a
+  change to public docstrings alone, run the docs build yourself.
+- When this list changes, change the hook too.
+
 **Before opening a PR:** the default suite (`/uv run --frozen -m pytest`,
 which covers `tests/unit`, `tests/integration` and `tests/ui`) plus
 `/uv run --frozen -m pytest tests/e2e`, which is outside the default
