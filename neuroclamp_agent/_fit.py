@@ -100,15 +100,16 @@ def fit(
 
     A simplex whose points all lie on or beyond a bound no longer varies that
     parameter and shrinks to a point that need not be a minimum. The search
-    therefore starts again from its best point with a new simplex, until neither
-    a wide nor a narrow one brings an improvement.
+    therefore starts again from a best point on a bound with a new simplex, until
+    neither a wide nor a narrow one brings an improvement.
 
     Args:
         measure: Measures the neuron with the given parameters.
         targets: The published measurements to reach.
         start: Value of each free parameter at which the search starts, above 0.
             One outside its bounds is moved to the nearer bound.
-        bounds: Lowest and highest value of each free parameter, above 0.
+        bounds: Lowest and highest value of each free parameter, above 0 and not
+            equal.
         max_evaluations: Most different parameter sets to measure.
 
     Returns:
@@ -157,8 +158,8 @@ def fit(
     best_point, best_loss, size = first, np.inf, _FIRST_STEP
     try:
         while True:
-            # Step away from the nearer bound, so that no first step is cut off.
-            step = np.where(best_point <= 0.5, size, -size)
+            # Step up, or down where a step up would be cut off by the bound.
+            step = np.where(best_point + size <= 1.0, size, -size)
             found = minimize(
                 evaluate,
                 best_point,
@@ -180,6 +181,8 @@ def fit(
             elif size == _FIRST_STEP:
                 size = _NARROW_STEP
             else:
+                break
+            if np.all((best_point > 0.0) & (best_point < 1.0)):
                 break
     except _Stop:
         stop_reason = "evaluation_limit"
