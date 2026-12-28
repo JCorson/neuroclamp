@@ -22,6 +22,9 @@ listed under **Changed** or **Removed**.
 - **`neuroclamp audit`** compares every preset with its published recordings and
   prints a pass/fail report. It can also write draft issues for the presets that
   fail.
+- **Agent tools:** `fit_parameters` searches for parameter values that bring a
+  preset into its published ranges, changing only the parameters the agent
+  chooses. It proposes values and does not change the preset.
 
 ## [0.3.0] - 2026-12-24
 

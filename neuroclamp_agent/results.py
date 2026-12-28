@@ -613,6 +613,98 @@ class AuditReport:
 FitStopReason = Literal["targets_reached", "converged", "evaluation_limit"]
 
 
+@dataclass(frozen=True)
+class FittedParameter:
+    """A parameter that a fit could change.
+
+    Attributes:
+        name: Parameter name, as in ``parameter_overrides``.
+        start: Value before the fit.
+        fitted: Proposed value.
+        low: Lowest value the fit could use.
+        high: Highest value the fit could use.
+        at_bound: Whether the proposed value is within 1% of a bound, so that the
+            bound rather than the targets may have set it.
+        unit: Unit of the values.
+    """
+
+    name: str
+    start: float
+    fitted: float
+    low: float
+    high: float
+    at_bound: bool
+    unit: str
+
+
+@dataclass(frozen=True)
+class FittedMetric:
+    """A metric before and after a fit.
+
+    Attributes:
+        metric: What was measured.
+        fitted: Whether the fit tried to bring it into range.
+        before: Value at the start of the fit, with any free parameter outside its
+            bounds moved to the nearer one, or ``None``.
+        after: Value with the proposed parameters, or ``None``.
+        low: Lower end of the accepted range.
+        high: Upper end of the accepted range.
+        in_range: Whether ``after`` is within the range.
+        unit: Unit of the values.
+        undefined_reason: Why ``after`` is ``None``, else ``None``.
+    """
+
+    metric: str
+    fitted: bool
+    before: float | None
+    after: float | None
+    low: float
+    high: float
+    in_range: bool
+    unit: str
+    undefined_reason: str | None
+
+
+@dataclass(frozen=True)
+class FitReport(_ValueUnits):
+    """Parameters proposed to bring a preset into its published ranges.
+
+    Attributes:
+        neuron_preset: Neuron preset name.
+        parameter_overrides: The proposal, including the overrides the fit started
+            from. Pass it to ``check_targets`` or to a run.
+        parameters: The fitted parameters with their bounds.
+        source: The paper the published values come from.
+        temperature: Temperature in K at which the neuron was simulated.
+        metrics: Every metric with a target, before and after.
+        stop_reason: ``"targets_reached"``, or why the search ended without that:
+            ``"converged"`` when it found no better values nearby, or
+            ``"evaluation_limit"``.
+        evaluations: Parameter sets measured.
+        sweep_count: Sweeps simulated to measure them.
+        ok: Always ``True``: the search ran. ``stop_reason`` gives its outcome.
+    """
+
+    neuron_preset: str
+    parameter_overrides: dict[str, float]
+    parameters: tuple[FittedParameter, ...]
+    source: Citation
+    temperature: float = field(metadata=u.KELVIN)
+    metrics: tuple[FittedMetric, ...]
+    stop_reason: FitStopReason
+    evaluations: int = field(metadata=u.UNITLESS)
+    sweep_count: int = field(metadata=u.UNITLESS)
+    ok: bool = True
+
+    def value_units(self) -> dict[str, Any]:
+        """Return the units of the overrides.
+
+        Returns:
+            Unit symbols nested like the record's JSON.
+        """
+        return {"parameter_overrides": override_units(self.parameter_overrides)}
+
+
 def _without_empty(units: dict[str, Any]) -> dict[str, Any]:
     """Drop the nested blocks that hold no units.
 

@@ -82,7 +82,7 @@ On Windows the command is `Scripts\neuroclamp.exe` in the virtual environment
 | Membrane properties | `membrane_test`, `hyperpolarization`, `impedance` |
 | Voltage-clamp currents | `iv_curve`, `gv_curve`, `inactivation`, `tau_v` |
 | Traces | `trace_summary` |
-| Comparison with published recordings | `check_targets` |
+| Comparison with published recordings | `check_targets`, `fit_parameters` |
 
 A simulation tool returns a summary with a `run_id`, which the other tools take to
 analyze that run. Every result gives the unit of each number in a `units` block.
@@ -127,6 +127,20 @@ The exit code is 0 when every checked preset passes, 1 when a value fails or can
 be measured, and 2 for a mistake in the command. Known deviations do not fail the
 audit. `--issues` writes the draft of an issue for each preset that fails, for you to
 edit and file. The audit never changes a preset.
+
+### Fit parameters
+
+`fit_parameters` searches for parameter values that bring a preset into the
+published ranges. The agent chooses which parameters may change and between which
+bounds, and a numerical optimizer does the search. The result is a proposal with
+every metric before and after; the preset itself does not change.
+
+- Different parameter sets can give the same metrics, so a good fit does not show
+  that its values are the real ones.
+- If the targets are not reached, the search did not find them with those
+  parameters and bounds. They may still be reachable with others.
+- Conductances, capacitance and ion concentrations can be fitted. The gating
+  kinetics and the Ca²⁺ dynamics cannot.
 
 ## Limits
 
