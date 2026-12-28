@@ -28,8 +28,11 @@ wheels/
 # VS Code
 .vscode/
 
-# Claude Code
-.claude/
+# Claude Code: share the hooks and skills, not personal settings or worktrees
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+!.claude/skills/
 
 # Scratch
 scratch/
