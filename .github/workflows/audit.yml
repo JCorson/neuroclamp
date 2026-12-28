@@ -23,6 +23,8 @@ jobs:
         run: uv sync --frozen
 
       - name: Audit the presets
+        # Turns on pipefail, without which tee would hide a failed audit.
+        shell: bash
         # The step fails if a preset does, after writing the report and the drafts.
         run: |
           status=0

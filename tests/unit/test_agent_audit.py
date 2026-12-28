@@ -151,3 +151,31 @@ def test_preset_without_targets_is_listed_as_not_checked() -> None:
 
     assert audit.reports == ()
     assert audit.without_targets == ("Purkinje Neuron",)
+
+
+@pytest.mark.parametrize(
+    ("value", "status", "names_issue"),
+    [(0.7, "fail", True), (0.0, "fail", False), (None, "undefined", False)],
+)
+def test_only_a_worse_known_deviation_is_blamed_on_its_issue(
+    value: float | None, status: TargetStatus, names_issue: bool
+) -> None:
+    """Too little sag, or none to measure, is not the known excess of sag.
+
+    Args:
+        value: Sag ratio of the cortical preset, whose known deviation is 0.62.
+        status: Its status.
+        names_issue: Whether the report and the draft name the known issue.
+    """
+    report = dataclasses.replace(
+        _report(_result("sag_ratio", status, value)),
+        neuron_preset="Cortical Pyramidal Neuron",
+    )
+    draft = draft_issue(report)
+
+    assert draft is not None
+    assert ("/issues/572" in draft) == names_issue
+    assert ("instead of filing another" in draft) == names_issue
+    assert ("/issues/572" in format_audit(AuditReport(False, (report,), ()))) == (
+        names_issue
+    )

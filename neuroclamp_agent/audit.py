@@ -129,19 +129,26 @@ def _exceeded_deviation(
     """Return the known deviation that a regression goes beyond.
 
     An audit checks presets without parameter changes, so what the target file
-    says about the preset applies to a regression too.
+    says about the preset applies to a regression too, if the value lies past the
+    limit. A missing value, or one on the other side of the range, has another
+    cause.
 
     Args:
         report: The report of one preset.
         result: One of its regressions.
 
     Returns:
-        The deviation in the target file, or ``None`` when the metric has none.
+        The deviation in the target file, or ``None`` when it does not
+        explain the regression.
     """
     targets = target_sets().get(report.neuron_preset)
     for target in targets.targets if targets else ():
-        if target.metric == result.metric:
-            return target.known_deviation
+        known = target.known_deviation
+        if target.metric != result.metric or known is None or result.value is None:
+            continue
+        above = known.limit > target.high
+        if result.value > known.limit if above else result.value < known.limit:
+            return known
     return None
 
 
