@@ -5,6 +5,7 @@ knowledge of the cell; the search does not, and it cannot tell a target that no
 parameters reach from one that these parameters do not reach.
 """
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -18,14 +19,20 @@ from .results import FitStopReason
 #: Contribution to the loss of a value the neuron does not have, which that of a
 #: far-off value approaches. Having a value is then always better than not having
 #: it, one far-off value does not hide the others, and getting closer always
-#: lowers the loss, so the search has a direction to follow from any start.
+#: lowers the loss. Where a value is missing the loss does not change, so a search
+#: that starts in the middle of such a region may not find its way out.
 _MAX_TARGET_LOSS = 100.0
 
 #: Size of the first steps, as a fraction of each parameter's range on a log scale.
 #: Smaller first steps can leave the search in a local minimum near its start.
 _FIRST_STEP = 0.25
 
-#: Convergence: spread of the parameters, on a natural-log scale, and of the loss.
+#: The same for the restart that follows one without improvement. In a corner of the
+#: bounds, wide steps along each parameter can all miss a narrow way down.
+_NARROW_STEP = 0.05
+
+#: Convergence: spread of the parameters, as a fraction of their ranges on a log
+#: scale, and of the loss.
 _PARAMETER_TOLERANCE = 1e-3
 _LOSS_TOLERANCE = 1e-6
 
@@ -70,7 +77,7 @@ def target_loss(targets: Sequence[Target], result: BatteryResult) -> float:
     total = 0.0
     for target in targets:
         value = result.measurements[target.metric].value
-        if value is None:
+        if value is None or not math.isfinite(value):
             total += _MAX_TARGET_LOSS
             continue
         outside = max(target.low - value, value - target.high, 0.0) / target.sd
@@ -91,11 +98,16 @@ def fit(
     conductance matters by its ratio. It uses no random numbers, so it repeats
     exactly. It ends as soon as every value is within its range.
 
+    A simplex whose points all lie on or beyond a bound no longer varies that
+    parameter and shrinks to a point that need not be a minimum. The search
+    therefore starts again from its best point with a new simplex, until neither
+    a wide nor a narrow one brings an improvement.
+
     Args:
         measure: Measures the neuron with the given parameters.
         targets: The published measurements to reach.
-        start: Value of each free parameter at which the search starts. One outside
-            its bounds is moved to the nearer bound.
+        start: Value of each free parameter at which the search starts, above 0.
+            One outside its bounds is moved to the nearer bound.
         bounds: Lowest and highest value of each free parameter, above 0.
         max_evaluations: Most different parameter sets to measure.
 
@@ -104,7 +116,9 @@ def fit(
     """
     names = list(bounds)
     low, high = np.log(np.array([bounds[name] for name in names])).T
-    first = np.clip(np.log([start[name] for name in names]), low, high)
+    # The search runs on the position of each logarithm within its range, 0 to 1.
+    first = (np.log([start[name] for name in names]) - low) / (high - low)
+    first = np.clip(first, 0.0, 1.0)
 
     tried: list[tuple[float, dict[str, float], BatteryResult]] = []
     losses: dict[tuple[float, ...], float] = {}
@@ -113,7 +127,7 @@ def fit(
         """Measure one parameter set and return its loss.
 
         Args:
-            point: Logarithms of the parameters.
+            point: Positions of the parameters within their ranges.
 
         Returns:
             The loss.
@@ -121,7 +135,7 @@ def fit(
         Raises:
             _Stop: If the targets are reached or no evaluations are left.
         """
-        values = np.exp(np.clip(point, low, high))
+        values = np.exp(low + np.clip(point, 0.0, 1.0) * (high - low))
         # Rounding in the logarithm must not push a value past its bound.
         parameters = {
             name: float(np.clip(value, *bounds[name]))
@@ -139,25 +153,34 @@ def fit(
             raise _Stop
         return loss
 
-    step = _FIRST_STEP * (high - low)
-    # Step away from the nearer bound, so that no first step is cut off.
-    step = np.where(first + step <= high, step, -step)
-    simplex = np.vstack([first, first + np.diag(step)])
     stop_reason: FitStopReason = "converged"
+    best_point, best_loss, size = first, np.inf, _FIRST_STEP
     try:
-        minimize(
-            evaluate,
-            first,
-            method="Nelder-Mead",
-            options={
-                "initial_simplex": simplex,
-                "xatol": _PARAMETER_TOLERANCE,
-                "fatol": _LOSS_TOLERANCE,
-                # `evaluate` enforces the limit: it does not count repeated points.
-                "maxiter": 10 * max_evaluations,
-                "maxfev": np.inf,
-            },
-        )
+        while True:
+            # Step away from the nearer bound, so that no first step is cut off.
+            step = np.where(best_point <= 0.5, size, -size)
+            found = minimize(
+                evaluate,
+                best_point,
+                method="Nelder-Mead",
+                options={
+                    "initial_simplex": np.vstack(
+                        [best_point, best_point + np.diag(step)]
+                    ),
+                    "xatol": _PARAMETER_TOLERANCE,
+                    "fatol": _LOSS_TOLERANCE,
+                    # `evaluate` enforces the limit: it does not count repeated points.
+                    "maxiter": 10 * max_evaluations,
+                    "maxfev": np.inf,
+                },
+            )
+            if found.fun < best_loss - _LOSS_TOLERANCE:
+                best_point, best_loss = np.clip(found.x, 0.0, 1.0), found.fun
+                size = _FIRST_STEP
+            elif size == _FIRST_STEP:
+                size = _NARROW_STEP
+            else:
+                break
     except _Stop:
         stop_reason = "evaluation_limit"
     loss, parameters, best = min(tried, key=lambda entry: entry[0])

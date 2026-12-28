@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 
+import numpy as np
 import pytest
 
 from neuroclamp_agent._battery import BatteryResult, Measurement
@@ -46,6 +47,7 @@ def _measure(parameters: Mapping[str, float]) -> BatteryResult:
         (-75.0, 10.0, 9.0 / 1.09),
         (-70.0, 14.0, 4.0 / 1.04),
         (None, 10.0, 100.0),
+        (float("nan"), 10.0, 100.0),
         (None, 14.0, 100.0 + 4.0 / 1.04),
     ],
 )
@@ -109,6 +111,73 @@ def test_fit_that_cannot_reach_a_target_returns_the_best_at_the_bound() -> None:
     assert found.parameters["a"] == pytest.approx(4.0, rel=0.01)
     assert found.parameters["a"] >= 4.0
     assert found.evaluations == len(measured) == len(set(measured))
+
+
+def _coupled(parameters: Mapping[str, float]) -> BatteryResult:
+    """Measure a made-up neuron whose two metrics each depend on both parameters.
+
+    Args:
+        parameters: Values of ``a`` and ``b``.
+
+    Returns:
+        The measurements.
+    """
+    a, b = parameters["a"], parameters["b"]
+    return _result(10.0 * np.log(a / b), 10.0 * np.log(a * b))
+
+
+@pytest.mark.parametrize("a", [0.1, 1.0, 10.0])
+@pytest.mark.parametrize("b", [0.1, 1.0, 10.0])
+def test_fit_does_not_stop_on_a_bound_when_the_targets_are_inside(
+    a: float, b: float
+) -> None:
+    """A search that starts on its bounds still finds targets away from them.
+
+    Args:
+        a: Start of ``a``.
+        b: Start of ``b``.
+    """
+    solution = _coupled({"a": 1.0, "b": 2.0}).measurements
+    targets = []
+    for metric, measurement in solution.items():
+        assert measurement.value is not None
+        targets.append(Target(metric, measurement.value, 1.0, 10))
+    bounds = {"a": (0.1, 10.0), "b": (0.1, 10.0)}
+
+    found = fit(_coupled, targets, {"a": a, "b": b}, bounds, 200)
+
+    assert found.stop_reason == "targets_reached"
+    assert found == fit(_coupled, targets, {"a": a, "b": b}, bounds, 200)
+
+
+def test_fit_moves_a_start_outside_its_bounds_to_the_nearer_one() -> None:
+    """The first measurement is at the bound."""
+    bounds = {"a": (4.0, 10.0), "b": (0.5, 50.0)}
+    found = fit(_measure, (_REST, _TAU), {"a": 1.0, "b": 100.0}, bounds, 1)
+
+    assert found.parameters == {"a": pytest.approx(4.0), "b": pytest.approx(50.0)}
+    assert found.evaluations == 1
+
+
+def test_fit_leaves_a_start_without_a_value() -> None:
+    """A neuron that has no resting potential at the start is brought to one."""
+
+    def measure(parameters: Mapping[str, float]) -> BatteryResult:
+        """Measure a neuron that has no resting potential while ``a`` is high.
+
+        Args:
+            parameters: The value of ``a``.
+
+        Returns:
+            The measurements.
+        """
+        a = parameters["a"]
+        return _result(None if a > 5.0 else -80.0 + 5.0 * a, 10.0)
+
+    found = fit(measure, (_REST, _TAU), {"a": 8.0}, {"a": (0.1, 10.0)}, 50)
+
+    assert found.start.measurements["resting_potential"].value is None
+    assert found.stop_reason == "targets_reached"
 
 
 def test_fit_keeps_to_the_evaluation_limit() -> None:
