@@ -1,8 +1,8 @@
 """The ``neuroclamp`` command-line interface.
 
-``neuroclamp ui`` starts the web UI from any directory, and ``neuroclamp mcp``
-serves the agent tools over the Model Context Protocol. Each front end is a
-subcommand.
+``neuroclamp ui`` starts the web UI from any directory, ``neuroclamp mcp`` serves
+the agent tools over the Model Context Protocol, and ``neuroclamp audit`` compares
+the neuron presets with published recordings. Each front end is a subcommand.
 
 This module uses only the standard library at import time and loads a front end
 only when its subcommand runs, so ``neuroclamp --help`` works, and the "install
@@ -17,6 +17,7 @@ INFO, ``Warning:`` and ``Error:`` prefixes above it, and DEBUG detail with
 import argparse
 import importlib.metadata
 import importlib.util
+import json
 import logging
 import os
 import signal
@@ -208,6 +209,34 @@ def build_parser() -> argparse.ArgumentParser:
             "starts this command itself."
         ),
     )
+
+    audit = subparsers.add_parser(
+        "audit",
+        help="compare the neuron presets with published recordings",
+        description=(
+            "Measure the neuron presets and compare them with published recordings "
+            "of the same cell types. Prints a Markdown report. The exit code is 1 "
+            "if a value is out of range without being a known deviation."
+        ),
+    )
+    audit.add_argument(
+        "presets",
+        nargs="*",
+        metavar="PRESET",
+        help="neuron preset to check, in quotes (default: all)",
+    )
+    audit.add_argument(
+        "--json", action="store_true", help="print the report as JSON instead"
+    )
+    audit.add_argument(
+        "--issues",
+        type=Path,
+        metavar="DIR",
+        help=(
+            "write a draft issue for each preset that fails to this directory, "
+            "replacing earlier drafts; nothing is filed"
+        ),
+    )
     return parser
 
 
@@ -273,6 +302,45 @@ def _run_mcp() -> int:
     return 0
 
 
+def _run_audit(args: argparse.Namespace) -> int:
+    """Run the ``audit`` subcommand.
+
+    Args:
+        args: Parsed ``audit`` arguments.
+
+    Returns:
+        The process exit code: 0 if every preset passes, 1 if one does not, and
+        2 if a preset is unknown or the drafts cannot be written.
+    """
+    from neuroclamp_agent import to_jsonable
+    from neuroclamp_agent.audit import audit_presets, draft_issue, format_audit
+
+    try:
+        audit = audit_presets(args.presets or None)
+    except ValueError as exc:
+        logger.error("%s", exc)
+        return 2
+    if args.json:
+        print(json.dumps(to_jsonable(audit), ensure_ascii=False, indent=2))
+    else:
+        print(format_audit(audit))
+
+    if args.issues is not None:
+        try:
+            args.issues.mkdir(parents=True, exist_ok=True)
+            for report in audit.reports:
+                draft = draft_issue(report)
+                if draft is not None:
+                    slug = report.neuron_preset.lower().replace(" ", "-")
+                    path = args.issues / f"{slug}.md"
+                    path.write_text(draft, encoding="utf-8")
+                    logger.info("Wrote a draft issue to %s", path)
+        except OSError as exc:
+            logger.error("Cannot write the draft issues: %s", exc)
+            return 2
+    return 0 if audit.passed else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the ``neuroclamp`` command.
 
@@ -290,5 +358,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "mcp":
         configure_logging()
         return _run_mcp()
+    if args.command == "audit":
+        configure_logging()
+        return _run_audit(args)
     parser.print_help(sys.stderr)
     return 2

@@ -588,6 +588,31 @@ class TargetReport(_ValueUnits):
         """
         return {"parameter_overrides": override_units(self.parameter_overrides)}
 
+    @property
+    def regressions(self) -> tuple[TargetResult, ...]:
+        """The results that fail or that the neuron has no value for."""
+        return tuple(r for r in self.results if r.status in ("fail", "undefined"))
+
+
+@dataclass(frozen=True)
+class AuditReport:
+    """The neuron presets compared with their published targets.
+
+    Attributes:
+        reports: One report per preset that has targets.
+        without_targets: Presets that were not checked, for want of targets.
+        ok: Always ``True``: the audit ran. See ``passed`` for its outcome.
+    """
+
+    reports: tuple[TargetReport, ...]
+    without_targets: tuple[str, ...]
+    ok: bool = True
+
+    @property
+    def passed(self) -> bool:
+        """Whether no checked preset has a regression."""
+        return not any(report.regressions for report in self.reports)
+
 
 def _without_empty(units: dict[str, Any]) -> dict[str, Any]:
     """Drop the nested blocks that hold no units.
