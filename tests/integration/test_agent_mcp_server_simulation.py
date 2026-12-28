@@ -1,6 +1,7 @@
 """End-to-end tests of the MCP server: simulate, then analyze the stored run."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -50,8 +51,14 @@ async def test_project_config_starts_a_working_server() -> None:
     """The command in ``.mcp.json`` serves the tools over stdio."""
     config = json.loads((_ROOT / ".mcp.json").read_text())
     entry = config["mcpServers"]["neuroclamp"]
+    # The client passes on few variables, so without this uv would follow
+    # .python-version and rebuild an environment made for another Python.
+    python = f"{sys.version_info.major}.{sys.version_info.minor}"
     server = StdioServerParameters(
-        command=entry["command"], args=entry["args"], cwd=_ROOT
+        command=entry["command"],
+        args=entry["args"],
+        cwd=_ROOT,
+        env={"UV_PYTHON": python},
     )
     async with Client(server) as client:
         listed = (await client.list_tools()).tools

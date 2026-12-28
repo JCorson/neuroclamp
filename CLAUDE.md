@@ -126,19 +126,22 @@ There are two documentation tracks, plus the docstrings that feed the API refere
 
 ## Testing conventions
 
-Tests are split into five buckets under `tests/`:
+Tests are split into six buckets under `tests/`:
 
 - `tests/unit/` — fast, pure-function tests; no simulation runs. Run alone during development: `uv run --frozen -m pytest tests/unit`
 - `tests/integration/` — end-to-end protocol → simulation pipeline tests. Simulation-calling tests extracted from mixed files are named `*_simulation.py`.
 - `tests/ui/` — Reflex and plotting layer tests; skipped when `reflex` is not installed.
 - `tests/e2e/` — headless full-pipeline tests that drive Reflex state handlers directly (no dev server, no browser). **Not in default `testpaths`** — run explicitly with `uv run --frozen -m pytest tests/e2e`.
 - `tests/parity/` — golden-trace parity tests for behavior-preserving changes. **Not in default `testpaths`** — run explicitly with `uv run --frozen -m pytest tests/parity` (see below).
+- `tests/agent_evals/` — questions put to an LLM agent that uses the `neuroclamp` MCP server, scored against answers computed by `neuroclamp`. **Not run by pytest**: it is a command that calls a model with the account that `claude` is logged in to, so run it only when the user asks (see below).
 
 The shared `hh_model` fixture lives in `tests/conftest.py` and is discoverable by every test subdirectory. `tests/e2e/conftest.py` adds e2e-specific fixtures.
 
 Pytest is configured with `-n auto --dist=loadscope` (parallel via xdist, tests in the same module pinned to the same worker).
 
 `tests/parity/` compares every neuron preset × protocol preset against a stored baseline in `tests/parity/golden/`. The baseline records what `main` produced, not what is correct, so intentional tuning of presets or kinetics is expected to make it stale and does not need it updated. Use it for changes that should not alter results (integrator refactors, rate functions expressed as data): from the work branch, regenerate the baseline with `main`'s code in a temporary worktree (`git worktree add ../neuroclamp-main main`, then in it `uv run --frozen python -m tests.parity._golden --out "$OLDPWD/tests/parity/golden"`, then `git worktree remove ../neuroclamp-main`), and run `uv run --frozen -m pytest tests/parity`. Generation is byte-reproducible, so the golden files change only when `main`'s output differs from the committed baseline, and committing them on the work branch is fine. During such work a failure is a regression; do not loosen the tolerances to make it pass.
+
+`uv run --frozen python -m tests.agent_evals` puts every question to the agent once, prints a Markdown report and writes a JSON one to `tests/agent_evals/results/` (gitignored). It needs `uv sync --extra=agent` and a logged-in Claude Code. `--questions <id> <id>` asks some of them, `--model` and `--repeats` change the model and the number of attempts, and `--help` lists the rest. Wrong answers lower the accuracy but fail the command only with `--min-accuracy`. Compare reports only when their `question_set` matches. Use the evals to check changes to the agent's tools, their docstrings or the server's instructions, and put the Markdown report in the PR body. In the harness, test what would silently change a score (scoring, true answers, telling an agent's failure from an outage), not the command around it. Those tests are `tests/unit/test_agent_eval_*.py` and `tests/integration/test_agent_eval_*.py`, and call no model.
 
 Additional conventions:
 - Use plain functions, not test classes
