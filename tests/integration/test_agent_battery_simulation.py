@@ -160,6 +160,16 @@ def test_charging_a_membrane_without_sodium_channels_is_not_a_spike(
         assert measurement.undefined_reason
 
 
+def test_spike_that_grows_steeply_with_current_is_a_spike() -> None:
+    """A squid axon with few channels has a rheobase, though its spike is graded.
+
+    Its peak rises by 40 mV over 3% of the current instead of at one current.
+    """
+    weak = {"g_Na": 43.8, "g_K": 18.1, "g_NaL": 0.1, "g_KL": 0.29}
+
+    assert _value(_SQUID, "half_width", **weak) is not None
+
+
 def test_pacemaker_has_only_a_time_constant() -> None:
     """A cell that fires on its own has no rest to measure the others from."""
     neuron = NEURON_PRESETS["Purkinje Neuron"]()

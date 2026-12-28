@@ -66,12 +66,13 @@ _HALVING_TRIES = 20
 #: repolarize gives a depolarization of tens of ms that is not a spike.
 _MAX_HALF_WIDTH_MS = 10.0
 
-#: Least rise in mV of the peak voltage from the highest silent to the lowest
-#: firing step. An action potential is all-or-none, so its peak jumps between two
-#: almost equal currents. A large current also charges a membrane without Na⁺
-#: channels past 0 mV, but there the peak grows gradually, so either it does not
-#: jump or it passes 0 mV in a silent step.
+#: Least rise in mV of the peak voltage between steps this fraction below and above
+#: the rheobase. An action potential is all-or-none, so its peak rises steeply
+#: there, in some cells over a few percent of the current. A large current also
+#: charges a membrane without Na⁺ channels past 0 mV, but there the peak grows
+#: gradually, or it passes 0 mV already below the rheobase.
 _MIN_PEAK_JUMP_MV = 10.0
+_PEAK_JUMP_SPAN = 0.05
 
 #: Least distance in mV from rest to a measurable spike threshold. In a very leaky
 #: cell the current itself charges the membrane faster than the rate of rise that
@@ -394,9 +395,9 @@ def _first_spike(bench: _Bench) -> tuple[Measurement, ...]:
         _Undefined: If no accepted current makes the neuron fire.
     """
     rest = bench.require_rest()
-    silent, silent_peak, firing = 0.0, rest, _FIRST_CURRENT
+    silent, firing = 0.0, _FIRST_CURRENT
     while not ((response := bench.depolarize(firing)).spikes or response.at_limit):
-        silent, silent_peak, firing = firing, response.peak, 2.0 * firing
+        silent, firing = firing, 2.0 * firing
         if firing > MAX_CURRENT_UA_PER_CM2:
             raise _Undefined(f"No step up to {silent:g} µA/cm² evokes a spike.")
     while firing - silent > max(_RHEOBASE_PRECISION * firing, _RHEOBASE_FLOOR):
@@ -405,13 +406,17 @@ def _first_spike(bench: _Bench) -> tuple[Measurement, ...]:
         if tried.spikes or tried.at_limit:
             firing, response = middle, tried
         else:
-            silent, silent_peak = middle, tried.peak
+            silent = middle
     if response.at_limit:
         raise _Undefined(
             f"The lowest step that excites the neuron, {firing:.3g} µA/cm², drives "
             f"its voltage to the simulator's ±{VOLTAGE_BOUND_MV:g} mV limit."
         )
-    if silent_peak > 0.0 or response.peak - silent_peak < _MIN_PEAK_JUMP_MV:
+    below, above = (
+        bench.depolarize(firing * (1.0 + sign * _PEAK_JUMP_SPAN)).peak
+        for sign in (-1, 1)
+    )
+    if below > 0.0 or above - below < _MIN_PEAK_JUMP_MV:
         raise _Undefined(
             "The neuron fires no action potential: its response grows gradually "
             f"with the current up to {firing:.3g} µA/cm²."
