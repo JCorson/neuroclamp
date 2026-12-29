@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/pre_commit_checks.py\"; [ ! -f \"$f\" ] || python3 \"$f\"",
+            "timeout": 600,
+            "statusMessage": "Checking for a commit..."
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.claude/hooks/format_python.sh\"; [ ! -f \"$f\" ] || \"$f\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
