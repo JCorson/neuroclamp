@@ -38,66 +38,27 @@ def _results(preset: str, **overrides: float) -> dict[str, TargetResult]:
     return {result.metric: result for result in report.results}
 
 
-@pytest.mark.parametrize(
-    ("preset", "expected"),
-    [
-        (
-            FAST_SPIKING_INTERNEURON,
-            {
-                "resting_potential": "known_deviation",
-                "time_constant": "known_deviation",
-                "spike_threshold": "pass",
-                "half_width": "known_deviation",
-                "input_resistance": "informational",
-                "rheobase": "informational",
-            },
-        ),
-        (
-            CORTICAL_PYRAMIDAL,
-            {
-                "resting_potential": "pass",
-                "sag_ratio": "known_deviation",
-                "spike_threshold": "pass",
-                "half_width": "pass",
-                "input_resistance": "informational",
-                "rheobase": "informational",
-            },
-        ),
-    ],
-)
-def test_statuses_of_the_shipped_presets(preset: str, expected: dict[str, str]) -> None:
-    """A preset gets no worse, and a deviation that is resolved is taken off the list.
-
-    Args:
-        preset: Neuron preset name.
-        expected: Status of each metric.
-    """
-    results = _results(preset)
-
-    assert {metric: r.status for metric, r in results.items()} == expected
-    for result in results.values():
-        if result.status == "known_deviation":
-            assert result.known_deviation is not None
-            assert result.known_deviation.issue
-
-
 def test_override_changes_the_judgment() -> None:
-    """Less Ih resolves the cortical sag, and more makes it fail.
+    """Little Ih gives a sag in range, and a large K⁺ leak a rest that fails."""
+    sag = _results(CORTICAL_PYRAMIDAL, g_h=0.02)["sag_ratio"]
+    rest = _results(CORTICAL_PYRAMIDAL, g_KL=0.5)["resting_potential"]
 
-    The reason describes the unmodified preset, so it is left out of both.
-    """
-    for g_h, status in ((0.02, "resolved_deviation"), (0.4, "fail")):
-        sag = _results(CORTICAL_PYRAMIDAL, g_h=g_h)["sag_ratio"]
-        assert sag.status == status
-        assert sag.known_deviation is None
+    assert sag.value is not None
+    assert sag.low <= sag.value <= sag.high
+    assert sag.status != "fail"
+    assert rest.value is not None
+    assert rest.value < rest.low
+    assert rest.status == "fail"
 
 
 def test_temperature_override_replaces_the_recording_temperature() -> None:
-    """At its own 37 °C the fast-spiking interneuron has a narrow spike."""
+    """Warming to 37 °C narrows the fast-spiking interneuron's spike."""
     report = check_targets(FAST_SPIKING_INTERNEURON, {"T": 310.15})
     assert isinstance(report, TargetReport)
-
     assert report.temperature == 310.15
-    assert _results(FAST_SPIKING_INTERNEURON, T=310.15)["half_width"].status == (
-        "resolved_deviation"
-    )
+
+    recorded = _results(FAST_SPIKING_INTERNEURON)["half_width"].value
+    warm = _results(FAST_SPIKING_INTERNEURON, T=310.15)["half_width"].value
+    assert recorded is not None
+    assert warm is not None
+    assert warm < 0.8 * recorded

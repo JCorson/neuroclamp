@@ -19,6 +19,9 @@ listed under **Changed** or **Removed**.
   which properties lie outside the range of the recorded cells. It simulates the
   neuron at the temperature of the recordings instead of the preset's 37 °C. The
   fast-spiking interneuron and cortical pyramidal presets have published values.
+- **`neuroclamp audit`** compares every preset with its published recordings and
+  prints a pass/fail report. It can also write draft issues for the presets that
+  fail.
 
 ## [0.3.0] - 2026-12-24
 

@@ -112,6 +112,22 @@ method. Keep in mind:
   tools and the web app use the preset's own 37 °C, so they give other values: the
   fast-spiking interneuron's half-width is 0.31 ms at 37 °C and 0.57 ms at 31 °C.
 
+### Audit every preset
+
+`neuroclamp audit` makes the same comparison for all presets, without an agent, a
+model or the `agent` extra, and prints a report for each:
+
+```
+neuroclamp audit
+neuroclamp audit "Cortical Pyramidal Neuron" --json
+neuroclamp audit --issues drafts
+```
+
+The exit code is 0 when every checked preset passes, 1 when a value fails or cannot
+be measured, and 2 for a mistake in the command. Known deviations do not fail the
+audit. `--issues` writes the draft of an issue for each preset that fails, for you to
+edit and file. The audit never changes a preset.
+
 ## Limits
 
 - Runs are kept in memory only. They are lost when the server stops, and the
