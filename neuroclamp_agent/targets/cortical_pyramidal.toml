@@ -1,0 +1,69 @@
+# Kroon et al. report every spread as mean ± SEM. The values are those of layer 5
+# at postnatal week 4 (Table 2). Their time constant is left out: it was recorded
+# with Ih and the M-current active, which shorten it, while the membrane test
+# blocks them.
+preset = "Cortical Pyramidal Neuron"
+
+[source]
+citation = "Kroon et al. (2019), Sci. Rep. 9:5037"
+doi = "10.1038/s41598-019-41661-9"
+preparation = "Layer 5 pyramidal neurons of mouse medial prefrontal cortex, 4 weeks old, acute slices"
+temperature = "31 °C"
+
+[conditions]
+# The paper gives neither the duration of its steps nor the deflection at which
+# sag was measured. 7.5 mV is that of the step it fitted the time constant to.
+step_duration = 500.0
+deflection = 7.5
+dvdt_threshold = 20.0
+# 31 °C, in K.
+temperature = 304.15
+
+[[target]]
+metric = "resting_potential"
+unit = "mV"
+mean = -69.62
+sem = 0.83
+n = 15
+
+[[target]]
+metric = "sag_ratio"
+unit = ""
+mean = 0.2013
+sem = 0.0172
+n = 15
+note = "The paper does not give the step's duration or size. Measured here at the end of a 500 ms step of 7.5 mV; a longer step gives more sag."
+known_deviation.reason = "With an Ih (g_h) of 0.3 mS/cm² against a leak (g_NaL + g_KL) of 0.05 mS/cm², more than half of the preset's hyperpolarization relaxes back."
+known_deviation.limit = 0.62
+known_deviation.issue = "https://github.com/JCorson/neuroclamp/issues/572"
+
+[[target]]
+metric = "spike_threshold"
+unit = "mV"
+mean = -43.57
+sem = 0.71
+n = 15
+
+[[target]]
+metric = "half_width"
+unit = "ms"
+mean = 0.95
+sem = 0.03
+n = 15
+
+[[target]]
+metric = "input_resistance"
+unit = "MΩ"
+mean = 52.60
+sem = 5.73
+n = 15
+informational = true
+
+[[target]]
+metric = "rheobase"
+unit = "pA"
+mean = 184.47
+sem = 17.48
+n = 15
+informational = true
+note = "Recorded with a 5 s ramp; measured here with steps."

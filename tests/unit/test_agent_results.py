@@ -172,6 +172,8 @@ _UNITS_FROM_VALUES = {
     ("RunSpec", "parameter_overrides"),
     ("RunSpec", "protocol_params"),
     ("RunSpec", "noise_seed"),  # an identifier, not a quantity
+    ("TargetReport", "parameter_overrides"),
+    ("KnownDeviation", "limit"),  # the unit of the TargetResult that holds it
 }
 
 

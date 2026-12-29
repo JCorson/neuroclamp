@@ -4,6 +4,7 @@ import dataclasses
 import json
 import math
 from pathlib import Path
+from typing import get_args, get_type_hints
 
 import pytest
 
@@ -111,8 +112,13 @@ def test_effort_counts_successful_simulations_apart_from_other_calls() -> None:
 
 
 def test_simulation_tools_match_the_agent_tools() -> None:
-    """Every agent tool that runs a protocol is counted as a simulation."""
-    runners = {name for name in tools.__all__ if name.startswith("run_")}
+    """Every agent tool that reports simulated sweeps is counted as a simulation."""
+    runners = {
+        name
+        for name in tools.__all__
+        for result in get_args(get_type_hints(getattr(tools, name))["return"])
+        if "sweep_count" in getattr(result, "__dataclass_fields__", {})
+    }
     assert runners == SIMULATION_TOOLS
 
 

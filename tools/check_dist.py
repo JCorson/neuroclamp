@@ -32,6 +32,7 @@ WHEEL_REQUIRED: dict[str, int] = {
     "neuroclamp_agent/__init__.py": 1,
     "neuroclamp_agent/mcp_server.py": 1,
     "neuroclamp_agent/py.typed": 1,
+    "neuroclamp_agent/targets/*.toml": 2,
     "neuroclamp_agent/tools/*.py": 4,
     "neuroclamp_cli/__init__.py": 1,
     "neuroclamp_cli/__main__.py": 1,
