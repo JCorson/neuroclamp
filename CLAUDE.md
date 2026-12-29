@@ -147,6 +147,10 @@ Additional conventions:
 - Use plain functions, not test classes
 - Use `pytest.approx` for float comparisons
 - Every test function needs a Google-style docstring
+- Refer to neuron presets, protocol presets and clamp modes by their constants
+  in `neuroclamp/constants.py` (`CORTICAL_PYRAMIDAL`, `FI_CURVE`), in tests as
+  well as in code. Do not repeat the string or define a local alias for it.
+  Before defining any constant, check whether `neuroclamp` already has it.
 
 ## Type checking
 
