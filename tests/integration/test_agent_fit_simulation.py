@@ -5,11 +5,10 @@ import dataclasses
 import pytest
 
 from neuroclamp import NEURON_PRESETS
+from neuroclamp.constants import CORTICAL_PYRAMIDAL
 from neuroclamp_agent import FitReport, TargetReport, check_targets, fit_parameters
 from neuroclamp_agent._battery import METRIC_UNITS, measure
 from neuroclamp_agent._targets import Target, target_sets
-
-_CORTICAL = "Cortical Pyramidal Neuron"
 
 
 @pytest.fixture
@@ -24,8 +23,8 @@ def own_targets(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
     Returns:
         The preset's conductances, keyed by parameter name.
     """
-    neuron = NEURON_PRESETS[_CORTICAL]()
-    published = target_sets()[_CORTICAL]
+    neuron = NEURON_PRESETS[CORTICAL_PYRAMIDAL]()
+    published = target_sets()[CORTICAL_PYRAMIDAL]
     made = measure(neuron, published.conditions, METRIC_UNITS).measurements
     own = []
     for metric, measurement in made.items():
@@ -33,7 +32,7 @@ def own_targets(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
         in_mv = METRIC_UNITS[metric] == "mV"
         sd = 0.5 if in_mv else 0.025 * abs(measurement.value)
         own.append(Target(metric, measurement.value, sd, 10))
-    sets = {_CORTICAL: dataclasses.replace(published, targets=tuple(own))}
+    sets = {CORTICAL_PYRAMIDAL: dataclasses.replace(published, targets=tuple(own))}
     monkeypatch.setattr("neuroclamp_agent.tools.targets.target_sets", lambda: sets)
     return {f"g_{channel.name}": channel.g_max for channel in neuron.channels}
 
@@ -59,7 +58,7 @@ def test_fit_recovers_a_changed_preset(own_targets: dict[str, float]) -> None:
     changed = {"g_h": own_targets["g_h"] * 0.4, "g_KL": own_targets["g_KL"] * 1.6}
     free = {name: _around(value) for name, value in changed.items()}
 
-    report = fit_parameters(_CORTICAL, free, changed)
+    report = fit_parameters(CORTICAL_PYRAMIDAL, free, changed)
 
     assert isinstance(report, FitReport)
     assert report.stop_reason == "targets_reached"
@@ -69,7 +68,7 @@ def test_fit_recovers_a_changed_preset(own_targets: dict[str, float]) -> None:
         assert report.parameter_overrides[name] == pytest.approx(
             own_targets[name], rel=0.15
         )
-    check = check_targets(_CORTICAL, report.parameter_overrides)
+    check = check_targets(CORTICAL_PYRAMIDAL, report.parameter_overrides)
     assert isinstance(check, TargetReport)
     assert {r.metric: r.value for r in check.results} == {
         m.metric: m.after for m in report.metrics
@@ -87,12 +86,14 @@ def test_freeing_the_right_parameter_costs_fewer_simulations(
     changed = {"g_KL": own_targets["g_KL"] * 1.6}
     everything = {n: _around(changed.get(n, v)) for n, v in own_targets.items()}
 
-    chosen = fit_parameters(_CORTICAL, {"g_KL": everything["g_KL"]}, changed)
+    chosen = fit_parameters(CORTICAL_PYRAMIDAL, {"g_KL": everything["g_KL"]}, changed)
     assert isinstance(chosen, FitReport)
     assert chosen.stop_reason == "targets_reached"
 
     budget = 2 * chosen.evaluations
-    every = fit_parameters(_CORTICAL, everything, changed, max_evaluations=budget)
+    every = fit_parameters(
+        CORTICAL_PYRAMIDAL, everything, changed, max_evaluations=budget
+    )
     assert isinstance(every, FitReport)
     assert every.stop_reason == "evaluation_limit"
 
@@ -100,7 +101,10 @@ def test_freeing_the_right_parameter_costs_fewer_simulations(
 def test_fit_reports_a_parameter_at_its_bound_and_unfitted_metrics() -> None:
     """Sag alone cannot be fixed with too little room, and the report says so."""
     report = fit_parameters(
-        _CORTICAL, {"g_h": [0.2, 0.4]}, metrics=["sag_ratio"], max_evaluations=30
+        CORTICAL_PYRAMIDAL,
+        {"g_h": [0.2, 0.4]},
+        metrics=["sag_ratio"],
+        max_evaluations=30,
     )
 
     assert isinstance(report, FitReport)
@@ -114,9 +118,9 @@ def test_fit_reports_a_parameter_at_its_bound_and_unfitted_metrics() -> None:
 def test_only_metrics_that_do_not_depend_on_cell_size_are_judged() -> None:
     """Resistance has a verdict only if it is fitted; known deviations are named."""
     free = {"g_KL": [0.001, 1.0]}
-    default = fit_parameters(_CORTICAL, free, max_evaluations=1)
+    default = fit_parameters(CORTICAL_PYRAMIDAL, free, max_evaluations=1)
     named = fit_parameters(
-        _CORTICAL, free, metrics=["input_resistance"], max_evaluations=1
+        CORTICAL_PYRAMIDAL, free, metrics=["input_resistance"], max_evaluations=1
     )
 
     assert isinstance(default, FitReport)
@@ -133,9 +137,13 @@ def test_fit_starts_from_the_neuron_that_check_targets_measures() -> None:
     """The values before the fit are those with the start overrides, also for T."""
     start = {"g_h": 0.1, "T": 310.15}
     report = fit_parameters(
-        _CORTICAL, {"g_h": [0.01, 0.5]}, start, metrics=["sag_ratio"], max_evaluations=1
+        CORTICAL_PYRAMIDAL,
+        {"g_h": [0.01, 0.5]},
+        start,
+        metrics=["sag_ratio"],
+        max_evaluations=1,
     )
-    check = check_targets(_CORTICAL, start)
+    check = check_targets(CORTICAL_PYRAMIDAL, start)
 
     assert isinstance(report, FitReport)
     assert isinstance(check, TargetReport)

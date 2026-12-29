@@ -4,16 +4,15 @@ from typing import Any
 
 import pytest
 
+from neuroclamp.constants import CORTICAL_PYRAMIDAL, PURKINJE
 from neuroclamp_agent import ToolError, fit_parameters
-
-_CORTICAL = "Cortical Pyramidal Neuron"
 
 
 @pytest.mark.parametrize(
     ("changes", "code"),
     [
         ({"neuron_preset": "No such neuron"}, "unknown_preset"),
-        ({"neuron_preset": "Purkinje Neuron"}, "no_targets"),
+        ({"neuron_preset": PURKINJE}, "no_targets"),
         ({"free_parameters": {}}, "invalid_argument"),
         ({"free_parameters": {"g_nope": [0.1, 1.0]}}, "unknown_parameter"),
         ({"free_parameters": {"T": [300.0, 310.0]}}, "invalid_argument"),
@@ -42,7 +41,7 @@ def test_arguments_that_cannot_be_fitted_are_errors(
         code: The expected error code.
     """
     arguments: dict[str, Any] = {
-        "neuron_preset": _CORTICAL,
+        "neuron_preset": CORTICAL_PYRAMIDAL,
         "free_parameters": {"g_h": [0.01, 1.0]},
     }
     result = fit_parameters(**(arguments | changes))
