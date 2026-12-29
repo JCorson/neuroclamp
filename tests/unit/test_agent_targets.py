@@ -5,13 +5,14 @@ from typing import Any
 
 import pytest
 
+from neuroclamp.constants import CORTICAL_PYRAMIDAL, PURKINJE
 from neuroclamp_agent import ToolError, check_targets
 from neuroclamp_agent._targets import Target, parse_target_set, target_sets
 from neuroclamp_agent.results import KnownDeviation
 from neuroclamp_agent.tools.targets import _status
 
 _DATA: dict[str, Any] = {
-    "preset": "Cortical Pyramidal Neuron",
+    "preset": CORTICAL_PYRAMIDAL,
     "source": {
         "citation": "Author (2000), Journal 1:1",
         "doi": "10.1000/1",
@@ -119,11 +120,11 @@ def test_status_of_a_value_in_the_range_0_to_2(
 
 def test_arguments_that_cannot_be_checked_are_errors() -> None:
     """Unknown names and presets without targets come back as error records."""
-    preset = "Cortical Pyramidal Neuron"
+    preset = CORTICAL_PYRAMIDAL
     bad_type: Any = ["g_h"]
     for result, code in (
         (check_targets("No such neuron"), "unknown_preset"),
-        (check_targets("Purkinje Neuron"), "no_targets"),
+        (check_targets(PURKINJE), "no_targets"),
         (check_targets(preset, {"g_nope": 1.0}), "unknown_parameter"),
         (check_targets(preset, bad_type), "invalid_argument"),
     ):

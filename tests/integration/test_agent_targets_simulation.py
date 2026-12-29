@@ -2,14 +2,12 @@
 
 import pytest
 
+from neuroclamp.constants import CORTICAL_PYRAMIDAL, FAST_SPIKING_INTERNEURON
 from neuroclamp_agent import TargetReport, check_targets, default_registry
 from neuroclamp_agent.results import TargetResult
 
-_CORTICAL = "Cortical Pyramidal Neuron"
-_FAST_SPIKING = "Fast-Spiking Interneuron"
 
-
-@pytest.mark.parametrize("preset", [_CORTICAL, _FAST_SPIKING])
+@pytest.mark.parametrize("preset", [CORTICAL_PYRAMIDAL, FAST_SPIKING_INTERNEURON])
 def test_report_repeats_exactly_and_stores_no_run(preset: str) -> None:
     """Checking a preset is deterministic and leaves the run registry alone.
 
@@ -44,7 +42,7 @@ def _results(preset: str, **overrides: float) -> dict[str, TargetResult]:
     ("preset", "expected"),
     [
         (
-            _FAST_SPIKING,
+            FAST_SPIKING_INTERNEURON,
             {
                 "resting_potential": "known_deviation",
                 "time_constant": "known_deviation",
@@ -55,7 +53,7 @@ def _results(preset: str, **overrides: float) -> dict[str, TargetResult]:
             },
         ),
         (
-            _CORTICAL,
+            CORTICAL_PYRAMIDAL,
             {
                 "resting_potential": "pass",
                 "sag_ratio": "known_deviation",
@@ -89,17 +87,17 @@ def test_override_changes_the_judgment() -> None:
     The reason describes the unmodified preset, so it is left out of both.
     """
     for g_h, status in ((0.02, "resolved_deviation"), (0.4, "fail")):
-        sag = _results(_CORTICAL, g_h=g_h)["sag_ratio"]
+        sag = _results(CORTICAL_PYRAMIDAL, g_h=g_h)["sag_ratio"]
         assert sag.status == status
         assert sag.known_deviation is None
 
 
 def test_temperature_override_replaces_the_recording_temperature() -> None:
     """At its own 37 °C the fast-spiking interneuron has a narrow spike."""
-    report = check_targets(_FAST_SPIKING, {"T": 310.15})
+    report = check_targets(FAST_SPIKING_INTERNEURON, {"T": 310.15})
     assert isinstance(report, TargetReport)
 
     assert report.temperature == 310.15
-    assert _results(_FAST_SPIKING, T=310.15)["half_width"].status == (
+    assert _results(FAST_SPIKING_INTERNEURON, T=310.15)["half_width"].status == (
         "resolved_deviation"
     )
