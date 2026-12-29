@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from neuroclamp.constants import CORTICAL_PYRAMIDAL, PURKINJE
 from neuroclamp_agent import TargetReport, to_jsonable
 from neuroclamp_agent.audit import audit_presets, draft_issue, format_audit
 from neuroclamp_agent.results import (
@@ -141,16 +142,16 @@ def test_audit_converts_to_json_with_units() -> None:
 
 def test_unknown_preset_is_an_error_that_lists_the_presets() -> None:
     """A misspelled name does not pass as a preset without targets."""
-    with pytest.raises(ValueError, match="Purkinje Neuron"):
+    with pytest.raises(ValueError, match=PURKINJE):
         audit_presets(["No such neuron"])
 
 
 def test_preset_without_targets_is_listed_as_not_checked() -> None:
     """Naming a preset without targets reports that instead of passing it silently."""
-    audit = audit_presets(["Purkinje Neuron"])
+    audit = audit_presets([PURKINJE])
 
     assert audit.reports == ()
-    assert audit.without_targets == ("Purkinje Neuron",)
+    assert audit.without_targets == (PURKINJE,)
 
 
 @pytest.mark.parametrize(
@@ -169,7 +170,7 @@ def test_only_a_worse_known_deviation_is_blamed_on_its_issue(
     """
     report = dataclasses.replace(
         _report(_result("sag_ratio", status, value)),
-        neuron_preset="Cortical Pyramidal Neuron",
+        neuron_preset=CORTICAL_PYRAMIDAL,
     )
     draft = draft_issue(report)
 

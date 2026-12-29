@@ -9,10 +9,9 @@ from pathlib import Path
 import pytest
 
 from neuroclamp import NEURON_PRESETS
+from neuroclamp.constants import CORTICAL_PYRAMIDAL
 from neuroclamp_cli.cli import main
 from tests.agent_evals._ground_truth import preset_neuron
-
-_CORTICAL = "Cortical Pyramidal Neuron"
 
 
 def test_every_shipped_preset_passes(capsys: pytest.CaptureFixture[str]) -> None:
@@ -24,7 +23,7 @@ def test_every_shipped_preset_passes(capsys: pytest.CaptureFixture[str]) -> None
     assert main(["audit"]) == 0
 
     output = capsys.readouterr().out
-    assert f"## {_CORTICAL}: PASS" in output
+    assert f"## {CORTICAL_PYRAMIDAL}: PASS" in output
     assert "not checked: " in output
 
 
@@ -40,11 +39,11 @@ def test_failing_preset_sets_the_exit_code_and_drafts_an_issue(
         monkeypatch: Pytest patching helper.
         tmp_path: Pytest temporary directory.
     """
-    changed = preset_neuron(_CORTICAL, g_h=0.4)
-    monkeypatch.setitem(NEURON_PRESETS, _CORTICAL, lambda: changed)
+    changed = preset_neuron(CORTICAL_PYRAMIDAL, g_h=0.4)
+    monkeypatch.setitem(NEURON_PRESETS, CORTICAL_PYRAMIDAL, lambda: changed)
     drafts = tmp_path / "new" / "drafts"
 
-    assert main(["audit", _CORTICAL, "--json", "--issues", str(drafts)]) == 1
+    assert main(["audit", CORTICAL_PYRAMIDAL, "--json", "--issues", str(drafts)]) == 1
 
     output = json.loads(capsys.readouterr().out)
     assert output["passed"] is False
@@ -62,7 +61,7 @@ def test_failing_preset_sets_the_exit_code_and_drafts_an_issue(
 def test_output_is_utf8_whatever_the_locale() -> None:
     """Redirected output on Windows defaults to an encoding without Ω."""
     result = subprocess.run(
-        [sys.executable, "-m", "neuroclamp_cli", "audit", _CORTICAL],
+        [sys.executable, "-m", "neuroclamp_cli", "audit", CORTICAL_PYRAMIDAL],
         capture_output=True,
         env=os.environ | {"PYTHONIOENCODING": "cp1252"},
         check=False,
