@@ -6,6 +6,12 @@ import numpy as np
 import pytest
 
 from neuroclamp import NEURON_PRESETS, Neuron
+from neuroclamp.constants import (
+    CORTICAL_PYRAMIDAL,
+    FAST_SPIKING_INTERNEURON,
+    PURKINJE,
+    SQUID_GIANT_AXON,
+)
 from neuroclamp_agent._battery import METRIC_UNITS, Conditions, measure
 from tests.agent_evals._ground_truth import (
     preset_neuron,
@@ -14,10 +20,6 @@ from tests.agent_evals._ground_truth import (
     sag_ratio,
     spike_times,
 )
-
-_CORTICAL = "Cortical Pyramidal Neuron"
-_FAST_SPIKING = "Fast-Spiking Interneuron"
-_SQUID = "Squid Giant Axon (Classic HH)"
 
 
 def _conditions(neuron: Neuron) -> Conditions:
@@ -53,7 +55,7 @@ def _value(preset: str, metric: str, **changes: float) -> float | None:
 
 
 @pytest.mark.parametrize(
-    ("preset", "highest"), [(_CORTICAL, 2.0), (_FAST_SPIKING, 40.0)]
+    ("preset", "highest"), [(CORTICAL_PYRAMIDAL, 2.0), (FAST_SPIKING_INTERNEURON, 40.0)]
 )
 def test_rheobase_matches_a_bisection(preset: str, highest: float) -> None:
     """The rheobase in pA is that of an independent search, times the area.
@@ -71,19 +73,21 @@ def test_rheobase_matches_a_bisection(preset: str, highest: float) -> None:
 
 def test_sag_is_measured_at_the_set_deflection() -> None:
     """Sag and resistance match those of the step that gives 7.5 mV."""
-    neuron = preset_neuron(_CORTICAL)
+    neuron = preset_neuron(CORTICAL_PYRAMIDAL)
     run = run_step(neuron, -0.603, post=0.0)
     time, voltage = run.results["time"][0], run.results["voltage"][0]
     assert voltage[0] - voltage.min() == pytest.approx(7.5, rel=0.02)
     assert neuron.area_cm2 is not None
 
     # The two calculations average the steady state over different windows.
-    assert _value(_CORTICAL, "sag_ratio") == pytest.approx(
+    assert _value(CORTICAL_PYRAMIDAL, "sag_ratio") == pytest.approx(
         sag_ratio(neuron, -0.603), rel=0.05
     )
     steady = voltage[time > 500.0].mean()
     resistance = (steady - voltage[0]) / -0.603 / neuron.area_cm2 * 1e-3
-    assert _value(_CORTICAL, "input_resistance") == pytest.approx(resistance, rel=0.05)
+    assert _value(CORTICAL_PYRAMIDAL, "input_resistance") == pytest.approx(
+        resistance, rel=0.05
+    )
 
 
 def test_sag_is_found_when_deflection_is_not_proportional_to_current() -> None:
@@ -92,17 +96,21 @@ def test_sag_is_found_when_deflection_is_not_proportional_to_current() -> None:
     Its K⁺ channels close on hyperpolarization, so a small increase in current
     has a large effect, and scaling the current alone swings around the step.
     """
-    leaks = [c for c in preset_neuron(_SQUID).channels if not c.gating_variables]
+    leaks = [
+        c for c in preset_neuron(SQUID_GIANT_AXON).channels if not c.gating_variables
+    ]
     weaker = {f"g_{c.name}": 0.2 * c.g_max for c in leaks}
 
-    assert _value(_SQUID, "sag_ratio", **weaker) == pytest.approx(0.0, abs=0.02)
+    assert _value(SQUID_GIANT_AXON, "sag_ratio", **weaker) == pytest.approx(
+        0.0, abs=0.02
+    )
 
 
 def test_spike_is_measured_as_on_the_raw_trace() -> None:
     """Threshold and half-width match those read directly off the trace."""
-    neuron = preset_neuron(_CORTICAL)
+    neuron = preset_neuron(CORTICAL_PYRAMIDAL)
     assert neuron.area_cm2 is not None
-    current = _value(_CORTICAL, "rheobase")
+    current = _value(CORTICAL_PYRAMIDAL, "rheobase")
     assert current is not None
     run = run_step(neuron, current / neuron.area_cm2 * 1e-6)
     time, voltage = run.results["time"][0], run.results["voltage"][0]
@@ -111,15 +119,17 @@ def test_spike_is_measured_as_on_the_raw_trace() -> None:
     threshold = voltage[fast[0]]
     wide = np.flatnonzero(voltage >= (threshold + voltage[peak]) / 2.0)
 
-    assert _value(_CORTICAL, "spike_threshold") == pytest.approx(threshold, abs=1.0)
-    assert _value(_CORTICAL, "half_width") == pytest.approx(
+    assert _value(CORTICAL_PYRAMIDAL, "spike_threshold") == pytest.approx(
+        threshold, abs=1.0
+    )
+    assert _value(CORTICAL_PYRAMIDAL, "half_width") == pytest.approx(
         time[wide[-1]] - time[wide[0]], abs=0.05
     )
 
 
 def test_cooling_widens_the_spike() -> None:
     """The neuron is simulated at the recording temperature."""
-    neuron = preset_neuron(_FAST_SPIKING)
+    neuron = preset_neuron(FAST_SPIKING_INTERNEURON)
     warm = _conditions(neuron)
     cool = dataclasses.replace(warm, temperature=304.15)
 
@@ -134,13 +144,13 @@ def test_cooling_widens_the_spike() -> None:
 
 def test_sag_disappears_without_ih() -> None:
     """Blocking Ih removes most of the sag, as ZD7288 does."""
-    blocked = _value(_CORTICAL, "sag_ratio", g_h=0.0)
+    blocked = _value(CORTICAL_PYRAMIDAL, "sag_ratio", g_h=0.0)
 
     assert blocked is not None
     assert blocked < 0.2
 
 
-@pytest.mark.parametrize("preset", [_CORTICAL, _FAST_SPIKING])
+@pytest.mark.parametrize("preset", [CORTICAL_PYRAMIDAL, FAST_SPIKING_INTERNEURON])
 def test_charging_a_membrane_without_sodium_channels_is_not_a_spike(
     preset: str,
 ) -> None:
@@ -167,12 +177,12 @@ def test_spike_that_grows_steeply_with_current_is_a_spike() -> None:
     """
     weak = {"g_Na": 43.8, "g_K": 18.1, "g_NaL": 0.1, "g_KL": 0.29}
 
-    assert _value(_SQUID, "half_width", **weak) is not None
+    assert _value(SQUID_GIANT_AXON, "half_width", **weak) is not None
 
 
 def test_pacemaker_has_only_a_time_constant() -> None:
     """A cell that fires on its own has no rest to measure the others from."""
-    neuron = NEURON_PRESETS["Purkinje Neuron"]()
+    neuron = NEURON_PRESETS[PURKINJE]()
     assert len(spike_times(run_step(neuron, 0.0))) > 0
 
     made = measure(neuron, _conditions(neuron), METRIC_UNITS).measurements
@@ -185,7 +195,7 @@ def test_pacemaker_has_only_a_time_constant() -> None:
 
 def test_absolute_values_need_a_membrane_area() -> None:
     """A preset without an area still gives the values that need none."""
-    neuron = NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
+    neuron = NEURON_PRESETS[SQUID_GIANT_AXON]()
     assert neuron.area_cm2 is None
 
     made = measure(neuron, _conditions(neuron), ["rheobase", "half_width"]).measurements
@@ -196,7 +206,7 @@ def test_absolute_values_need_a_membrane_area() -> None:
 
 def test_spike_at_the_voltage_limit_is_undefined() -> None:
     """A membrane of 0.1 µF/cm² overshoots the limit, but its sag is still valid."""
-    neuron = preset_neuron(_CORTICAL, C_m=0.1)
+    neuron = preset_neuron(CORTICAL_PYRAMIDAL, C_m=0.1)
 
     made = measure(neuron, _conditions(neuron), ["sag_ratio", "half_width"])
 
@@ -206,7 +216,7 @@ def test_spike_at_the_voltage_limit_is_undefined() -> None:
 
 def test_only_the_recordings_a_metric_needs_are_made() -> None:
     """The sweep count covers the recordings made, and an unknown metric is an error."""
-    neuron = preset_neuron(_CORTICAL)
+    neuron = preset_neuron(CORTICAL_PYRAMIDAL)
 
     assert measure(neuron, _conditions(neuron), ["resting_potential"]).sweep_count == 0
     assert measure(neuron, _conditions(neuron), ["time_constant"]).sweep_count == 1
