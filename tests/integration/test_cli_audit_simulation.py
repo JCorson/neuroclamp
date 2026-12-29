@@ -15,16 +15,27 @@ from tests.agent_evals._ground_truth import preset_neuron
 
 
 def test_every_shipped_preset_passes(capsys: pytest.CaptureFixture[str]) -> None:
-    """No preset has a value out of range that is not a known deviation.
+    """No preset fails, and no known deviation is listed that is resolved.
+
+    An entry left in the target file after its cause is fixed would excuse the
+    same deviation if it came back.
 
     Args:
         capsys: Pytest output capture.
     """
-    assert main(["audit"]) == 0
+    assert main(["audit", "--json"]) == 0
 
-    output = capsys.readouterr().out
-    assert f"## {CORTICAL_PYRAMIDAL}: PASS" in output
-    assert "not checked: " in output
+    output = json.loads(capsys.readouterr().out)
+    assert output["passed"] is True
+    assert output["without_targets"]
+    resolved = [
+        (report["neuron_preset"], result["metric"])
+        for report in output["reports"]
+        for result in report["results"]
+        if result["status"] == "resolved_deviation"
+    ]
+    assert output["reports"]
+    assert resolved == [], "remove their known_deviation from the target file"
 
 
 def test_failing_preset_sets_the_exit_code_and_drafts_an_issue(
@@ -32,14 +43,14 @@ def test_failing_preset_sets_the_exit_code_and_drafts_an_issue(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """A preset with more Ih fails its sag target, and gets a draft in the directory.
+    """A preset with a large K⁺ leak rests too low, and gets a draft in the directory.
 
     Args:
         capsys: Pytest output capture.
         monkeypatch: Pytest patching helper.
         tmp_path: Pytest temporary directory.
     """
-    changed = preset_neuron(CORTICAL_PYRAMIDAL, g_h=0.4)
+    changed = preset_neuron(CORTICAL_PYRAMIDAL, g_KL=0.5)
     monkeypatch.setitem(NEURON_PRESETS, CORTICAL_PYRAMIDAL, lambda: changed)
     drafts = tmp_path / "new" / "drafts"
 
@@ -49,10 +60,10 @@ def test_failing_preset_sets_the_exit_code_and_drafts_an_issue(
     assert output["passed"] is False
     (report,) = output["reports"]
     statuses = {r["metric"]: r["status"] for r in report["results"]}
-    assert statuses["sag_ratio"] == "fail"
+    assert statuses["resting_potential"] == "fail"
     (draft,) = drafts.iterdir()
     text = draft.read_text(encoding="utf-8")
-    assert "sag ratio" in text
+    assert "resting potential" in text
 
 
 def test_output_is_utf8_whatever_the_locale() -> None:
