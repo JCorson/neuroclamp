@@ -5,8 +5,10 @@ import json
 
 import pytest
 
-from neuroclamp.constants import CORTICAL_PYRAMIDAL, PURKINJE
+from neuroclamp.constants import PURKINJE
 from neuroclamp_agent import TargetReport, to_jsonable
+from neuroclamp_agent._battery import Conditions
+from neuroclamp_agent._targets import Target, TargetSet
 from neuroclamp_agent.audit import audit_presets, draft_issue, format_audit
 from neuroclamp_agent.results import (
     AuditReport,
@@ -159,24 +161,34 @@ def test_preset_without_targets_is_listed_as_not_checked() -> None:
     [(0.7, "fail", True), (0.0, "fail", False), (None, "undefined", False)],
 )
 def test_only_a_worse_known_deviation_is_blamed_on_its_issue(
-    value: float | None, status: TargetStatus, names_issue: bool
+    value: float | None,
+    status: TargetStatus,
+    names_issue: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Too little sag, or none to measure, is not the known excess of sag.
 
     Args:
-        value: Sag ratio of the cortical preset, whose known deviation is 0.62.
+        value: Sag ratio of a made-up preset, which is known to reach 0.6 where
+            0.1 to 0.3 is accepted.
         status: Its status.
         names_issue: Whether the report and the draft name the known issue.
+        monkeypatch: Pytest patching helper.
     """
-    report = dataclasses.replace(
-        _report(_result("sag_ratio", status, value)),
-        neuron_preset=CORTICAL_PYRAMIDAL,
+    link = "https://example.org/issues/7"
+    known = KnownDeviation("Too much Ih.", 0.6, link)
+    sag = Target("sag_ratio", 0.2, 0.05, 9, known_deviation=known)
+    report = _report(_result("sag_ratio", status, value))
+    targets = TargetSet(
+        report.neuron_preset, _SOURCE, Conditions(500.0, 7.5, 20.0, 304.15), (sag,)
+    )
+    monkeypatch.setattr(
+        "neuroclamp_agent.audit.target_sets", lambda: {report.neuron_preset: targets}
     )
     draft = draft_issue(report)
 
     assert draft is not None
-    assert ("/issues/572" in draft) == names_issue
+    assert (link in draft) == names_issue
+    assert ("worse than the known deviation" in draft) == names_issue
     assert ("instead of filing another" in draft) == names_issue
-    assert ("/issues/572" in format_audit(AuditReport(False, (report,), ()))) == (
-        names_issue
-    )
+    assert (link in format_audit(AuditReport(False, (report,), ()))) == names_issue

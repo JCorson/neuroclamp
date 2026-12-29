@@ -53,9 +53,6 @@ def test_failing_preset_sets_the_exit_code_and_drafts_an_issue(
     (draft,) = drafts.iterdir()
     text = draft.read_text(encoding="utf-8")
     assert "sag ratio" in text
-    # The sag is a known deviation that got worse, so the draft names its issue.
-    assert "worse than the known deviation" in text
-    assert "/issues/572" in text
 
 
 def test_output_is_utf8_whatever_the_locale() -> None:
