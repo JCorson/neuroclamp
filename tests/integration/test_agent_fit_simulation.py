@@ -98,19 +98,28 @@ def test_freeing_the_right_parameter_costs_fewer_simulations(
     assert every.stop_reason == "evaluation_limit"
 
 
-def test_fit_reports_a_parameter_at_its_bound_and_unfitted_metrics() -> None:
-    """Sag alone cannot be fixed with too little room, and the report says so."""
+def test_fit_reports_a_parameter_at_its_bound_and_unfitted_metrics(
+    own_targets: dict[str, float],
+) -> None:
+    """With at most half its Ih, the preset gets closest to its sag at that bound.
+
+    Args:
+        own_targets: The preset's conductances.
+    """
+    g_h = own_targets["g_h"]
     report = fit_parameters(
         CORTICAL_PYRAMIDAL,
-        {"g_h": [0.2, 0.4]},
+        {"g_h": [g_h / 5.0, g_h / 2.0]},
+        {"g_h": g_h / 3.0},
         metrics=["sag_ratio"],
         max_evaluations=30,
     )
 
     assert isinstance(report, FitReport)
-    assert report.stop_reason != "targets_reached"
+    assert report.stop_reason == "converged"
     (parameter,) = report.parameters
     assert parameter.at_bound
+    assert parameter.fitted == pytest.approx(g_h / 2.0, rel=0.01)
     assert [m.metric for m in report.metrics if m.fitted] == ["sag_ratio"]
     assert len(report.metrics) > 1
 
@@ -128,8 +137,11 @@ def test_only_metrics_that_do_not_depend_on_cell_size_are_judged() -> None:
     judged = {m.metric: m.in_range for m in default.metrics}
     assert judged["input_resistance"] is None
     assert judged["rheobase"] is None
-    assert judged["sag_ratio"] is False
-    assert {m.metric for m in default.metrics if m.known_deviation} == {"sag_ratio"}
+    assert judged["sag_ratio"] is not None
+    assert {m.metric: m.known_deviation for m in default.metrics} == {
+        target.metric: target.known_deviation
+        for target in target_sets()[CORTICAL_PYRAMIDAL].targets
+    }
     assert {m.metric: m.in_range for m in named.metrics}["input_resistance"] is False
 
 
