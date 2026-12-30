@@ -3,7 +3,7 @@
 import pytest
 
 from neuroclamp import nernst_potential
-from neuroclamp.constants import PURKINJE, SQUID_GIANT_AXON, THALAMIC_RELAY
+from neuroclamp.constants import FI_CURVE, PURKINJE, SQUID_GIANT_AXON, THALAMIC_RELAY
 from neuroclamp.presets import NEURON_PRESET_NAMES, NEURON_PRESETS
 from neuroclamp_agent import ToolError, describe_preset, list_presets, to_jsonable
 from neuroclamp_agent.results import PresetDetail
@@ -40,7 +40,7 @@ def test_describe_preset_reports_protocol_adjustments() -> None:
     detail = describe_preset(THALAMIC_RELAY)
 
     assert isinstance(detail, PresetDetail)
-    assert detail.protocol_adjustments["F-I Curve"]["post_stimulus_duration"] == 40.0
+    assert detail.protocol_adjustments[FI_CURVE]["post_stimulus_duration"] == 40.0
 
 
 @pytest.mark.parametrize("preset_name", NEURON_PRESET_NAMES)

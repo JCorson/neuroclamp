@@ -3,6 +3,7 @@
 import pytest
 
 from neuroclamp import Neuron, build_current_protocol
+from neuroclamp.constants import CURRENT_CLAMP
 from neuroclamp_agent.registry import RunRecord, RunRegistry
 from neuroclamp_agent.results import RunSpec, RunSummary, to_jsonable
 from tests._runs import run_with_spikes
@@ -21,7 +22,7 @@ def _record(run_id: str, samples: int = 4) -> RunRecord:
         The record.
     """
     spec = RunSpec(
-        clamp_mode="Current Clamp",
+        clamp_mode=CURRENT_CLAMP,
         neuron_preset="preset",
         parameter_overrides={},
         protocol_preset=None,

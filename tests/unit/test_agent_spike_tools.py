@@ -6,6 +6,7 @@ from typing import Any, cast
 import pytest
 
 from neuroclamp import Neuron, build_current_protocol
+from neuroclamp.constants import CURRENT_CLAMP
 from neuroclamp_agent import ToolError, default_registry, to_jsonable
 from neuroclamp_agent._limits import MAX_SPIKES_PER_SWEEP, MAX_TRACE_POINTS
 from neuroclamp_agent.registry import RunRecord
@@ -27,7 +28,7 @@ def _stored_run() -> Iterator[None]:
     registry = default_registry()
     registry.clear()
     spec = RunSpec(
-        clamp_mode="Current Clamp",
+        clamp_mode=CURRENT_CLAMP,
         neuron_preset="preset",
         parameter_overrides={},
         protocol_preset=None,

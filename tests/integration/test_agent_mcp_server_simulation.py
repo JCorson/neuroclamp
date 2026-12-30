@@ -11,13 +11,14 @@ pytest.importorskip("mcp")
 from mcp import Client, StdioServerParameters
 from mcp.types import CallToolResult, TextContent
 
+from neuroclamp.constants import FI_CURVE, SQUID_GIANT_AXON
 from neuroclamp_agent import fi_curve, to_jsonable, tools
 from neuroclamp_agent.mcp_server import create_server
 
 _ROOT = Path(__file__).resolve().parents[2]
 _FI_RUN = {
-    "neuron_preset": "Squid Giant Axon (Classic HH)",
-    "protocol_preset": "F-I Curve",
+    "neuron_preset": SQUID_GIANT_AXON,
+    "protocol_preset": FI_CURVE,
 }
 
 

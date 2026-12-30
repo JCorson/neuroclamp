@@ -18,7 +18,9 @@ from neuroclamp.clamp_simulations import (
 from neuroclamp.constants import (
     CA1_PYRAMIDAL,
     DOPAMINERGIC,
+    IV_CURVE,
     PURKINJE,
+    STEADY_STATE_INACTIVATION,
     STN,
     THALAMIC_RELAY,
     TRN,
@@ -60,7 +62,7 @@ def test_batch_sweeps_start_calcium_at_their_own_first_voltage(
     """
     neuron = nc.NEURON_PRESETS[preset_name]()
     sweeps = nc.build_protocol_from_preset(
-        "Steady-State Inactivation", preset_name
+        STEADY_STATE_INACTIVATION, preset_name
     ).stimulus
     batch = nc.simulate_voltage_clamp(neuron, sweeps)
     starts = [float(result["ca_i"][0]) for result in batch]
@@ -74,7 +76,7 @@ def test_batch_sweeps_start_calcium_at_their_own_first_voltage(
 def test_initial_state_without_calcium_matches_a_fresh_run() -> None:
     """With no Ca²⁺ given, a run from steady-state gates equals a fresh run."""
     neuron = nc.NEURON_PRESETS[THALAMIC_RELAY]()
-    protocol = nc.build_protocol_from_preset("I-V Curve", THALAMIC_RELAY).stimulus[0]
+    protocol = nc.build_protocol_from_preset(IV_CURVE, THALAMIC_RELAY).stimulus[0]
     v0 = float(protocol[0])
     gates = _initialize_gating_variables(
         neuron, v0, _voltage_clamp_initial_ca_i(neuron, v0)

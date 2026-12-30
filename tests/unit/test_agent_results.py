@@ -12,6 +12,7 @@ from neuroclamp.analysis import FIPoint
 from neuroclamp.analysis.units import MV, UNITLESS
 from neuroclamp.constants import (
     CURRENT_CLAMP,
+    FI_CURVE,
     PURKINJE,
     SQUID_GIANT_AXON,
     THALAMIC_RELAY,
@@ -61,7 +62,7 @@ def _summary() -> RunSummary:
         The summary.
     """
     spec = RunSpec(
-        clamp_mode="Voltage Clamp",
+        clamp_mode=VOLTAGE_CLAMP,
         neuron_preset="preset",
         parameter_overrides={},
         protocol_preset=None,
@@ -85,7 +86,7 @@ def test_records_convert_with_strict_json() -> None:
         ToolError("unknown_run", "no such run", ("a",)),
         list_presets(),
         list_protocol_presets(),
-        describe_protocol_preset("F-I Curve", THALAMIC_RELAY),
+        describe_protocol_preset(FI_CURVE, THALAMIC_RELAY),
     ]
     records += [describe_preset(name) for name in NEURON_PRESET_NAMES]
 
@@ -269,12 +270,12 @@ def test_every_builder_value_has_a_unit(clamp_mode: str, builder: Any) -> None:
 
 def test_protocol_values_have_a_unit_per_key() -> None:
     """Preset values and a neuron's adjustments carry one unit per key."""
-    detail = to_jsonable(describe_protocol_preset("F-I Curve", THALAMIC_RELAY))
+    detail = to_jsonable(describe_protocol_preset(FI_CURVE, THALAMIC_RELAY))
     for key in ("base_params", "effective_params"):
         assert set(detail["units"][key]) == set(detail[key])
     assert detail["units"]["base_params"]["stimulus_duration"] == "ms"
     assert detail["units"]["base_params"]["max_stimulus"] == "µA/cm²"
 
     preset = to_jsonable(describe_preset(THALAMIC_RELAY))
-    adjusted = preset["units"]["protocol_adjustments"]["F-I Curve"]
+    adjusted = preset["units"]["protocol_adjustments"][FI_CURVE]
     assert adjusted["post_stimulus_duration"] == "ms"

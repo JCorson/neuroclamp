@@ -30,6 +30,7 @@ from neuroclamp.constants import (
     PURKINJE,
     THALAMIC_RELAY,
     TRN,
+    VOLTAGE_CLAMP,
 )
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import NEURON_PRESETS, make_squid_giant_axon
@@ -186,7 +187,7 @@ def _reported_taus(preset: str, protocol_preset: str) -> list[list[float]]:
         For each sweep, the decay τ values (ms) that were reported.
     """
     neuron = NEURON_PRESETS[preset]()
-    voltage_clamp = PROTOCOL_PRESETS[protocol_preset]["clamp_mode"] == "Voltage Clamp"
+    voltage_clamp = PROTOCOL_PRESETS[protocol_preset]["clamp_mode"] == VOLTAGE_CLAMP
     simulate = simulate_voltage_clamp if voltage_clamp else simulate_current_clamp
     protocol = build_protocol_from_preset(protocol_preset, preset)
     state = None

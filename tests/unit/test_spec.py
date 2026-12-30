@@ -30,6 +30,7 @@ from neuroclamp.channels import (
     NernstSpec,
 )
 from neuroclamp.channels.base import _CA_NERNST_FLOOR
+from neuroclamp.constants import SQUID_GIANT_AXON
 from neuroclamp.electrochemistry import nernst_potential
 from neuroclamp.rates import (
     Const,
@@ -474,7 +475,7 @@ def test_duplicate_gate_names_across_channels_are_rejected() -> None:
 
 def test_neuron_without_calcium_has_no_calcium_blocks() -> None:
     """Without Ca²⁺ channels or dynamics, both calcium entries are ``None``."""
-    spec = lower(nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]())
+    spec = lower(nc.NEURON_PRESETS[SQUID_GIANT_AXON]())
     assert spec["calcium_nernst"] is None
     assert spec["calcium_dynamics"] is None
 
@@ -519,14 +520,14 @@ def test_calcium_blocks_reproduce_e_ca_and_dynamics() -> None:
 
 def test_numerical_bounds_are_the_documented_ones() -> None:
     """The spec's clip bound covers exp and cosh, and V is bounded to ±150 mV."""
-    spec = lower(nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]())
+    spec = lower(nc.NEURON_PRESETS[SQUID_GIANT_AXON]())
     assert spec["exp_clip"] == SAFE_EXP_CLIP_MAX == -SAFE_EXP_CLIP_MIN == SAFE_COSH_CLIP
     assert spec["v_clamp_mv"] == [-150.0, 150.0]
 
 
 def test_state_bounds_are_the_unit_interval_and_zero_calcium() -> None:
     """Gates are bounded to [0, 1] and Ca²⁺ is floored at zero."""
-    spec = lower(nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]())
+    spec = lower(nc.NEURON_PRESETS[SQUID_GIANT_AXON]())
     assert spec["gate_bounds"] == [0.0, 1.0]
     assert spec["ca_floor_mm"] == 0.0
 

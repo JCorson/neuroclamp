@@ -6,7 +6,13 @@ import numpy as np
 import pytest
 
 import neuroclamp
-from neuroclamp.constants import ACTION_POTENTIAL, CURRENT_CLAMP, REPETITIVE_FIRING
+from neuroclamp.constants import (
+    ACTION_POTENTIAL,
+    CURRENT_CLAMP,
+    FI_CURVE,
+    IV_CURVE,
+    REPETITIVE_FIRING,
+)
 from neuroclamp.presets import (
     NEURON_PRESET_NAMES,
     PROTOCOL_PRESETS,
@@ -267,7 +273,7 @@ def test_build_protocol_from_preset_overrides_applied() -> None:
 def test_build_protocol_from_preset_multi_sweep() -> None:
     """F-I Curve preset produces multiple sweeps."""
     result = neuroclamp.build_protocol_from_preset(
-        "F-I Curve",
+        FI_CURVE,
         sampling_frequency=SAMPLING_FREQUENCY,
     ).stimulus
     assert _is_valid_protocol_array(result)
@@ -277,7 +283,7 @@ def test_build_protocol_from_preset_multi_sweep() -> None:
 def test_build_protocol_from_preset_voltage_clamp() -> None:
     """I-V Curve preset (voltage clamp) produces multiple sweeps."""
     result = neuroclamp.build_protocol_from_preset(
-        "I-V Curve",
+        IV_CURVE,
         sampling_frequency=SAMPLING_FREQUENCY,
     ).stimulus
     assert _is_valid_protocol_array(result)
