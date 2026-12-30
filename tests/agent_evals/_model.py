@@ -17,7 +17,7 @@ from typing import Any, Protocol
 #: Agent tools that run a simulation. The other tools analyze a stored run or
 #: describe presets.
 SIMULATION_TOOLS = frozenset(
-    {"check_targets", "run_current_clamp", "run_voltage_clamp"}
+    {"check_targets", "fit_parameters", "run_current_clamp", "run_voltage_clamp"}
 )
 
 

@@ -9,6 +9,7 @@ from .registry import RunRecord, RunRegistry, default_registry
 from .results import (
     AnalysisReport,
     FICurveReport,
+    FitReport,
     RunSummary,
     TargetReport,
     ToolError,
@@ -23,6 +24,7 @@ from .tools import (
     describe_preset,
     describe_protocol_preset,
     fi_curve,
+    fit_parameters,
     gv_curve,
     hyperpolarization,
     impedance,
@@ -41,6 +43,7 @@ from .tools import (
 __all__ = [
     "AnalysisReport",
     "FICurveReport",
+    "FitReport",
     "RunRecord",
     "RunRegistry",
     "RunSummary",
@@ -55,6 +58,7 @@ __all__ = [
     "describe_preset",
     "describe_protocol_preset",
     "fi_curve",
+    "fit_parameters",
     "gv_curve",
     "hyperpolarization",
     "impedance",

@@ -8,6 +8,7 @@ from .analysis import (
     iv_curve,
     tau_v,
 )
+from .fit import fit_parameters
 from .membrane import impedance, membrane_test
 from .neuron import describe_preset, list_presets
 from .protocols import describe_protocol_preset, list_protocol_presets
@@ -23,6 +24,7 @@ __all__ = [
     "describe_preset",
     "describe_protocol_preset",
     "fi_curve",
+    "fit_parameters",
     "gv_curve",
     "hyperpolarization",
     "impedance",
