@@ -29,7 +29,12 @@ import reflex as rx
 from reflex.config import get_config as _get_config
 
 import neuroclamp
-from neuroclamp.constants import CURRENT_CLAMP, INACTIVATION_PROTOCOL, VOLTAGE_CLAMP
+from neuroclamp.constants import (
+    CURRENT_CLAMP,
+    INACTIVATION_PROTOCOL,
+    SQUID_GIANT_AXON,
+    VOLTAGE_CLAMP,
+)
 from neuroclamp_ui import constants, presets
 from neuroclamp_ui.api import exports, traces
 from neuroclamp_ui.channels import (
@@ -203,7 +208,7 @@ class SimulationState(rx.State):
 
     # Synced copy of NeuronState.active_neuron_type used by store_trace for
     # labeling (avoids making those handlers async).
-    _label_neuron_type: str = "Squid Giant Axon (Classic HH)"
+    _label_neuron_type: str = SQUID_GIANT_AXON
     # Synced copy of ProtocolState.clamp_mode used to map show_* fields to trace
     # indices (by _apply_visibility_js, _build_fetch_figure_js and the
     # VisibilityState setters), none of which can call get_state.
