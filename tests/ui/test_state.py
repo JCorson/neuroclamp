@@ -35,10 +35,12 @@ from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CA1_PYRAMIDAL,
     CORTICAL_PYRAMIDAL,
+    CURRENT_CLAMP,
     DOPAMINERGIC,
     FAST_SPIKING_INTERNEURON,
     HYPERPOLARIZATION_STEPS,
     INACTIVATION_PROTOCOL,
+    IV_CURVE,
     NA_CHANNEL_ACTIVATION,
     PURKINJE,
     REPETITIVE_FIRING,
@@ -46,6 +48,7 @@ from neuroclamp.constants import (
     STN,
     THALAMIC_RELAY,
     TRN,
+    VOLTAGE_CLAMP,
 )
 from neuroclamp_ui import constants  # noqa: E402
 from neuroclamp_ui.log_handler import UILogRecord  # noqa: E402
@@ -148,7 +151,7 @@ def _make_sweep(label: str = "test", color: str = "#000000") -> Sweep:
         "h",
     ):
         result[name] = zeros
-    return Sweep.from_result(result, zeros, label, color, "Current Clamp")
+    return Sweep.from_result(result, zeros, label, color, CURRENT_CLAMP)
 
 
 # ---------------------------------------------------------------------------
@@ -273,7 +276,7 @@ async def test_load_protocol_preset_action_potential_sets_clamp_mode() -> None:
     ps = _make_protocol_state()
     with session(ps):
         [_ async for _ in ps.load_protocol_preset(ACTION_POTENTIAL)]
-    assert ps.clamp_mode == "Current Clamp"
+    assert ps.clamp_mode == CURRENT_CLAMP
 
 
 async def test_load_protocol_preset_repetitive_firing_sets_stimulus_duration() -> None:
@@ -288,8 +291,8 @@ async def test_load_protocol_preset_iv_curve_sets_voltage_clamp_mode() -> None:
     """load_protocol_preset('I-V Curve') sets clamp_mode to 'Voltage Clamp'."""
     ps = _make_protocol_state()
     with session(ps):
-        [_ async for _ in ps.load_protocol_preset("I-V Curve")]
-    assert ps.clamp_mode == "Voltage Clamp"
+        [_ async for _ in ps.load_protocol_preset(IV_CURVE)]
+    assert ps.clamp_mode == VOLTAGE_CLAMP
 
 
 async def test_set_clamp_mode_clears_current_sweeps() -> None:
@@ -298,7 +301,7 @@ async def test_set_clamp_mode_clears_current_sweeps() -> None:
     sim_st = _make_state()
     sim_st._current_sweeps = [_make_sweep()]
     with session(ps, sim_st):
-        [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
+        [_ async for _ in ps.set_clamp_mode(VOLTAGE_CLAMP)]
     assert len(sim_st._current_sweeps) == 0
 
 
@@ -308,7 +311,7 @@ async def test_set_clamp_mode_clears_stored_traces() -> None:
     sim_st = _make_state()
     sim_st._stored_traces = [_make_sweep()]
     with session(ps, sim_st):
-        [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
+        [_ async for _ in ps.set_clamp_mode(VOLTAGE_CLAMP)]
     assert len(sim_st._stored_traces) == 0
 
 
@@ -318,7 +321,7 @@ async def test_set_clamp_mode_resets_cont_has_state() -> None:
     sim_st = _make_state()
     sim_st._cont_has_state = True
     with session(ps, sim_st):
-        [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
+        [_ async for _ in ps.set_clamp_mode(VOLTAGE_CLAMP)]
     assert sim_st._cont_has_state is False
 
 
@@ -736,10 +739,10 @@ def test_stored_trace_keeps_only_the_plotted_traces() -> None:
 async def test_set_clamp_mode_to_current_resets_protocol_type() -> None:
     """set_clamp_mode('Current Clamp') resets protocol_type to the first CC option."""
     ps = _make_protocol_state()
-    ps.clamp_mode = "Voltage Clamp"
+    ps.clamp_mode = VOLTAGE_CLAMP
     ps.protocol_type = "Ramp"
     with session(ps):
-        [_ async for _ in ps.set_clamp_mode("Current Clamp")]
+        [_ async for _ in ps.set_clamp_mode(CURRENT_CLAMP)]
     assert ps.protocol_type == constants.CURRENT_PROTOCOLS[0]
 
 
@@ -747,7 +750,7 @@ async def test_set_clamp_mode_to_voltage_resets_protocol_type() -> None:
     """set_clamp_mode('Voltage Clamp') resets protocol_type to the first VC option."""
     ps = _make_protocol_state()
     with session(ps):
-        [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
+        [_ async for _ in ps.set_clamp_mode(VOLTAGE_CLAMP)]
     assert ps.protocol_type == constants.VOLTAGE_PROTOCOLS[0]
 
 
@@ -759,14 +762,14 @@ async def test_set_clamp_mode_to_voltage_resets_protocol_type() -> None:
 def test_protocol_options_current_clamp() -> None:
     """protocol_options returns the current clamp list when mode is Current Clamp."""
     ps = _make_protocol_state()
-    ps.clamp_mode = "Current Clamp"
+    ps.clamp_mode = CURRENT_CLAMP
     assert ps.protocol_options == constants.CURRENT_PROTOCOLS
 
 
 def test_protocol_options_voltage_clamp() -> None:
     """protocol_options returns the voltage clamp list when mode is Voltage Clamp."""
     ps = _make_protocol_state()
-    ps.clamp_mode = "Voltage Clamp"
+    ps.clamp_mode = VOLTAGE_CLAMP
     assert ps.protocol_options == constants.VOLTAGE_PROTOCOLS
 
 
@@ -1211,7 +1214,7 @@ def test_figure_js_omits_hover_readout_for_single_sweep() -> None:
 def test_labeled_sweeps_single_sweep_current_clamp_has_empty_label() -> None:
     """Single-sweep current clamp protocol returns an empty sweep label."""
     ps = _make_protocol_state()
-    ps.clamp_mode = "Current Clamp"
+    ps.clamp_mode = CURRENT_CLAMP
     ps.protocol_type = "Step"
     ps.min_stimulus = 10.0
     ps.max_stimulus = 10.0
@@ -1224,7 +1227,7 @@ def test_labeled_sweeps_single_sweep_current_clamp_has_empty_label() -> None:
 def test_labeled_sweeps_multi_sweep_current_clamp_labels_contain_unit() -> None:
     """Multi-sweep current clamp Step protocol labels include µA/cm² unit."""
     ps = _make_protocol_state()
-    ps.clamp_mode = "Current Clamp"
+    ps.clamp_mode = CURRENT_CLAMP
     ps.protocol_type = "Step"
     ps.min_stimulus = 0.0
     ps.max_stimulus = 10.0
@@ -1240,7 +1243,7 @@ def test_labeled_sweeps_multi_sweep_current_clamp_labels_contain_unit() -> None:
 def test_labeled_sweeps_multi_sweep_current_clamp_label_values() -> None:
     """Multi-sweep current clamp labels match the actual stimulus values."""
     ps = _make_protocol_state()
-    ps.clamp_mode = "Current Clamp"
+    ps.clamp_mode = CURRENT_CLAMP
     ps.protocol_type = "Step"
     ps.min_stimulus = 0.0
     ps.max_stimulus = 10.0
@@ -1253,7 +1256,7 @@ def test_labeled_sweeps_multi_sweep_current_clamp_label_values() -> None:
 def test_labeled_sweeps_single_sweep_voltage_clamp_has_empty_label() -> None:
     """Single-sweep voltage clamp protocol returns an empty sweep label."""
     ps = _make_protocol_state()
-    ps.clamp_mode = "Voltage Clamp"
+    ps.clamp_mode = VOLTAGE_CLAMP
     ps.protocol_type = "Step"
     ps.min_stimulus = -70.0
     ps.max_stimulus = -70.0
@@ -1266,7 +1269,7 @@ def test_labeled_sweeps_single_sweep_voltage_clamp_has_empty_label() -> None:
 def test_labeled_sweeps_multi_sweep_voltage_clamp_labels_contain_unit() -> None:
     """Multi-sweep voltage clamp Step protocol labels include mV unit."""
     ps = _make_protocol_state()
-    ps.clamp_mode = "Voltage Clamp"
+    ps.clamp_mode = VOLTAGE_CLAMP
     ps.protocol_type = "Step"
     ps.min_stimulus = -40.0
     ps.max_stimulus = 40.0
@@ -1282,7 +1285,7 @@ def test_labeled_sweeps_multi_sweep_voltage_clamp_labels_contain_unit() -> None:
 def test_labeled_sweeps_multi_sweep_voltage_clamp_label_values() -> None:
     """Multi-sweep voltage clamp labels match the actual voltage step values."""
     ps = _make_protocol_state()
-    ps.clamp_mode = "Voltage Clamp"
+    ps.clamp_mode = VOLTAGE_CLAMP
     ps.protocol_type = "Step"
     ps.min_stimulus = -40.0
     ps.max_stimulus = 40.0
@@ -1296,7 +1299,7 @@ def test_labeled_sweeps_multi_sweep_voltage_clamp_label_values() -> None:
 def test_labeled_sweeps_inactivation_labels_name_the_prepulse() -> None:
     """Inactivation sweeps are labeled with their conditioning prepulse."""
     ps = _make_protocol_state()
-    ps.clamp_mode = "Voltage Clamp"
+    ps.clamp_mode = VOLTAGE_CLAMP
     ps.protocol_type = "Inactivation"
     ps.min_stimulus = -100.0
     ps.max_stimulus = -60.0
@@ -1344,7 +1347,7 @@ async def test_set_clamp_mode_clears_active_protocol_preset() -> None:
     ps = _make_protocol_state()
     ps.active_protocol_preset = REPETITIVE_FIRING
     with session(ps):
-        [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
+        [_ async for _ in ps.set_clamp_mode(VOLTAGE_CLAMP)]
     assert ps.active_protocol_preset == ""
 
 
@@ -1411,8 +1414,8 @@ async def test_load_neuron_preset_reapplies_protocol_neuron_overrides() -> None:
     """
     ns = _make_neuron_state()
     ps = _make_protocol_state()
-    ps.active_protocol_preset = "Na+ Channel Activation"
-    ps._apply_protocol_preset("Na+ Channel Activation")
+    ps.active_protocol_preset = NA_CHANNEL_ACTIVATION
+    ps._apply_protocol_preset(NA_CHANNEL_ACTIVATION)
     sim_st = _make_state()
     with session(ns, ps, sim_st):
         [_ async for _ in ns.load_neuron_preset(CORTICAL_PYRAMIDAL)]
@@ -1549,7 +1552,7 @@ async def test_load_neuron_preset_syncs_figure_clamp_mode() -> None:
     ps.active_protocol_preset = REPETITIVE_FIRING
     ps._apply_protocol_preset(REPETITIVE_FIRING)
     sim_st = _make_state()
-    sim_st._figure_clamp_mode = "Voltage Clamp"
+    sim_st._figure_clamp_mode = VOLTAGE_CLAMP
 
     with session(ns, ps, sim_st):
         [_ async for _ in ns.load_neuron_preset(DOPAMINERGIC)]
@@ -1655,7 +1658,7 @@ async def test_initialize_defaults_applies_action_potential_with_sga_adjustment(
         [_ async for _ in sim_st.initialize_defaults()]
     assert ps.stimulus_duration == pytest.approx(10.0)
     assert ps.active_protocol_preset == DEFAULT_PROTOCOL_PRESET
-    assert ps.clamp_mode == "Current Clamp"
+    assert ps.clamp_mode == CURRENT_CLAMP
 
 
 async def test_initialize_defaults_syncs_simulation_shadows() -> None:
@@ -1666,7 +1669,7 @@ async def test_initialize_defaults_syncs_simulation_shadows() -> None:
     with session(sim_st, ns, ps):
         [_ async for _ in sim_st.initialize_defaults()]
     assert sim_st._label_neuron_type == DEFAULT_NEURON_PRESET
-    assert sim_st._figure_clamp_mode == "Current Clamp"
+    assert sim_st._figure_clamp_mode == CURRENT_CLAMP
 
 
 async def test_initialize_defaults_is_idempotent() -> None:
@@ -1778,7 +1781,7 @@ async def test_set_clamp_mode_clears_analysis_results() -> None:
     an_st = _make_analysis_state()
     _prime_analysis(an_st)
     with session(ps, sim_st, an_st):
-        [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
+        [_ async for _ in ps.set_clamp_mode(VOLTAGE_CLAMP)]
     _assert_analysis_cleared(an_st)
 
 
@@ -1793,7 +1796,7 @@ async def test_set_clamp_mode_preserves_membrane_test_cache() -> None:
     an_st.mt_input_resistance = "100 kΩ·cm²"
     an_st.mt_neuron_fingerprint = "abc123"
     with session(ps, sim_st, an_st):
-        [_ async for _ in ps.set_clamp_mode("Voltage Clamp")]
+        [_ async for _ in ps.set_clamp_mode(VOLTAGE_CLAMP)]
     assert an_st.mt_input_resistance == "100 kΩ·cm²"
     assert an_st.mt_neuron_fingerprint == "abc123"
 
@@ -2504,7 +2507,7 @@ def test_record_export_context_captures_run_provenance() -> None:
         NEURON_PRESETS[SQUID_GIANT_AXON](),
         neuron_preset=SQUID_GIANT_AXON,
         protocol_preset="",
-        mode="Current Clamp",
+        mode=CURRENT_CLAMP,
         ptype="Step",
         protocol_params=_protocol_export_params(ps),
     )
@@ -2553,7 +2556,7 @@ def test_protocol_export_params_voltage_clamp_records_holding_voltage() -> None:
     from neuroclamp_ui.state.simulation import _protocol_export_params
 
     ps = _make_protocol_state()
-    ps.clamp_mode = "Voltage Clamp"
+    ps.clamp_mode = VOLTAGE_CLAMP
     ps.holding_voltage = -80.0
     for ptype in ("Step", "Ramp", "Pulse Train"):
         ps.protocol_type = ptype

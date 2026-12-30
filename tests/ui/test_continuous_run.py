@@ -8,10 +8,8 @@ import pytest
 pytest.importorskip("reflex")
 
 import neuroclamp  # noqa: E402
-from neuroclamp.constants import CURRENT_CLAMP, STN, VOLTAGE_CLAMP  # noqa: E402
+from neuroclamp.constants import CURRENT_CLAMP, SQUID_GIANT_AXON, STN, VOLTAGE_CLAMP  # noqa: E402
 from neuroclamp_ui.state.simulation import _continuous_run  # noqa: E402
-
-_HH = "Squid Giant Axon (Classic HH)"
 
 
 def _step(clamp_mode: str) -> neuroclamp.ClampProtocol:
@@ -45,7 +43,7 @@ def test_first_current_clamp_iteration_starts_at_rest_under_the_hold() -> None:
 
 def test_first_voltage_clamp_iteration_is_an_ordinary_run() -> None:
     """Without a prior state, voltage clamp starts at its first command voltage."""
-    neuron = neuroclamp.NEURON_PRESETS[_HH]()
+    neuron = neuroclamp.NEURON_PRESETS[SQUID_GIANT_AXON]()
     protocol = _step(VOLTAGE_CLAMP)
     stimulus = protocol.stimulus[0]
     np.testing.assert_array_equal(
@@ -61,7 +59,7 @@ def test_later_iterations_resume_where_the_previous_one_ended(mode: str) -> None
     Args:
         mode: Clamp mode.
     """
-    neuron = neuroclamp.NEURON_PRESETS[_HH]()
+    neuron = neuroclamp.NEURON_PRESETS[SQUID_GIANT_AXON]()
     protocol = _step(mode)
     stimulus = protocol.stimulus[0]
     first = _continuous_run(neuron, protocol, stimulus, None)()

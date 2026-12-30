@@ -7,9 +7,11 @@ neuron or protocol presets and runs again.
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CORTICAL_PYRAMIDAL,
+    CURRENT_CLAMP,
     IV_CURVE,
     REPETITIVE_FIRING,
     SQUID_GIANT_AXON,
+    VOLTAGE_CLAMP,
 )
 from tests.e2e.conftest import StateTree, run_flow
 
@@ -40,14 +42,14 @@ async def test_switching_protocol_preset_updates_mode(state_tree: StateTree) -> 
         neuron_preset=SQUID_GIANT_AXON,
         protocol_preset=ACTION_POTENTIAL,
     )
-    assert state_tree.protocol.clamp_mode == "Current Clamp"
+    assert state_tree.protocol.clamp_mode == CURRENT_CLAMP
 
     await run_flow(
         state_tree,
         neuron_preset=SQUID_GIANT_AXON,
         protocol_preset=IV_CURVE,
     )
-    assert state_tree.protocol.clamp_mode == "Voltage Clamp"
+    assert state_tree.protocol.clamp_mode == VOLTAGE_CLAMP
 
 
 async def test_cc_after_vc_clears_iv_data(state_tree: StateTree) -> None:

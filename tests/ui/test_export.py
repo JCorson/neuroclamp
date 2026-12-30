@@ -9,7 +9,12 @@ import numpy as np
 import pytest
 
 import neuroclamp
-from neuroclamp.constants import CURRENT_CLAMP, VOLTAGE_CLAMP
+from neuroclamp.constants import (
+    ACTION_POTENTIAL,
+    CURRENT_CLAMP,
+    SQUID_GIANT_AXON,
+    VOLTAGE_CLAMP,
+)
 from neuroclamp_ui.export import (
     _slugify,
     build_export_metadata,
@@ -263,8 +268,8 @@ def test_nan_in_data_is_written_as_empty_cell() -> None:
 def test_export_filename_format() -> None:
     """Filenames embed slugged names and the timestamp."""
     name = export_filename(
-        "Squid Giant Axon (Classic HH)",
-        "Action Potential",
+        SQUID_GIANT_AXON,
+        ACTION_POTENTIAL,
         datetime(2026, 1, 2, 3, 4, 5),
     )
     assert name == (
@@ -275,7 +280,7 @@ def test_export_filename_format() -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("Squid Giant Axon (Classic HH)", "squid-giant-axon-classic-hh"),
+        (SQUID_GIANT_AXON, "squid-giant-axon-classic-hh"),
         ("Café Neuron", "cafe-neuron"),
         ("", "unnamed"),
         ("???", "unnamed"),

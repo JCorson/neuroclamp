@@ -7,6 +7,7 @@ import pytest
 
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
+    CURRENT_CLAMP,
     HYPERPOLARIZATION_STEPS,
     IV_CURVE,
     SQUID_GIANT_AXON,
@@ -95,7 +96,7 @@ async def test_current_clamp_export(state_tree: StateTree) -> None:
     assert arr["V_mV"] == pytest.approx(sweep.voltage, rel=1e-5)
     assert arr["Istim_uA_cm2"] == pytest.approx(sweep.stimulus, rel=1e-5)
     assert "INa_uA_cm2" in _names(arr)
-    assert "# clamp_mode: Current Clamp" in csv
+    assert f"# clamp_mode: {CURRENT_CLAMP}" in csv
     assert f"# neuron_preset: {SQUID_GIANT_AXON}" in csv
     assert "# g_max " in csv
     csv.encode("ascii")
