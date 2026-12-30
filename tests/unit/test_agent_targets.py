@@ -120,13 +120,12 @@ def test_status_of_a_value_in_the_range_0_to_2(
 
 def test_arguments_that_cannot_be_checked_are_errors() -> None:
     """Unknown names and presets without targets come back as error records."""
-    preset = CORTICAL_PYRAMIDAL
     bad_type: Any = ["g_h"]
     for result, code in (
         (check_targets("No such neuron"), "unknown_preset"),
         (check_targets(PURKINJE), "no_targets"),
-        (check_targets(preset, {"g_nope": 1.0}), "unknown_parameter"),
-        (check_targets(preset, bad_type), "invalid_argument"),
+        (check_targets(CORTICAL_PYRAMIDAL, {"g_nope": 1.0}), "unknown_parameter"),
+        (check_targets(CORTICAL_PYRAMIDAL, bad_type), "invalid_argument"),
     ):
         assert isinstance(result, ToolError)
         assert result.error == code

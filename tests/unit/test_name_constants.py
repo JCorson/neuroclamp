@@ -6,6 +6,7 @@ strings, or that gives its constant a second name.
 """
 
 import ast
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -56,13 +57,86 @@ def _constant_named_by(node: ast.expr | None) -> str | None:
     return name if name in _CONSTANTS.values() else None
 
 
+def _own_nodes(
+    scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef,
+) -> list[ast.AST]:
+    """Collect the nodes of a scope, without those of the scopes inside it.
+
+    Args:
+        scope: Module or function to walk.
+
+    Returns:
+        The scope's nodes, including those nested in blocks such as ``if``.
+    """
+    nodes: list[ast.AST] = []
+    pending: list[ast.AST] = [scope.args] if not isinstance(scope, ast.Module) else []
+    pending += scope.body
+    while pending:
+        node = pending.pop()
+        nodes.append(node)
+        if not isinstance(
+            node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda
+        ):
+            pending += ast.iter_child_nodes(node)
+    return nodes
+
+
+def _aliases(tree: ast.Module) -> list[tuple[int, str]]:
+    """Find the variables that are only a second name for a constant.
+
+    A variable that its scope also sets elsewhere holds a value that changes, so
+    it is not an alias.  Neither is a class field, which gives the constant a
+    role.
+
+    Args:
+        tree: Syntax tree of the module.
+
+    Returns:
+        The line and message of each alias.
+    """
+    found = []
+    functions = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    ]
+    for scope in (tree, *functions):
+        nodes = _own_nodes(scope)
+        times_set = Counter(
+            node.id
+            for node in nodes
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+        )
+        times_set.update(node.arg for node in nodes if isinstance(node, ast.arg))
+        for node in nodes:
+            if isinstance(node, ast.Assign):
+                targets = node.targets
+            elif isinstance(node, ast.AnnAssign):
+                targets = [node.target]
+            else:
+                continue
+            for target in targets:
+                pairs = [(target, node.value)]
+                if isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple):
+                    pairs = list(zip(target.elts, node.value.elts, strict=False))
+                for variable, value in pairs:
+                    constant = _constant_named_by(value)
+                    if (
+                        constant
+                        and isinstance(variable, ast.Name)
+                        and variable.id not in _ROLES
+                        and times_set[variable.id] == 1
+                    ):
+                        message = f"{variable.id} is an alias; use {constant}"
+                        found.append((node.lineno, message))
+    return found
+
+
 def _violations(source: str) -> list[str]:
     """Find the repeated names and the aliases in a module.
 
     A string counts only if it is exactly a name, and not if it is a statement
-    of its own, as docstrings are.  Only module-level assignments count as
-    aliases: a class field or a local variable set from a constant holds a value
-    that can change.
+    of its own, as docstrings are.
 
     Args:
         source: Source code of the module.
@@ -71,21 +145,7 @@ def _violations(source: str) -> list[str]:
         One ``line: message`` entry per violation, in line order.
     """
     tree = ast.parse(source)
-    found: list[tuple[int, str]] = []
-    for statement in tree.body:
-        if isinstance(statement, ast.Assign):
-            targets = statement.targets
-        elif isinstance(statement, ast.AnnAssign):
-            targets = [statement.target]
-        else:
-            continue
-        constant = _constant_named_by(statement.value)
-        for target in targets:
-            if constant and isinstance(target, ast.Name) and target.id not in _ROLES:
-                found.append(
-                    (statement.lineno, f"{target.id} is an alias; use {constant}")
-                )
-
+    found = _aliases(tree)
     documentation = {
         id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)
     }
@@ -152,6 +212,9 @@ def test_exempt_files_need_their_exemption(path: str) -> None:
         f"_NEURON = {STN!r}",
         "_NEURON = STN",
         "_NEURON: str = constants.STN",
+        "_NEURON, count = STN, 1",
+        "if True:\n    _NEURON = STN",
+        "def run():\n    neuron = STN",
         "from neuroclamp.constants import STN as _NEURON",
     ],
 )
@@ -173,7 +236,9 @@ def test_repeats_and_aliases_are_found(source: str) -> None:
         "NEURONS = [STN]",
         "DEFAULT_NEURON_PRESET = STN",
         "class State:\n    neuron: str = STN",
-        "def run():\n    neuron = STN",
+        "def run(neuron=None):\n    if neuron is None:\n        neuron = STN",
+        "def run():\n    neuron = STN\n    neuron = other",
+        "def run(state):\n    state.neuron = STN",
         f"def run():\n    {STN!r}",
         f"x = 1  # {STN}",
         f"message = {f'{STN} fires spontaneously'!r}",
