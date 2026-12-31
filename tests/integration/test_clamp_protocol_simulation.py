@@ -14,6 +14,13 @@ from neuroclamp import (
     simulate_current_clamp,
     simulate_voltage_clamp,
 )
+from neuroclamp.constants import (
+    CHIRP_PROTOCOL,
+    INACTIVATION_PROTOCOL,
+    PULSE_TRAIN_PROTOCOL,
+    RAMP_PROTOCOL,
+    STEP_PROTOCOL,
+)
 
 # 2.31 ms is not a whole number of 0.025 ms sampling intervals; 0.3 ms is 12
 # samples but gives 11.999999999999998 intervals when divided by the interval.
@@ -46,9 +53,9 @@ def _assert_time_is_protocol_time(results: np.ndarray, protocol: ClampProtocol) 
 @pytest.mark.parametrize(
     ("protocol_type", "parameters"),
     [
-        ("Step", {}),
-        ("Pulse Train", {"pulse_width": 0.11, "pulse_interval": 0.31}),
-        ("Chirp", {}),
+        (STEP_PROTOCOL, {}),
+        (PULSE_TRAIN_PROTOCOL, {"pulse_width": 0.11, "pulse_interval": 0.31}),
+        (CHIRP_PROTOCOL, {}),
     ],
 )
 def test_current_clamp_time_axis_is_the_simulated_one(
@@ -68,10 +75,10 @@ def test_current_clamp_time_axis_is_the_simulated_one(
 @pytest.mark.parametrize(
     ("protocol_type", "parameters"),
     [
-        ("Step", {}),
-        ("Ramp", {"start_voltage": -90.0}),
+        (STEP_PROTOCOL, {}),
+        (RAMP_PROTOCOL, {"start_voltage": -90.0}),
         (
-            "Inactivation",
+            INACTIVATION_PROTOCOL,
             {"min_stimulus": -100.0, "max_stimulus": -60.0, "stimulus_step": 20.0},
         ),
     ],

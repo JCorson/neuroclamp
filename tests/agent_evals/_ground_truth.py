@@ -49,9 +49,11 @@ from neuroclamp import (
     starting_state,
 )
 from neuroclamp.constants import (
+    PULSE_TRAIN_PROTOCOL,
     REPETITIVE_FIRING,
     SIM_SAMPLING_FREQ,
     STEADY_STATE_INACTIVATION,
+    STEP_PROTOCOL,
 )
 
 #: Baseline before a current step, in ms.
@@ -116,7 +118,10 @@ def passive_resistance(neuron: Neuron) -> float:
 
 
 def run_current(
-    neuron: Neuron, protocol_type: str = "Step", holding: float = 0.0, **params: Any
+    neuron: Neuron,
+    protocol_type: str = STEP_PROTOCOL,
+    holding: float = 0.0,
+    **params: Any,
 ) -> ClampRun:
     """Run a current-clamp protocol from the resting state.
 
@@ -362,7 +367,7 @@ def follows_pulses(
     interval = 1000.0 / frequency
     run = run_current(
         neuron,
-        "Pulse Train",
+        PULSE_TRAIN_PROTOCOL,
         pulse_amplitude=amplitude,
         pulse_width=width,
         pulse_interval=interval,
@@ -532,7 +537,7 @@ def peak_inward_voltage(neuron: Neuron, holding: float) -> float:
         ValueError: If the current has no inward peak in that range.
     """
     protocol = build_voltage_protocol(
-        "Step",
+        STEP_PROTOCOL,
         holding_voltage=holding,
         min_stimulus=-60.0,
         max_stimulus=40.0,

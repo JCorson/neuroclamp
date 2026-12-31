@@ -19,6 +19,7 @@ from neuroclamp import (
     build_voltage_protocol,
 )
 from neuroclamp.analysis.impedance import _impedance_profile
+from neuroclamp.constants import CHIRP_PROTOCOL, STEP_PROTOCOL
 from neuroclamp.presets import make_ca1_pyramidal
 from tests._cc_runs import make_cc_run, make_cc_step_protocol
 
@@ -43,7 +44,7 @@ def _chirp(**overrides: float) -> ClampProtocol:
         "end_frequency": 100.0,
     }
     params.update(overrides)
-    return build_current_protocol("Chirp", **params)
+    return build_current_protocol(CHIRP_PROTOCOL, **params)
 
 
 def _resistor_run(protocol: ClampProtocol) -> ClampRun:
@@ -126,7 +127,7 @@ def test_current_clamp_step_run_raises() -> None:
 def test_voltage_clamp_run_raises() -> None:
     """A voltage-clamp run has no impedance profile."""
     protocol = build_voltage_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=5.0,
         stimulus_duration=20.0,
         post_stimulus_duration=5.0,

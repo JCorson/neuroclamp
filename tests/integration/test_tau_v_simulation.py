@@ -19,6 +19,7 @@ import numpy as np
 
 import neuroclamp
 from neuroclamp.analysis.tau_v import analyze_tau_v, compute_tau_v_point
+from neuroclamp.constants import STEP_PROTOCOL
 
 
 def test_tau_v_integration_hh_neuron(hh_model):
@@ -34,7 +35,7 @@ def test_tau_v_integration_hh_neuron(hh_model):
     min_v, max_v, step_v = -80.0, 60.0, 10.0
 
     protocol = neuroclamp.build_voltage_protocol(
-        "Step",
+        STEP_PROTOCOL,
         sampling_frequency=40_000,
         pre_stimulus_duration=pre_ms,
         stimulus_duration=stim_ms,
@@ -77,7 +78,7 @@ def test_tau_v_integration_hh_neuron_returns_tau_v_point_per_step(hh_model):
     voltage_steps = [-80.0, -60.0, -40.0, -20.0, 0.0, 20.0, 40.0]
 
     protocol = neuroclamp.build_voltage_protocol(
-        "Step",
+        STEP_PROTOCOL,
         sampling_frequency=40_000,
         pre_stimulus_duration=pre_ms,
         stimulus_duration=stim_ms,

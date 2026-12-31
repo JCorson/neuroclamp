@@ -18,7 +18,9 @@ from neuroclamp.constants import (
     FI_CURVE,
     IV_CURVE,
     NA_CHANNEL_ACTIVATION,
+    NOISE_PROTOCOL,
     PURKINJE,
+    RAMP_PROTOCOL,
     SQUID_GIANT_AXON,
     STEADY_STATE_INACTIVATION,
     STN,
@@ -175,11 +177,11 @@ def test_inactivation_run_is_labeled_by_prepulse() -> None:
 
 def test_noise_run_can_be_repeated_from_its_spec() -> None:
     """The recorded seed reproduces the noise."""
-    first = run_current_clamp(SQUID_GIANT_AXON, protocol_type="Noise")
+    first = run_current_clamp(SQUID_GIANT_AXON, protocol_type=NOISE_PROTOCOL)
     assert isinstance(first, RunSummary)
 
     again = run_current_clamp(
-        SQUID_GIANT_AXON, protocol_type="Noise", noise_seed=first.spec.noise_seed
+        SQUID_GIANT_AXON, protocol_type=NOISE_PROTOCOL, noise_seed=first.spec.noise_seed
     )
 
     assert isinstance(again, RunSummary)
@@ -275,7 +277,7 @@ def test_holding_current_too_weak_is_noted() -> None:
 def test_holding_current_is_ignored_by_other_waveforms() -> None:
     """A ramp has no hold, so its run starts at the resting state without one."""
     summary = run_current_clamp(
-        SQUID_GIANT_AXON, protocol_type="Ramp", holding_current=-2.0
+        SQUID_GIANT_AXON, protocol_type=RAMP_PROTOCOL, holding_current=-2.0
     )
 
     assert isinstance(summary, RunSummary)

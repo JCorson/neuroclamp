@@ -16,6 +16,7 @@ from neuroclamp.constants import (
     FREQUENCY_RESPONSE,
     HYPERPOLARIZATION_STEPS,
     PURKINJE,
+    RAMP_PROTOCOL,
     REPETITIVE_FIRING,
     SQUID_GIANT_AXON,
     THALAMIC_RELAY,
@@ -228,7 +229,7 @@ async def test_single_ramp_that_fires_shows_no_rheobase(
         neuron_preset=SQUID_GIANT_AXON,
         protocol_preset=ACTION_POTENTIAL,
     )
-    state_tree.protocol.protocol_type = "Ramp"
+    state_tree.protocol.protocol_type = RAMP_PROTOCOL
     state_tree.protocol.stimulus_duration = 100.0
     state_tree.protocol.start_current = 0.0
     state_tree.protocol.end_current = 20.0

@@ -11,6 +11,7 @@ from neuroclamp import (
     SimulationResult,
     build_current_protocol,
 )
+from neuroclamp.constants import STEP_PROTOCOL
 from neuroclamp.presets import make_squid_giant_axon
 
 
@@ -32,7 +33,7 @@ def make_cc_step_protocol(
         The protocol.
     """
     return build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=10.0,
         stimulus_duration=stimulus_duration,
         post_stimulus_duration=190.0 - stimulus_duration,

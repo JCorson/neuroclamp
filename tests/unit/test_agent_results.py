@@ -15,6 +15,7 @@ from neuroclamp.constants import (
     FI_CURVE,
     PURKINJE,
     SQUID_GIANT_AXON,
+    STEP_PROTOCOL,
     THALAMIC_RELAY,
     VOLTAGE_CLAMP,
 )
@@ -66,7 +67,7 @@ def _summary() -> RunSummary:
         neuron_preset="preset",
         parameter_overrides={},
         protocol_preset=None,
-        protocol_type="Step",
+        protocol_type=STEP_PROTOCOL,
         protocol_params={},
         blocked_channels=(),
         noise_seed=None,

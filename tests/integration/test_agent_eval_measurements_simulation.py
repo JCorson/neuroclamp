@@ -19,10 +19,12 @@ from neuroclamp import (
 )
 from neuroclamp.constants import (
     CA1_PYRAMIDAL,
+    CHIRP_PROTOCOL,
     CORTICAL_PYRAMIDAL,
     FAST_SPIKING_INTERNEURON,
     PURKINJE,
     SQUID_GIANT_AXON,
+    STEP_PROTOCOL,
     STN,
     THALAMIC_RELAY,
 )
@@ -115,7 +117,7 @@ def test_peak_inward_voltage_matches_the_iv_curve() -> None:
     """The voltage of the largest inward current agrees with the I-V analysis."""
     neuron = gt.preset_neuron(CA1_PYRAMIDAL)
     protocol = build_voltage_protocol(
-        "Step",
+        STEP_PROTOCOL,
         holding_voltage=-70.0,
         min_stimulus=-40.0,
         max_stimulus=20.0,
@@ -161,7 +163,7 @@ def test_resonance_frequency_matches_a_chirp() -> None:
     neuron = gt.preset_neuron(CA1_PYRAMIDAL)
     chirp = gt.run_current(
         neuron,
-        "Chirp",
+        CHIRP_PROTOCOL,
         dc_offset=0.0,
         amplitude=0.1,
         start_frequency=0.5,

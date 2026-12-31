@@ -16,6 +16,7 @@ from neuroclamp.analysis.inactivation import (
     analyze_inactivation,
 )
 from neuroclamp.analysis.iv_curve import IVAnalysisResult, IVPoint
+from neuroclamp.constants import INACTIVATION_PROTOCOL, STEP_PROTOCOL
 from tests._vc_runs import make_vc_run
 
 # ---------------------------------------------------------------------------
@@ -182,7 +183,7 @@ def _inactivation_protocol(stimulus_duration: float = 30.0) -> ClampProtocol:
         The protocol record.
     """
     return build_voltage_protocol(
-        "Inactivation",
+        INACTIVATION_PROTOCOL,
         stimulus_duration=stimulus_duration,
         min_stimulus=-100.0,
         max_stimulus=-20.0,
@@ -210,7 +211,7 @@ def test_analyze_inactivation_measures_the_test_pulse_at_each_prepulse():
 def test_analyze_inactivation_rejects_a_step_run():
     """A Step run has no conditioning prepulse to plot against."""
     protocol = build_voltage_protocol(
-        "Step", min_stimulus=-40.0, max_stimulus=20.0, stimulus_step=20.0
+        STEP_PROTOCOL, min_stimulus=-40.0, max_stimulus=20.0, stimulus_step=20.0
     )
 
     with pytest.raises(
@@ -231,7 +232,10 @@ def test_analyze_inactivation_rejects_a_short_test_pulse():
 def test_analyze_inactivation_rejects_a_single_prepulse():
     """A step larger than the prepulse range leaves one sweep and no curve."""
     protocol = build_voltage_protocol(
-        "Inactivation", min_stimulus=-100.0, max_stimulus=-90.0, stimulus_step=50.0
+        INACTIVATION_PROTOCOL,
+        min_stimulus=-100.0,
+        max_stimulus=-90.0,
+        stimulus_step=50.0,
     )
 
     with pytest.raises(ValueError, match="at least 2 sweeps"):

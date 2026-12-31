@@ -8,7 +8,13 @@ import pytest
 pytest.importorskip("reflex")
 
 import neuroclamp  # noqa: E402
-from neuroclamp.constants import CURRENT_CLAMP, SQUID_GIANT_AXON, STN, VOLTAGE_CLAMP  # noqa: E402
+from neuroclamp.constants import (  # noqa: E402
+    CURRENT_CLAMP,
+    SQUID_GIANT_AXON,
+    STEP_PROTOCOL,
+    STN,
+    VOLTAGE_CLAMP,
+)
 from neuroclamp_ui.state.simulation import _continuous_run  # noqa: E402
 
 
@@ -23,10 +29,10 @@ def _step(clamp_mode: str) -> neuroclamp.ClampProtocol:
     """
     if clamp_mode == CURRENT_CLAMP:
         return neuroclamp.build_current_protocol(
-            "Step", min_stimulus=5.0, max_stimulus=5.0
+            STEP_PROTOCOL, min_stimulus=5.0, max_stimulus=5.0
         )
     return neuroclamp.build_voltage_protocol(
-        "Step", min_stimulus=-20.0, max_stimulus=-20.0
+        STEP_PROTOCOL, min_stimulus=-20.0, max_stimulus=-20.0
     )
 
 
@@ -34,7 +40,7 @@ def test_first_current_clamp_iteration_starts_at_rest_under_the_hold() -> None:
     """Without a prior state, a held neuron starts settled at its held rest."""
     neuron = neuroclamp.NEURON_PRESETS[STN]()
     protocol = neuroclamp.build_current_protocol(
-        "Step", min_stimulus=0.0, max_stimulus=0.0, holding_current=-2.0
+        STEP_PROTOCOL, min_stimulus=0.0, max_stimulus=0.0, holding_current=-2.0
     )
     voltage = _continuous_run(neuron, protocol, protocol.stimulus[0], None)()["voltage"]
     assert voltage[0] == neuroclamp.starting_state(neuron, -2.0).V

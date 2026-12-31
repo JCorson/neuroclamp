@@ -26,6 +26,7 @@ from neuroclamp.analysis.fi_curve import (
     estimate_fi_slope,
     estimate_rheobase,
 )
+from neuroclamp.constants import RAMP_PROTOCOL, STEP_PROTOCOL
 from tests._runs import run_with_spikes
 
 # ---------------------------------------------------------------------------
@@ -337,7 +338,7 @@ def _step_protocol(
         The protocol, with 10 ms before the step and 10 ms after it.
     """
     return build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=10.0,
         stimulus_duration=stimulus_duration,
         post_stimulus_duration=10.0,
@@ -402,7 +403,7 @@ def test_analyze_fi_rejects_a_step_with_no_duration(hh_model: Neuron) -> None:
 def test_analyze_fi_rejects_a_ramp(hh_model: Neuron) -> None:
     """A run that is not a family of current steps raises."""
     ramp = build_current_protocol(
-        "Ramp",
+        RAMP_PROTOCOL,
         pre_stimulus_duration=10.0,
         stimulus_duration=50.0,
         post_stimulus_duration=10.0,
@@ -418,7 +419,7 @@ def test_analyze_fi_rejects_a_ramp(hh_model: Neuron) -> None:
 def test_analyze_fi_rejects_voltage_clamp(hh_model: Neuron) -> None:
     """A voltage-clamp step family raises."""
     protocol = build_voltage_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=10.0,
         stimulus_duration=50.0,
         post_stimulus_duration=10.0,

@@ -12,12 +12,13 @@ from neuroclamp import (
     simulate_current_clamp,
     simulate_voltage_clamp,
 )
+from neuroclamp.constants import INACTIVATION_PROTOCOL, STEP_PROTOCOL
 
 
 def test_current_clamp_family_run(hh_model: Neuron) -> None:
     """A current-step family run keeps the runner's results unchanged."""
     protocol = build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=1.0,
         stimulus_duration=3.0,
         post_stimulus_duration=1.0,
@@ -36,7 +37,7 @@ def test_current_clamp_family_run(hh_model: Neuron) -> None:
 def test_voltage_clamp_run_keeps_initial_state(hh_model: Neuron) -> None:
     """A voltage-clamp run started from a saved state keeps it, read-only."""
     holding = build_voltage_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=2.0,
         stimulus_duration=0.0,
         post_stimulus_duration=0.0,
@@ -45,7 +46,7 @@ def test_voltage_clamp_run_keeps_initial_state(hh_model: Neuron) -> None:
     )
     state = final_state(simulate_voltage_clamp(hh_model, holding.stimulus[0]), hh_model)
     protocol = build_voltage_protocol(
-        "Inactivation",
+        INACTIVATION_PROTOCOL,
         pre_stimulus_duration=1.0,
         stimulus_duration=2.0,
         post_stimulus_duration=2.0,
@@ -66,7 +67,7 @@ def test_voltage_clamp_run_keeps_initial_state(hh_model: Neuron) -> None:
 def test_single_sweep_run(hh_model: Neuron) -> None:
     """A single sweep simulated from a 1-D stimulus gives a one-row run."""
     protocol = build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=1.0,
         stimulus_duration=2.0,
         post_stimulus_duration=1.0,
@@ -80,7 +81,7 @@ def test_single_sweep_run(hh_model: Neuron) -> None:
 def test_protocol_at_another_sampling_frequency_is_rejected(hh_model: Neuron) -> None:
     """A protocol built at 20 kHz but simulated at the simulator's rate is rejected."""
     protocol = build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         sampling_frequency=20_000.0,
         pre_stimulus_duration=1.0,
         stimulus_duration=2.0,

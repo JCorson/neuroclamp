@@ -10,6 +10,7 @@ import numpy as np
 
 import neuroclamp
 from neuroclamp.analysis.inactivation import analyze_inactivation
+from neuroclamp.constants import INACTIVATION_PROTOCOL
 
 
 def test_inactivation_curve_integration_hh_neuron(hh_model):
@@ -27,7 +28,7 @@ def test_inactivation_curve_integration_hh_neuron(hh_model):
     min_v, max_v, step_v = -120.0, -20.0, 10.0
 
     protocol = neuroclamp.build_voltage_protocol(
-        "Inactivation",
+        INACTIVATION_PROTOCOL,
         sampling_frequency=40_000,
         pre_stimulus_duration=pre_ms,
         stimulus_duration=stim_ms,

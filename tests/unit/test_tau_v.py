@@ -29,6 +29,7 @@ from neuroclamp.analysis.tau_v import (
     single_exp_decay,
     single_exp_rise,
 )
+from neuroclamp.constants import INACTIVATION_PROTOCOL, STEP_PROTOCOL
 from tests._vc_runs import make_vc_run
 
 # ---------------------------------------------------------------------------
@@ -741,7 +742,7 @@ def _tau_v_protocol(**overrides: float) -> ClampProtocol:
         "stimulus_step": 20.0,
     }
     params.update(overrides)
-    return build_voltage_protocol("Step", **params)
+    return build_voltage_protocol(STEP_PROTOCOL, **params)
 
 
 def _synth_trace(time: np.ndarray, level: float) -> np.ndarray:
@@ -816,7 +817,7 @@ def test_tau_v_result_property_lists_match_points():
     [
         (
             build_voltage_protocol(
-                "Inactivation",
+                INACTIVATION_PROTOCOL,
                 min_stimulus=-100.0,
                 max_stimulus=-40.0,
                 stimulus_step=20.0,

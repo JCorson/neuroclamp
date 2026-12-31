@@ -9,6 +9,7 @@ import numpy as np
 
 import neuroclamp
 from neuroclamp.analysis.iv_curve import analyze_iv
+from neuroclamp.constants import STEP_PROTOCOL
 
 
 def test_iv_curve_integration_hh_neuron(hh_model):
@@ -21,7 +22,7 @@ def test_iv_curve_integration_hh_neuron(hh_model):
     pre_ms, stim_ms, post_ms = 5.0, 30.0, 5.0
     min_v, max_v, step_v = -80.0, 60.0, 20.0
     protocol = neuroclamp.build_voltage_protocol(
-        "Step",
+        STEP_PROTOCOL,
         sampling_frequency=40_000,
         pre_stimulus_duration=pre_ms,
         stimulus_duration=stim_ms,

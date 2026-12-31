@@ -9,7 +9,14 @@ import numpy as np
 import pytest
 
 from neuroclamp import Neuron, build_current_protocol
-from neuroclamp.constants import CURRENT_CLAMP, FI_CURVE, FREQUENCY_RESPONSE, IV_CURVE
+from neuroclamp.constants import (
+    CHIRP_PROTOCOL,
+    CURRENT_CLAMP,
+    FI_CURVE,
+    FREQUENCY_RESPONSE,
+    IV_CURVE,
+    STEP_PROTOCOL,
+)
 from neuroclamp_agent import ToolError, default_registry, to_jsonable
 from neuroclamp_agent.registry import RunRecord
 from neuroclamp_agent.results import RunSpec, RunSummary
@@ -42,7 +49,7 @@ def _stored_run() -> Iterator[None]:
         neuron_preset="preset",
         parameter_overrides={},
         protocol_preset=None,
-        protocol_type="Step",
+        protocol_type=STEP_PROTOCOL,
         protocol_params={},
         blocked_channels=(),
         noise_seed=None,
@@ -52,7 +59,7 @@ def _stored_run() -> Iterator[None]:
         neuroclamp_version="0",
     )
     protocol = build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         sampling_frequency=1000.0,
         pre_stimulus_duration=5.0,
         stimulus_duration=10.0,
@@ -125,7 +132,7 @@ def test_impedance_of_a_step_run_suggests_the_chirp_preset() -> None:
 
     assert isinstance(result, ToolError)
     assert result.error == "incompatible_run"
-    assert "Chirp" in result.message
+    assert CHIRP_PROTOCOL in result.message
     assert result.suggested_protocol_presets == (FREQUENCY_RESPONSE,)
 
 
@@ -168,7 +175,7 @@ def test_hyperpolarization_returns_the_sag_ratio_with_units() -> None:
     record = registry.get(_RUN_ID)
     assert record is not None
     protocol = build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         sampling_frequency=10_000.0,
         pre_stimulus_duration=20.0,
         stimulus_duration=100.0,

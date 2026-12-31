@@ -3,7 +3,7 @@
 import pytest
 
 from neuroclamp import Neuron, build_current_protocol
-from neuroclamp.constants import CURRENT_CLAMP
+from neuroclamp.constants import CURRENT_CLAMP, STEP_PROTOCOL
 from neuroclamp_agent.registry import RunRecord, RunRegistry
 from neuroclamp_agent.results import RunSpec, RunSummary, to_jsonable
 from tests._runs import run_with_spikes
@@ -26,7 +26,7 @@ def _record(run_id: str, samples: int = 4) -> RunRecord:
         neuron_preset="preset",
         parameter_overrides={},
         protocol_preset=None,
-        protocol_type="Step",
+        protocol_type=STEP_PROTOCOL,
         protocol_params={},
         blocked_channels=(),
         noise_seed=None,
@@ -37,7 +37,7 @@ def _record(run_id: str, samples: int = 4) -> RunRecord:
     )
     summary = RunSummary(run_id, 1, 0.1, (), spec, ())
     protocol = build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         sampling_frequency=1000.0,
         pre_stimulus_duration=0.0,
         stimulus_duration=float(samples - 1),
