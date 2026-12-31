@@ -1885,7 +1885,7 @@ def test_build_neuron_carries_area_for_cortical_pyramidal() -> None:
     ns = _make_neuron_state()
     ns.active_neuron_type = CORTICAL_PYRAMIDAL
     neuron = ns._build_neuron()
-    assert neuron.area_cm2 == pytest.approx(20e-6)
+    assert neuron.area_cm2 == pytest.approx(170e-6)
 
 
 def test_build_neuron_has_no_area_for_squid() -> None:

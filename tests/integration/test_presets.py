@@ -678,7 +678,7 @@ def test_dopaminergic_t_ref_is_komendantov_recording_temp() -> None:
 _EXPECTED_AREAS_CM2: dict[str, float | None] = {
     SQUID_GIANT_AXON: None,
     FAST_SPIKING_INTERNEURON: 70e-6,
-    CORTICAL_PYRAMIDAL: 20e-6,
+    CORTICAL_PYRAMIDAL: 170e-6,
     PURKINJE: 250e-6,
     DOPAMINERGIC: 50e-6,
     THALAMIC_RELAY: 12e-6,

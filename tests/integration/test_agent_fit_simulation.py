@@ -125,11 +125,11 @@ def test_fit_reports_a_parameter_at_its_bound_and_unfitted_metrics(
 
 
 def test_only_metrics_that_do_not_depend_on_cell_size_are_judged() -> None:
-    """Resistance has a verdict only if it is fitted; known deviations are named."""
+    """Rheobase has a verdict only if it is fitted; known deviations are named."""
     free = {"g_KL": [0.001, 1.0]}
     default = fit_parameters(CORTICAL_PYRAMIDAL, free, max_evaluations=1)
     named = fit_parameters(
-        CORTICAL_PYRAMIDAL, free, metrics=["input_resistance"], max_evaluations=1
+        CORTICAL_PYRAMIDAL, free, metrics=["rheobase"], max_evaluations=1
     )
 
     assert isinstance(default, FitReport)
@@ -142,7 +142,7 @@ def test_only_metrics_that_do_not_depend_on_cell_size_are_judged() -> None:
         target.metric: target.known_deviation
         for target in target_sets()[CORTICAL_PYRAMIDAL].targets
     }
-    assert {m.metric: m.in_range for m in named.metrics}["input_resistance"] is False
+    assert {m.metric: m.in_range for m in named.metrics}["rheobase"] is False
 
 
 def test_fit_starts_from_the_neuron_that_check_targets_measures() -> None:

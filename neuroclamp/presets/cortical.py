@@ -69,8 +69,8 @@ PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
 def make_cortical_pyramidal() -> Neuron:
     """Cortical RS pyramidal cell (Pospischil 2008, Mainen-Sejnowski 1996).
 
-    Single-compartment regular-spiking (RS) L5 pyramidal cell (~20 µm soma,
-    area_cm2=20e-6 cm²).  The preset reproduces the broad AP (half-width
+    Single-compartment regular-spiking (RS) L5 pyramidal cell.  The preset
+    reproduces the broad AP (half-width
     1.0–2.5 ms), spike-frequency adaptation via IM, and voltage sag from
     Ih that are characteristic of RS cortical pyramidal cells.
 
@@ -121,6 +121,9 @@ def make_cortical_pyramidal() -> Neuron:
         and Ih together hold it above E_K.  The split between g_NaL and g_KL is
         fitted to the recorded rest and sag, not taken from a measurement of the
         leak.  K_out=3.32 gives E_K ≈ −100 mV (Pospischil target).
+        The area lumps soma and dendrites into one compartment.  170e-6 cm² is
+        fitted to the input resistance in Kroon et al. (52.6 ± 22.2 MΩ (SD)): it
+        gives 51 MΩ at 31 °C and 47 MΩ at 37 °C with every channel active.
 
     Zero-current points:
         The steady-state current is zero at three voltages in [−100, −20] mV:
@@ -130,8 +133,8 @@ def make_cortical_pyramidal() -> Neuron:
         ``find_zero_current_voltage`` returns depends on its search range.
 
     Known limitations:
-        - The rheobase is below that of recorded cells, because INaP is large
-          against the leak.  See
+        - The rheobase, 43 pA at 31 °C, is below the 184 ± 68 pA (SD) of
+          Kroon et al., because INaP is large against the leak.  See
           https://github.com/JCorson/neuroclamp/issues/588.
         - Sag grows with the length of the step, to 34% after 1 s at 31 °C.
           Kroon et al. do not give the length of their steps.
@@ -149,9 +152,10 @@ def make_cortical_pyramidal() -> Neuron:
           inactivation, CA1 pyramidal — same Na-channel family)
 
     Returns:
-        Fully-configured :class:`~neuroclamp.Neuron` — ~20 µm soma
-        (area_cm2=20e-6 cm²) with Nav1.2/M-S Kv core, slow Na inactivation,
-        Ih/INaP/IM auxiliary channels, and Na⁺ and K⁺ leaks.
+        Fully-configured :class:`~neuroclamp.Neuron` — soma and dendrites
+        lumped into one compartment (area_cm2=170e-6 cm²) with Nav1.2/M-S Kv
+        core, slow Na inactivation, Ih/INaP/IM auxiliary channels, and Na⁺ and
+        K⁺ leaks.
     """
     return Neuron(
         # Zero-current potential at 37 °C.
@@ -170,5 +174,5 @@ def make_cortical_pyramidal() -> Neuron:
             make_im_channel(g_max=0.075),
             make_mainen_sejnowski_kv_channel(g_max=1.8),
         ),
-        area_cm2=20e-6,
+        area_cm2=170e-6,
     )
