@@ -328,6 +328,28 @@ def _find_components(component, cls) -> list:
     return found
 
 
+def test_trace_display_always_loads_plotly():
+    """The trace display mounts a Plotly component outside any condition.
+
+    The trace plot is drawn with ``window.Plotly``, which only a mounted
+    ``rx.plotly`` loads. A run that shows no analysis chart, such as
+    Subthreshold Response, has no other component to load it.
+    """
+    from reflex_components_core.core.cond import Cond
+    from reflex_components_plotly.plotly import Plotly
+
+    from neuroclamp_ui.components.trace_display import trace_display
+
+    display = trace_display()
+    conditional = [
+        plot
+        for cond in _find_components(display, Cond)
+        for plot in _find_components(cond, Plotly)
+    ]
+
+    assert len(_find_components(display, Plotly)) > len(conditional)
+
+
 def test_every_analysis_plot_hides_the_share_button():
     """Each analysis-sidebar plot gets the shared config with Share hidden.
 

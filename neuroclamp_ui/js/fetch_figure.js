@@ -43,14 +43,15 @@ setTimeout(async function () {
     //    This is a single render frame, so 2 s is generous.
     //
     // 2. window.Plotly is defined.  react-plotly.js is lazy-loaded
-    //    (ClientSide dynamic import) when the first <Plot> component mounts,
-    //    which happens concurrently with this fetch on the first simulation
-    //    run.  The module statically imports the full ~10 MB
-    //    plotly.js/dist/plotly bundle, which sets window.Plotly once it has
-    //    downloaded and evaluated; under the dev server that routinely takes
-    //    several seconds.  If we call Plotly.react before then, it throws
-    //    ReferenceError and the plot stays blank until the next run, so this
-    //    wait gets a much larger budget.
+    //    (ClientSide dynamic import) when the first <Plot> component mounts.
+    //    The hidden one in trace_display mounts with the page, so the load
+    //    starts then, but Run can be clicked before it finishes.  The module
+    //    statically imports the full plotly.js/dist/plotly bundle (several
+    //    MB), which sets window.Plotly once it has downloaded and evaluated;
+    //    under the dev server that routinely takes several seconds.  If we
+    //    call Plotly.react before then, it throws ReferenceError and the plot
+    //    stays blank until the next run, so this wait gets a much larger
+    //    budget.
     //
     // TODO: replace this poll with a proper signal once we have one — e.g.
     // a ResizeObserver on the mount div plus a Plotly-ready event.

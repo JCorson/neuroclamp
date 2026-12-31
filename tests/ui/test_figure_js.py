@@ -128,6 +128,18 @@ def test_sweep_highlight_js_reads_uniform_time_axis() -> None:
         assert token in sweep_js
 
 
+def test_sweep_highlight_js_targets_the_trace_plot_by_id() -> None:
+    """Sweep selection looks up the trace plot by id, not by Plotly's class.
+
+    The page holds other Plotly charts (the hidden one in ``trace_display``
+    and the analysis-sidebar charts), so a class selector could match one of
+    them instead.
+    """
+    sweep_js = _render_sweep_highlight_js(selected_sweep=-1)
+    assert "getElementById('ps-trace-plot')" in sweep_js
+    assert ".js-plotly-plot" not in sweep_js
+
+
 def test_fetch_figure_js_passes_plot_config_to_plotly() -> None:
     """The main trace plot gets the shared Plotly config, Share button hidden.
 

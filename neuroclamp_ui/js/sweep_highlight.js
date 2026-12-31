@@ -7,7 +7,7 @@
   if (S._initTimer) { clearTimeout(S._initTimer); S._initTimer = null; }
 
   function setup(retries) {
-    var gd = document.querySelector('.js-plotly-plot');
+    var gd = document.getElementById('ps-trace-plot');
     // Plotly may not have rendered yet; retry up to 10 times (1 s total).
     if (!gd || !gd.data || !gd.data.length) {
       if (retries > 0) {
@@ -277,7 +277,8 @@
 
     function onKeydown(evt) {
       if (S.nSweeps <= 1) return;
-      if (!document.querySelector('.js-plotly-plot')) return;
+      // Plotly.purge clears gd.data but leaves these listeners attached.
+      if (!gd.data || !gd.data.length) return;
       if (evt.key === 'Escape') {
         _deselect();
       } else if (evt.key === 'ArrowUp') {

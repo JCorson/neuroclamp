@@ -2,11 +2,11 @@
 
 Checks that the app works end to end, not just that it serves pages: the
 browser connects to the Reflex backend, a simulation runs and its trace plot
-renders (which exercises the figure-fetch API), Export CSV returns a CSV
-(which exercises the export API), and on a multi-sweep protocol hovering the
-plot shows the compact hover readout beside the cursor. Both APIs are reached
-through the app's configured backend URL, so a wrong ``REFLEX_API_URL`` fails
-here.
+renders (which exercises the figure-fetch API) even though that run shows no
+analysis chart, Export CSV returns a CSV (which exercises the export API), and
+on a multi-sweep protocol hovering the plot shows the compact hover readout
+beside the cursor. Both APIs are reached through the app's configured backend
+URL, so a wrong ``REFLEX_API_URL`` fails here.
 
 CI runs this against the Docker image and against ``neuroclamp ui`` started
 from the built wheel; it works against any running app.
@@ -108,6 +108,34 @@ def _connect(page: Page) -> None:
     print(f"ok: page loaded and connected to {socket.value.url}")
 
 
+def _select_protocol_preset(page: Page, name: str) -> None:
+    """Choose a protocol preset and wait for the Experiment panel to show it.
+
+    Retries the selection, because one that lands before the socket.io
+    handshake completes is dropped.
+
+    Args:
+        page: The Playwright page driving the app.
+        name: The exact preset label to select.
+
+    Raises:
+        SmokeTestError: If the dropdown never shows ``name``.
+    """
+    combo = page.locator("#ps-protocol-panel").get_by_role("combobox").first
+    for _ in range(3):
+        combo.click()
+        page.get_by_role("option", name=name, exact=True).click()
+        try:
+            combo.filter(has_text=name).wait_for(state="visible", timeout=5_000)
+        except PlaywrightTimeout:
+            continue
+        return
+    raise SmokeTestError(
+        f"selected the {name} preset, but the dropdown shows "
+        f"{combo.inner_text().strip()!r}"
+    )
+
+
 def _run_simulation(page: Page) -> None:
     """Click Run and wait for the trace plot to show simulated data.
 
@@ -180,8 +208,7 @@ def _check_hover_readout(page: Page) -> None:
         SmokeTestError: If the readout does not appear, has the wrong rows,
             covers the cursor, or does not hide.
     """
-    page.locator("#ps-protocol-panel").get_by_role("combobox").first.click()
-    page.get_by_role("option", name="I-V Curve", exact=True).click()
+    _select_protocol_preset(page, "I-V Curve")
     page.get_by_role("button", name="Run", exact=True).first.click()
     try:
         page.wait_for_function(_MULTI_SWEEP_RENDERED, timeout=60_000)
@@ -234,6 +261,9 @@ def main() -> int:
         page = browser.new_page()
         try:
             _connect(page)
+            # The first run must show no analysis chart: those charts load
+            # plotly.js too, so they would hide a trace plot that does not.
+            _select_protocol_preset(page, "Subthreshold Response")
             _run_simulation(page)
             _export_csv(page)
             _check_hover_readout(page)
