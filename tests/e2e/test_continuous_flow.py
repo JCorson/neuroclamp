@@ -1,7 +1,8 @@
 """E2E tests for the continuous loop: its pacing, and when it ends."""
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from types import SimpleNamespace
 from typing import Any
 
 import httpx2
@@ -9,8 +10,8 @@ import pytest
 import reflex as rx
 from reflex.utils.token_manager import LocalTokenManager
 
-from neuroclamp.constants import ACTION_POTENTIAL, SQUID_GIANT_AXON
-from neuroclamp_ui.api import traces
+from neuroclamp.constants import ACTION_POTENTIAL, CORTICAL_PYRAMIDAL, SQUID_GIANT_AXON
+from neuroclamp_ui.api import exports, traces
 from neuroclamp_ui.state import SimulationState, simulation
 from tests.e2e.conftest import BackgroundSelf, StateTree, patch_get_state
 
@@ -162,12 +163,52 @@ async def test_loop_ends_when_its_page_is_gone(
     assert not tree.sim.continuous_loop_running
 
 
-async def test_page_load_ends_the_loop(tree: StateTree) -> None:
+async def _connect(tree: StateTree, page_id: float) -> None:
+    """Run the page-load handlers, as each connection of a page does.
+
+    Args:
+        tree: State tree to run in.
+        page_id: What the browser gives as the page's id.
+    """
+    if tree.sim.initialize_new_page(page_id) is not None:
+        [_ async for _ in tree.sim.initialize_defaults()]
+
+
+async def test_reconnect_keeps_the_loop_and_the_settings(tree: StateTree) -> None:
+    """A page whose connection returns goes on with its neuron and protocol."""
+    await _connect(tree, 1.0)
+    [_ async for _ in tree.neuron.load_neuron_preset(CORTICAL_PYRAMIDAL)]
+    loop = _start(tree)
+    await _step(loop)
+
+    await _connect(tree, 1.0)
+    assert tree.sim.continuous_active
+    assert tree.neuron.active_neuron_type == CORTICAL_PYRAMIDAL
+    first = tree.sim.sim_token
+    await _fetch(first)
+    await _step(loop)
+    assert tree.sim.sim_token != first
+    tree.sim.toggle_continuous_mode()
+    await _fetch(tree.sim.sim_token)
+    await _finish(loop)
+
+
+async def test_reconnect_after_reset_keeps_the_settings(tree: StateTree) -> None:
+    """Reset does not make a later reconnect look like a new page."""
+    await _connect(tree, 1.0)
+    [_ async for _ in tree.neuron.load_neuron_preset(CORTICAL_PYRAMIDAL)]
+    [_ async for _ in tree.sim.reset_to_defaults()]
+    await _connect(tree, 1.0)
+    assert tree.neuron.active_neuron_type == CORTICAL_PYRAMIDAL
+
+
+async def test_reload_ends_the_loop(tree: StateTree) -> None:
     """A reloaded page is idle at once, and the old loop sends it nothing."""
+    await _connect(tree, 1.0)
     loop = _start(tree)
     await _step(loop)
     token = tree.sim.sim_token
-    [_ async for _ in tree.sim.initialize_defaults()]
+    await _connect(tree, 2.0)
     assert not tree.sim.continuous_mode
     assert not tree.sim.continuous_loop_running
 
@@ -209,3 +250,168 @@ async def test_continuous_leaves_other_sessions_figures(tree: StateTree) -> None
     assert await _fetch("other") == 200
     tree.sim.toggle_continuous_mode()
     await _finish(loop)
+
+
+async def test_restart_survives_the_old_loops_cleanup(tree: StateTree) -> None:
+    """Continuous clicked while the old loop is ending is not turned off by it."""
+    old = _start(tree)
+    await _step(old)
+    tree.sim.toggle_continuous_mode()
+    new = _start(tree)
+    await _fetch(tree.sim.sim_token)
+    assert await _finish(old) == []
+    await _step(new)
+    assert tree.sim.continuous_active
+    tree.sim.toggle_continuous_mode()
+    await _fetch(tree.sim.sim_token)
+    await _finish(new)
+
+
+async def test_restart_stopped_before_it_starts_leaves_the_page_idle(
+    tree: StateTree,
+) -> None:
+    """Stop, Continuous, Stop in quick succession ends with Run available."""
+    old = _start(tree)
+    await _step(old)
+    tree.sim.toggle_continuous_mode()
+    new = _start(tree)
+    tree.sim.toggle_continuous_mode()
+    assert await _finish(new) == []
+    await _fetch(tree.sim.sim_token)
+    await _finish(old)
+    assert not tree.sim.continuous_mode
+    assert not tree.sim.continuous_loop_running
+
+
+async def test_reload_during_a_simulation_discards_its_result(
+    tree: StateTree, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sweep that finishes after the page was reloaded is not shown.
+
+    Args:
+        tree: State tree to run in.
+        monkeypatch: Pytest's patching fixture.
+    """
+    put = traces.put
+
+    def put_as_page_reloads(*args: Any, **kwargs: Any) -> None:
+        """Store the figure, with another loop taking over at that moment.
+
+        Args:
+            *args: Arguments of ``traces.put``.
+            **kwargs: Keyword arguments of ``traces.put``.
+        """
+        put(*args, **kwargs)
+        tree.sim._cont_run_id = "another loop"
+
+    monkeypatch.setattr(traces, "put", put_as_page_reloads)
+    assert await _finish(_start(tree)) == []
+    assert tree.sim._current_sweeps == []
+    assert tree.sim.sim_token == ""
+
+
+async def test_simulation_error_is_shown_and_ends_the_loop(
+    tree: StateTree, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A simulation that raises shows its message and leaves the page idle."""
+
+    def fail() -> None:
+        """Raise as a rejected simulation does."""
+        raise ValueError("bad stimulus")
+
+    monkeypatch.setattr(simulation, "_continuous_run", lambda *_: fail)
+    await _finish(_start(tree))
+    assert tree.sim.error_message == "bad stimulus"
+    assert not tree.sim.continuous_mode
+    assert not tree.sim.continuous_loop_running
+
+
+async def _run(tree: StateTree) -> str:
+    """Click Run.
+
+    Args:
+        tree: State tree to run in.
+
+    Returns:
+        The token of the stored figure.
+    """
+    [_ async for _ in SimulationState.run_simulation.fn(BackgroundSelf(tree.sim))]
+    return tree.sim.sim_token
+
+
+async def _continuous(tree: StateTree) -> str:
+    """Click Continuous and stop after one figure.
+
+    Args:
+        tree: State tree to run in.
+
+    Returns:
+        The token of the stored figure.
+    """
+    loop = _start(tree)
+    await _step(loop)
+    tree.sim.toggle_continuous_mode()
+    traces._STORE[tree.sim.sim_token].fetched.set()
+    await _finish(loop)
+    return tree.sim.sim_token
+
+
+async def _store_trace(tree: StateTree) -> str:
+    """Click Store on the shown result.
+
+    Args:
+        tree: State tree to run in.
+
+    Returns:
+        The token of the stored traces.
+    """
+    tree.sim.store_trace()
+    return list(traces._STORE)[-1]
+
+
+async def _export(tree: StateTree) -> str:
+    """Click Export CSV on the shown result.
+
+    Args:
+        tree: State tree to run in.
+
+    Returns:
+        The token of the stored export.
+    """
+    [_ async for _ in SimulationState.export_csv.fn(BackgroundSelf(tree.sim))]
+    return list(exports._STORE)[-1]
+
+
+@pytest.mark.parametrize("action", [_run, _continuous, _store_trace, _export])
+async def test_other_pages_do_not_evict_what_a_page_stored(
+    tree: StateTree,
+    monkeypatch: pytest.MonkeyPatch,
+    action: Callable[[StateTree], Awaitable[str]],
+) -> None:
+    """What one page stores outlasts any number of the same action on another.
+
+    Args:
+        tree: State tree to run in.
+        monkeypatch: Pytest's patching fixture.
+        action: What both pages do; returns the token it stored.
+    """
+
+    def act_as(client_token: str) -> None:
+        """Let the handlers run in the session *client_token*.
+
+        Args:
+            client_token: The session's client token.
+        """
+        session = SimpleNamespace(client_token=client_token)
+        router = SimpleNamespace(session=session)
+        monkeypatch.setattr(SimulationState, "router", router)
+
+    store = exports._STORE if action is _export else traces._STORE
+    exports._STORE.clear()
+    await _run(tree)
+    act_as("page A")
+    mine = await action(tree)
+    act_as("page B")
+    for _ in range(traces._MAX_PER_SESSION + 1):
+        assert await action(tree) != mine
+    assert mine in store

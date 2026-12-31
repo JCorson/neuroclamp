@@ -83,6 +83,8 @@ listed under **Changed** or **Removed**.
   another page's plot blank or its download missing.
 - **App:** continuous mode ends when its page is reloaded, and within seconds of its
   page being closed. It used to keep running on the server.
+- **App:** a brief loss of connection no longer resets the neuron and protocol to
+  the defaults.
 
 ## [0.3.0] - 2026-12-24
 

@@ -92,6 +92,10 @@ _MT_DEBOUNCE_S: float = 0.3
 #: returns within it does not.
 _FETCH_TIMEOUT_S: float = 5.0
 
+#: JS expression that identifies the document in the browser: the time it was
+#: created.  A reload changes it; a dropped connection that returns does not.
+_PAGE_ID_JS: str = "performance.timeOrigin"
+
 
 _TIMING_PARAMS: list[tuple[str, str]] = [
     ("pre_stimulus_duration", "pre_stimulus_duration_ms"),
@@ -255,6 +259,7 @@ class SimulationState(rx.State):
     # Identifies the loop that owns the two flags above.  A loop whose id is no
     # longer here has been replaced, and exits without touching them.
     _cont_run_id: str = ""
+    _page_id: float = 0.0  # The page last initialized (see _PAGE_ID_JS)
 
     # Terminal neuron state carried between continuous loop iterations.
     # Prefixed with _ by convention; still full Reflex state vars.
@@ -335,8 +340,37 @@ class SimulationState(rx.State):
         self._cont_has_state = False
         self.selected_sweep = -1
 
+    def handle_page_load(self) -> Any:
+        """Ask the browser which page it shows, to tell a load from a reconnect.
+
+        Reflex runs a page's ``on_load`` each time its websocket connects, so
+        also when a dropped connection returns.
+
+        Returns:
+            An event that passes the page's id to :meth:`initialize_new_page`.
+        """
+        return rx.call_script(_PAGE_ID_JS, callback=SimulationState.initialize_new_page)
+
+    def initialize_new_page(self, page_id: float) -> Any:
+        """Initialize the session unless it already did so for this page.
+
+        A page that only reconnected keeps its neuron, protocol and continuous
+        run.
+
+        Args:
+            page_id: The browser's value of :data:`_PAGE_ID_JS`.
+
+        Returns:
+            :meth:`initialize_defaults` for a new or reloaded page, else
+            ``None``.
+        """
+        if page_id == self._page_id:
+            return None
+        self._page_id = page_id
+        return SimulationState.initialize_defaults
+
     async def initialize_defaults(self) -> AsyncGenerator[Any, None]:
-        """Apply the default neuron and protocol presets on app startup or reset.
+        """Apply the default neuron and protocol presets to a newly loaded page.
 
         Reflex class-level defaults set ``active_neuron_type`` and the scalar
         neuron fields independently, so the displayed preset can be out of sync
@@ -348,9 +382,9 @@ class SimulationState(rx.State):
         defaults, then yields :meth:`run_membrane_test` to populate the passive
         properties panel.
 
-        A page load also ends the session's continuous mode: a reloaded page
-        keeps its session, and would otherwise come back with the loop of the
-        old page still running on the default presets.
+        Continuous mode ends: a reloaded page keeps its session, and would
+        otherwise come back with the loop of the old page still running on the
+        default presets.
 
         Idempotent: safe to call repeatedly.
         """
@@ -389,7 +423,9 @@ class SimulationState(rx.State):
         proto_st = await self.get_state(ProtocolState)
         protocol_preset = proto_st.active_protocol_preset
 
+        page_id = self._page_id
         self.reset()
+        self._page_id = page_id  # The browser still shows the same page.
         neuron_st.reset()
         proto_st.reset()
         vis_st = await self.get_state(VisibilityState)
@@ -760,6 +796,8 @@ class SimulationState(rx.State):
             self.continuous_mode = False
         else:
             self.continuous_mode = True
+            # A loop that is still ending must not turn the mode off again.
+            self._cont_run_id = ""
             # Returning an event from a sync handler chains it: Reflex will
             # dispatch run_continuous immediately after toggle_continuous_mode
             # completes, without requiring this handler to be async.
@@ -824,7 +862,7 @@ class SimulationState(rx.State):
         of the next iteration.
 
         The next iteration starts once the browser has requested the figure of
-        this one, so the loop runs no faster than the connection can carry.
+        this one, so no figure is made that the browser does not ask for.
         When no request comes within :data:`_FETCH_TIMEOUT_S`, the loop ends if
         the page is gone and otherwise carries on with a new figure.
 
@@ -835,6 +873,10 @@ class SimulationState(rx.State):
         run_id = uuid.uuid4().hex
         async with self:
             if not self.continuous_mode:
+                # Stopped before it started.  Without another loop to do it,
+                # this one clears the flag a replaced loop left set.
+                if not self._cont_run_id:
+                    self.continuous_loop_running = False
                 return
             self._cont_run_id = run_id
             self.continuous_loop_running = True

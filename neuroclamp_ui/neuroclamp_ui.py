@@ -197,7 +197,7 @@ app.add_page(
     index,
     route="/",
     title="Patch Clamp Simulator",
-    on_load=SimulationState.initialize_defaults,
+    on_load=SimulationState.handle_page_load,
 )
 app.add_page(
     help_page,
