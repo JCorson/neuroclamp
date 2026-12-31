@@ -102,9 +102,9 @@ A value passes if it lies within two standard deviations of the paper's mean. Ev
 value for a preset comes from one paper, because papers differ in species, age and
 method. Keep in mind:
 
-- **Known deviations.** Some values are known to miss the range. They are reported
-  as `known_deviation` with the reason and the issue that tracks them, and as
-  `fail` if they get worse.
+- **Known deviations.** A preset's value may be known to miss the range. It is reported
+  as `known_deviation` with the reason and the issue that tracks it, and as
+  `fail` if it gets worse.
 - **Cell size.** Input resistance in MΩ and rheobase in pA depend on the size of the
   cell, which a preset only approximates. These are `informational`, not judged.
 - **Temperature.** The preset is simulated at the recording temperature, 31 °C for

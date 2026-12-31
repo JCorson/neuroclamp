@@ -49,6 +49,23 @@ listed under **Changed** or **Removed**.
   | Rheobase | 25.6 µA/cm² (77 pA) | 10.2 µA/cm² (714 pA) |
   | Half-width (at 31 °C) | 0.31 ms (0.57 ms) | 0.26 ms (0.45 ms) |
   | `area_cm2` | 3e-6 | 70e-6 |
+- **Breaking:** the Cortical Pyramidal Neuron preset has a realistic sag, resting
+  potential and cell size, compared with recordings by Kroon et al. (2019). It has
+  less Ih and more leak. It needs about twice the current per area to start firing,
+  and more total current because the cell is larger, so scripts that use fixed
+  currents with this preset give different results. Its Subthreshold Response
+  protocol now uses 0.5 µA/cm² instead of 0.3. The Hyperpolarization Steps analysis
+  now counts a rebound spike after the -5 µA/cm² step only, because the spikes after
+  weaker steps come later than the 50 ms it covers.
+
+  | At 37 °C | Before | Now |
+  | --- | --- | --- |
+  | Sag, 500 ms step of 7.5 mV (at 31 °C) | 60% (61%) | 24% (23%) |
+  | Resting potential (at 31 °C) | -70 mV (-69 mV) | -72 mV (-71 mV) |
+  | Time constant | 20 ms | 11.1 ms |
+  | Input resistance | 246 MΩ | 47 MΩ |
+  | Rheobase | 0.17 µA/cm² (3.3 pA) | 0.35 µA/cm² (60 pA) |
+  | `area_cm2` | 20e-6 | 170e-6 |
 
 ## [0.3.0] - 2026-12-24
 
