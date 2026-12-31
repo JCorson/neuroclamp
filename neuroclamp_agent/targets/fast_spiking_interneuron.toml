@@ -22,9 +22,6 @@ mean = -71.3
 sd = 3.1
 n = 7
 note = "The paper gives no number of cells next to this value; 7 is that of the experiment it is reported with."
-known_deviation.reason = "The split of the leak between g_NaL and g_KL puts rest at -63.7 mV, 1.4 mV above the range."
-known_deviation.limit = -63.6
-known_deviation.issue = "https://github.com/JCorson/neuroclamp/issues/570"
 
 [[target]]
 metric = "time_constant"
@@ -33,9 +30,6 @@ mean = 5.7
 sd = 1.1
 n = 23
 note = "Recorded without channel blockers. The preset's gated channels are almost closed at rest, so blocking them does not change its value."
-known_deviation.reason = "The preset's leak (g_NaL + g_KL) of 1.5 mS/cm² gives a time constant of 0.67 ms, about eight times too fast."
-known_deviation.limit = 0.66
-known_deviation.issue = "https://github.com/JCorson/neuroclamp/issues/570"
 
 [[target]]
 metric = "spike_threshold"
@@ -50,9 +44,6 @@ unit = "ms"
 mean = 0.34
 sd = 0.07
 n = 41
-known_deviation.reason = "The preset's gates slow with a Q10 of 3, so its spike of 0.31 ms at 37 °C widens to 0.57 ms at the recording temperature."
-known_deviation.limit = 0.58
-known_deviation.issue = "https://github.com/JCorson/neuroclamp/issues/571"
 
 [[target]]
 metric = "input_resistance"

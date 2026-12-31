@@ -323,7 +323,7 @@ def test_thalamic_relay_t_ref_is_mccormick_huguenard_recording_temp() -> None:
         # Passive properties are measured on the channel-blocked neuron, so
         # R_in = 1/(g_NaL+g_KL) and τ_m = C_m/(g_NaL+g_KL).
         (SQUID_GIANT_AXON, 2.5, 4.5, 2.5, 4.5),  # g_total=0.3  τ_m≈3.3 ms
-        (FAST_SPIKING_INTERNEURON, 0.4, 1.0, 0.4, 1.0),  # g_total=1.5  τ_m≈0.67 ms
+        (FAST_SPIKING_INTERNEURON, 4.5, 7.0, 4.5, 7.0),  # g_total=0.175 τ_m≈5.7 ms
         (CORTICAL_PYRAMIDAL, 17.0, 23.0, 17.0, 23.0),  # g_total=0.05 τ_m≈20 ms
         (PURKINJE, 18.0, 28.0, 18.0, 28.0),  # g_total=0.044 τ_m≈22.7 ms
         # DOPAMINERGIC post-#318 review: g_total = g_NaL + g_KL = 0.040 mS/cm²
@@ -673,11 +673,11 @@ def test_dopaminergic_t_ref_is_komendantov_recording_temp() -> None:
 # ---------------------------------------------------------------------------
 
 
-# Representative areas from the issue table (cm²).  Squid axon is intentionally
+# Representative areas (cm²).  Squid axon is intentionally
 # left as None because the HH52 preparation is reported per-area.
 _EXPECTED_AREAS_CM2: dict[str, float | None] = {
     SQUID_GIANT_AXON: None,
-    FAST_SPIKING_INTERNEURON: 3e-6,
+    FAST_SPIKING_INTERNEURON: 70e-6,
     CORTICAL_PYRAMIDAL: 20e-6,
     PURKINJE: 250e-6,
     DOPAMINERGIC: 50e-6,
@@ -695,7 +695,7 @@ _EXPECTED_AREAS_CM2: dict[str, float | None] = {
 def test_presets_have_expected_area_cm2(
     preset_name: str, expected_area: float | None
 ) -> None:
-    """Each preset carries the area_cm2 listed in the issue table."""
+    """Each preset carries its expected area_cm2."""
     neuron = NEURON_PRESETS[preset_name]()
     if expected_area is None:
         assert neuron.area_cm2 is None

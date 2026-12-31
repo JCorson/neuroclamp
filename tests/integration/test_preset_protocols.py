@@ -325,7 +325,7 @@ def test_frequency_response_preset(preset_name: str) -> None:
     The tuned chirp deliberately uses a small amplitude (0.25 µA/cm² by
     default) plus per-pacemaker hyperpolarizing-holding-current overrides so
     the response stays in the linear subthreshold regime — small-R_in cells
-    like the squid axon and FSI swing by only a few tenths of a mV, so the
+    like the squid axon swing by only a few tenths of a mV, so the
     threshold for "responding" is lenient here.  The companion test
     ``test_frequency_response_preset_yields_profile_for_every_neuron``
     (tests/integration/test_impedance_simulation.py) provides the stronger

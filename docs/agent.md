@@ -106,11 +106,11 @@ method. Keep in mind:
   as `known_deviation` with the reason and the issue that tracks them, and as
   `fail` if they get worse.
 - **Cell size.** Input resistance in MΩ and rheobase in pA depend on the size of the
-  cell, and the presets model small cells. These are `informational`, not judged.
+  cell, which a preset only approximates. These are `informational`, not judged.
 - **Temperature.** The preset is simulated at the recording temperature, 31 °C for
   both papers, because cooling slows the channels and widens the spikes. The other
   tools and the web app use the preset's own 37 °C, so they give other values: the
-  fast-spiking interneuron's half-width is 0.31 ms at 37 °C and 0.57 ms at 31 °C.
+  fast-spiking interneuron's half-width is 0.26 ms at 37 °C and 0.45 ms at 31 °C.
 
 ### Audit every preset
 
