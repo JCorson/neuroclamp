@@ -11,6 +11,7 @@ import reflex as rx
 from reflex.utils.token_manager import LocalTokenManager
 
 from neuroclamp.constants import ACTION_POTENTIAL, CORTICAL_PYRAMIDAL, SQUID_GIANT_AXON
+from neuroclamp_ui import presets
 from neuroclamp_ui.api import exports, traces
 from neuroclamp_ui.state import SimulationState, simulation
 from tests.e2e.conftest import BackgroundSelf, StateTree, patch_get_state
@@ -170,8 +171,24 @@ async def _connect(tree: StateTree, page_id: float) -> None:
         tree: State tree to run in.
         page_id: What the browser gives as the page's id.
     """
-    if tree.sim.initialize_new_page(page_id) is not None:
+    [_ async for _ in tree.sim.handle_page_load()]
+    if tree.sim.identify_page(page_id) is not None:
         [_ async for _ in tree.sim.initialize_defaults()]
+
+
+async def test_choice_made_while_the_page_loads_is_kept(tree: StateTree) -> None:
+    """A new page keeps what the user chose before the browser gave its id."""
+    [_ async for _ in tree.sim.handle_page_load()]
+    [_ async for _ in tree.neuron.load_neuron_preset(CORTICAL_PYRAMIDAL)]
+    assert tree.sim.identify_page(1.0) is None
+    assert tree.neuron.active_neuron_type == CORTICAL_PYRAMIDAL
+
+
+async def test_new_page_starts_on_the_default_presets(tree: StateTree) -> None:
+    """A first connection applies the default presets."""
+    [_ async for _ in tree.neuron.load_neuron_preset(CORTICAL_PYRAMIDAL)]
+    await _connect(tree, 1.0)
+    assert tree.neuron.active_neuron_type == presets.DEFAULT_NEURON_PRESET
 
 
 async def test_reconnect_keeps_the_loop_and_the_settings(tree: StateTree) -> None:

@@ -259,7 +259,7 @@ class SimulationState(rx.State):
     # Identifies the loop that owns the two flags above.  A loop whose id is no
     # longer here has been replaced, and exits without touching them.
     _cont_run_id: str = ""
-    _page_id: float = 0.0  # The page last initialized (see _PAGE_ID_JS)
+    _page_id: float = 0.0  # The page shown (see _PAGE_ID_JS); 0 before it is known
 
     # Terminal neuron state carried between continuous loop iterations.
     # Prefixed with _ by convention; still full Reflex state vars.
@@ -340,19 +340,26 @@ class SimulationState(rx.State):
         self._cont_has_state = False
         self.selected_sweep = -1
 
-    def handle_page_load(self) -> Any:
-        """Ask the browser which page it shows, to tell a load from a reconnect.
+    async def handle_page_load(self) -> AsyncGenerator[Any, None]:
+        """Initialize a new session, and ask the browser which page it shows.
 
         Reflex runs a page's ``on_load`` each time its websocket connects, so
-        also when a dropped connection returns.
+        also when a dropped connection returns.  Only the browser can tell that
+        from a reload.  A new session has nothing to keep, so it does not wait
+        for the answer, which on a slow connection could come after the user's
+        first clicks and undo them.
 
-        Returns:
-            An event that passes the page's id to :meth:`initialize_new_page`.
+        Yields:
+            The events of :meth:`initialize_defaults` for a new session, then
+            one that passes the page's id to :meth:`identify_page`.
         """
-        return rx.call_script(_PAGE_ID_JS, callback=SimulationState.initialize_new_page)
+        if not self._page_id:
+            async for event in self.initialize_defaults():
+                yield event
+        yield rx.call_script(_PAGE_ID_JS, callback=SimulationState.identify_page)
 
-    def initialize_new_page(self, page_id: float) -> Any:
-        """Initialize the session unless it already did so for this page.
+    def identify_page(self, page_id: float) -> Any:
+        """Record which page the session shows, and initialize it if reloaded.
 
         A page that only reconnected keeps its neuron, protocol and continuous
         run.
@@ -361,12 +368,12 @@ class SimulationState(rx.State):
             page_id: The browser's value of :data:`_PAGE_ID_JS`.
 
         Returns:
-            :meth:`initialize_defaults` for a new or reloaded page, else
-            ``None``.
+            :meth:`initialize_defaults` for a reloaded page, else ``None``.
         """
-        if page_id == self._page_id:
+        known, self._page_id = self._page_id, page_id
+        # Without a known page, handle_page_load has initialized the session.
+        if known in (0.0, page_id):
             return None
-        self._page_id = page_id
         return SimulationState.initialize_defaults
 
     async def initialize_defaults(self) -> AsyncGenerator[Any, None]:
