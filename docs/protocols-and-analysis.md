@@ -17,7 +17,7 @@ A simulation runs in one of two modes, identified by the constants
 ## Current-clamp protocols
 
 The available current-clamp protocol types are listed in
-`neuroclamp.CURRENT_PROTOCOLS`:
+`neuroclamp.constants.CURRENT_PROTOCOLS`:
 
 | Type | Record | Description |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ result = neuroclamp.simulate_current_clamp(neuron, protocol.stimulus[0])
 ## Voltage-clamp protocols
 
 The available voltage-clamp protocol types are listed in
-`neuroclamp.VOLTAGE_PROTOCOLS`:
+`neuroclamp.constants.VOLTAGE_PROTOCOLS`:
 
 | Type | Record | Description |
 | --- | --- | --- |
@@ -54,9 +54,11 @@ The available voltage-clamp protocol types are listed in
 | Inactivation | `InactivationProtocol` | A conditioning prepulse then a fixed test pulse, for steady-state inactivation (h-infinity). |
 
 The dispatcher is `build_voltage_protocol(protocol_type, ...)`, which also
-returns a protocol record. The
-steady-state-inactivation protocol type is named by
-`neuroclamp.INACTIVATION_PROTOCOL` (`"Inactivation"`).
+returns a protocol record.
+
+Each protocol type also has a constant in `neuroclamp.constants`, such as
+`STEP_PROTOCOL` (`"Step"`) and `INACTIVATION_PROTOCOL` (`"Inactivation"`), which
+can be used in place of the string.
 
 ## Protocol presets
 

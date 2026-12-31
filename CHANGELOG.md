@@ -25,6 +25,15 @@ listed under **Changed** or **Removed**.
 - **Agent tools:** `fit_parameters` searches for parameter values that bring a
   preset into its published ranges, changing only the parameters the agent
   chooses. It proposes values and does not change the preset.
+- `neuroclamp.constants` has a constant for the name of every protocol type:
+  `STEP_PROTOCOL`, `RAMP_PROTOCOL`, `PULSE_TRAIN_PROTOCOL`, `SINUSOIDAL_PROTOCOL`
+  and `NOISE_PROTOCOL` join `CHIRP_PROTOCOL` and `INACTIVATION_PROTOCOL`.
+
+### Changed
+
+- **Breaking:** `CHIRP_PROTOCOL`, `INACTIVATION_PROTOCOL`, `CURRENT_PROTOCOLS` and
+  `VOLTAGE_PROTOCOLS` are no longer exported from `neuroclamp`. Import them from
+  `neuroclamp.constants`.
 
 ## [0.3.0] - 2026-12-24
 

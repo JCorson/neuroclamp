@@ -9,9 +9,7 @@ import pytest
 
 from neuroclamp import (
     CURRENT_CLAMP,
-    CURRENT_PROTOCOLS,
     VOLTAGE_CLAMP,
-    VOLTAGE_PROTOCOLS,
     ChirpProtocol,
     ClampProtocol,
     CurrentPulseTrainProtocol,
@@ -28,12 +26,14 @@ from neuroclamp import (
 )
 from neuroclamp.constants import (
     CHIRP_PROTOCOL,
+    CURRENT_PROTOCOLS,
     INACTIVATION_PROTOCOL,
     NOISE_PROTOCOL,
     PULSE_TRAIN_PROTOCOL,
     RAMP_PROTOCOL,
     SINUSOIDAL_PROTOCOL,
     STEP_PROTOCOL,
+    VOLTAGE_PROTOCOLS,
 )
 
 FS = 10_000.0  # Hz; ms * 10 is the sample index
