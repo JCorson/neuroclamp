@@ -26,6 +26,7 @@ from neuroclamp.runs import ClampRun
 from neuroclamp.starting_point import starting_state
 from tests._crossings import upward_crossings
 from tests._stimuli import current_step
+from tests.agent_evals import _ground_truth as gt
 from tests.integration._ap_shape import assert_ap_shape
 
 # ---------------------------------------------------------------------------
@@ -219,6 +220,38 @@ def test_fs_low_spike_frequency_adaptation(fs_ap_shape_result) -> None:
         f"got mean_early={mean_early:.2f} ms, mean_late={mean_late:.2f} ms, "
         f"ratio={ratio:.2f}.  Reference: Erisir et al. (1999)."
     )
+
+
+@pytest.mark.parametrize("multiple", [1.1, 5.0])
+def test_fs_long_step_fires_to_the_end_without_adapting(
+    fs_neuron: Neuron, multiple: float
+) -> None:
+    """A 1 s step near and far above rheobase keeps a steady rate throughout.
+
+    Args:
+        fs_neuron: The preset.
+        multiple: Step amplitude as a multiple of the rheobase.
+    """
+    current = multiple * gt.rheobase(fs_neuron, 60.0)
+    run = gt.run_step(fs_neuron, current, duration=1000.0, post=0.0)
+
+    times = gt.spike_times(run)
+    isis = np.diff(times)
+    assert len(isis) >= 100
+    assert run.results["time"][0, -1] - times[-1] < 2.0 * isis.max()
+    assert np.mean(isis[-10:]) < 1.1 * np.mean(isis[:10])
+
+
+def test_fs_kv31_block_broadens_the_spike(fs_neuron: Neuron) -> None:
+    """Without Kv3.1 the spike is at least 15% wider.
+
+    Blocking Kv3 channels impairs spike repolarization in fast-spiking cells
+    (Erisir et al. 1999).
+    """
+    blocked = gt.preset_neuron(FAST_SPIKING_INTERNEURON, g_Kv31=0.0)
+
+    control_width = gt.half_width(fs_neuron, _FS_STEP_CURRENT)
+    assert gt.half_width(blocked, _FS_STEP_CURRENT) > 1.15 * control_width
 
 
 def test_fs_nav11_slow_inactivation_does_not_dominate_firing(
