@@ -26,7 +26,7 @@ PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
         "min_stimulus": 0.5,
         "max_stimulus": 0.5,
     },
-    # 2.5 µA/cm² evokes one AP about 13 ms into the step.  Steps of 12–25 ms
+    # 2.5 µA/cm² evokes one AP about 13 ms into the step.  Steps of 13–25 ms
     # evoke exactly one AP during the step; 30 ms evokes a second.
     ACTION_POTENTIAL: {
         "min_stimulus": 2.5,
@@ -140,7 +140,8 @@ def make_cortical_pyramidal() -> Neuron:
           Kroon et al. do not give the length of their steps, but average the
           last 200 ms of them.  Measured that way, sag at 31 °C is 21% for a
           500 ms step and 33% for a 1 s step.
-        - The cell has no stable rest at K_out of 4.3 mM or more.
+        - The cell has no stable rest at K_out above about 4.2 mM at 37 °C, or
+          3.95 mM at 31 °C.
 
     References:
         - Pospischil et al. (2008), Biol. Cybern. 99:427 (Traub-Miles Na)
