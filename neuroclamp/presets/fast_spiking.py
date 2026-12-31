@@ -18,7 +18,7 @@ from neuroclamp.neuron import Neuron
 
 PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
     # 15 µA/cm² is about 1.5× the rheobase (10 µA/cm²).  Steps of 3–6 ms evoke
-    # exactly one AP; 8 ms evokes a second.
+    # exactly one AP; 7 ms evokes a second.
     ACTION_POTENTIAL: {
         "min_stimulus": 15.0,
         "max_stimulus": 15.0,
@@ -62,18 +62,19 @@ def make_fast_spiking_interneuron() -> Neuron:
 
     IKv3.1 delayed rectifier:
         Kv3.1-type K⁺ channel (V₁/₂ = −12.4 mV, fast deactivation) carries
-        more than half of the K⁺ charge that repolarizes the AP.  It keeps the
-        AP narrow and prevents inter-spike Na⁺ channel inactivation
-        accumulation, which enables non-adapting high-frequency firing
-        (Erisir et al. 1999; Wang & Buzsáki 1996).  The Pospischil delayed
-        rectifier carries the rest.
+        about half of the K⁺ charge that repolarizes the AP, and the
+        Pospischil delayed rectifier carries the rest.  It keeps the AP
+        narrow: without it the half-width is about 20% larger.  In recorded
+        cells, blocking Kv3 channels also impairs high-frequency firing
+        (Erisir et al. 1999); this model still fires fast without Kv3.1,
+        because the Pospischil rectifier alone repolarizes it.
 
     Passive properties:
         g_NaL + g_KL = 0.175 mS/cm² gives τ_m ≈ 5.7 ms, and the split between
         them puts rest near −73 mV at 37 °C and −72 mV at 31 °C.  The area
         lumps soma and dendrites into one compartment: the τ_m and input
         resistance recorded by Goldberg et al. (2008) imply C ≈ 70 pF, or
-        70e-6 cm² at 1 µF/cm².  R_in ≈ 78 MΩ.
+        70e-6 cm² at 1 µF/cm².  R_in ≈ 78 MΩ (82 MΩ from the leak alone).
 
     AP shape and firing at 15 µA/cm² and 37 °C:
         - AP peak: ~+35 mV  (band +10 to +40 mV)
@@ -82,7 +83,8 @@ def make_fast_spiking_interneuron() -> Neuron:
         - AHP depth: ~−81 mV  (deeper than recorded, see below)
 
     Known limitation:
-        The AHP is deeper than the −60 to −78 mV of recorded FS cells.  K⁺
+        The AHP is too deep: its trough is about 40 mV below the spike
+        threshold, against 18.7 ± 8.7 mV (SD) in Goldberg et al. (2008).  K⁺
         conductance strong enough to keep the AP narrow pulls the membrane
         close to E_K, and the leak is too small to oppose it.  The
         single-compartment FS model of Golomb et al. (2007) has the same
@@ -93,7 +95,7 @@ def make_fast_spiking_interneuron() -> Neuron:
 
     References:
         - Erisir et al. (1999), J. Neurophysiol. 82:2476 (Kv3.1 kinetics)
-        - Goldberg et al. (2008), Neuron 58:387 (passive properties, half-width)
+        - Goldberg et al. (2008), Neuron 58:387 (passive properties, half-width, AHP)
         - Golomb et al. (2007), PLoS Comput. Biol. 3:e156 (FS model, AHP)
         - Pospischil et al. (2008), Biol. Cybern. 99:427 (Traub-Miles Na/K)
         - Kawaguchi (1995), J. Neurosci. 15:2638 (FS phenotype)

@@ -55,9 +55,9 @@ high-frequency trains (roughly 100-500 Hz) with a narrow action potential
 (half-width around 0.26 ms at 37 °C). The membrane time constant (5.7 ms) and
 input resistance (about 78 MΩ) follow recordings by
 [Goldberg et al. (2008)](https://doi.org/10.1016/j.neuron.2008.03.003); the area of
-70e-6 cm² stands for the soma and dendrites together. The afterhyperpolarization,
-near -81 mV, is deeper than in recorded cells (-60 to -78 mV), a known limitation of
-the single compartment
+70e-6 cm² stands for the soma and dendrites together. The afterhyperpolarization is
+too deep, a known limitation of the single compartment: its trough, near -81 mV, is
+about 40 mV below the spike threshold, against 19 ± 9 mV in the same recordings
 ([#50](https://github.com/JCorson/neuroclamp/issues/50)).
 
 ### Cortical Pyramidal Neuron
