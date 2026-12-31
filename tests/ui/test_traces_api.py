@@ -1,7 +1,9 @@
 """Tests for the side-channel figure store (neuroclamp_ui/api/traces.py)."""
 
+import asyncio
 import base64
 import json
+import time
 
 import numpy as np
 import pytest
@@ -9,6 +11,7 @@ import pytest
 pytest.importorskip("plotly")
 pytest.importorskip("starlette")
 
+import httpx2  # noqa: E402
 import plotly.graph_objects as go  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
@@ -470,3 +473,37 @@ def test_put_traces_shares_the_session_bound_with_figures() -> None:
         put(f"fig{i}", _make_fig(), session="s")
     assert "first" not in traces._STORE
     assert len(traces._STORE) == traces._MAX_PER_SESSION
+
+
+# ---------------------------------------------------------------------------
+# wait_fetched
+# ---------------------------------------------------------------------------
+
+
+async def test_wait_fetched_returns_once_the_figure_is_requested() -> None:
+    """The wait ends when a browser requests the figure, not before."""
+    put("tok-wait", _make_fig(), session="s")
+    waiting = asyncio.create_task(traces.wait_fetched("tok-wait", 30.0))
+    _, pending = await asyncio.wait({waiting}, timeout=0.05)
+    assert pending
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(starlette_app), base_url="http://test"
+    ) as client:
+        assert (await client.get("/api/figure/tok-wait")).status_code == 200
+    assert await asyncio.wait_for(waiting, 10.0) is True
+
+
+@pytest.mark.parametrize("stored", [True, False], ids=["unfetched", "evicted"])
+async def test_wait_fetched_takes_the_timeout_when_no_request_comes(
+    stored: bool,
+) -> None:
+    """Without a request the wait lasts the timeout, even for an evicted token.
+
+    Args:
+        stored: Whether the token is still in the store.
+    """
+    if stored:
+        put("tok-lost", _make_fig(), session="s")
+    start = time.monotonic()
+    assert await traces.wait_fetched("tok-lost", 0.05) is False
+    assert time.monotonic() - start >= 0.04

@@ -1464,7 +1464,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.5.1" },
     { name = "platformdirs", marker = "extra == 'ui'", specifier = ">=4" },
     { name = "plotly", marker = "extra == 'ui'", specifier = ">=6.9.0" },
-    { name = "reflex", extras = ["pydantic"], marker = "extra == 'ui'", specifier = ">=0.12.0" },
+    { name = "reflex", extras = ["pydantic"], marker = "extra == 'ui'", specifier = ">=0.12.1" },
     { name = "scipy", specifier = ">=1.18.0" },
 ]
 provides-extras = ["ui", "agent"]

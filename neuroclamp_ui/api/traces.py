@@ -26,8 +26,10 @@ Deployment constraints:
   would need a per-session auth cookie gate in ``_handle_figure``.
 """
 
+import asyncio
 import base64
 import json
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -41,7 +43,21 @@ from neuroclamp_ui.api._store import SessionStore
 
 _MAX_PER_SESSION = 4
 
-_STORE: SessionStore[bytes] = SessionStore(max_per_session=_MAX_PER_SESSION)
+
+@dataclass(frozen=True)
+class _Figure:
+    """A stored payload.
+
+    Attributes:
+        payload: The encoded JSON document.
+        fetched: Set once a browser has requested the payload.
+    """
+
+    payload: bytes
+    fetched: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+_STORE: SessionStore[_Figure] = SessionStore(max_per_session=_MAX_PER_SESSION)
 
 
 class _SinglePassEncoder(PlotlyJSONEncoder):
@@ -152,7 +168,7 @@ def _store(token: str, payload: bytes, session: str) -> None:
         payload: The encoded JSON document.
         session: Client token of the session that will fetch it.
     """
-    _STORE.put(token, payload, session=session, size=len(payload))
+    _STORE.put(token, _Figure(payload), session=session, size=len(payload))
 
 
 def put(token: str, fig: dict[str, Any], *, session: str) -> None:
@@ -196,7 +212,33 @@ def get_bytes(token: str) -> bytes:
     Raises:
         KeyError: When *token* is not present in the store.
     """
-    return _STORE[token]
+    return _STORE[token].payload
+
+
+async def wait_fetched(token: str, timeout_s: float) -> bool:
+    """Wait until a browser requests the payload stored under *token*.
+
+    Must run on the event loop that serves :data:`starlette_app`, because
+    ``asyncio.Event`` is not thread-safe.  An evicted token can no longer be
+    fetched, but still takes the whole timeout, so a caller that paces itself
+    with this function never runs unpaced.
+
+    Args:
+        token: Token previously passed to :func:`put` or :func:`put_traces`.
+        timeout_s: How long to wait, in seconds.
+
+    Returns:
+        Whether the payload was requested before the timeout.
+    """
+    entry = _STORE.get(token)
+    if entry is None:
+        await asyncio.sleep(timeout_s)
+        return False
+    try:
+        await asyncio.wait_for(entry.fetched.wait(), timeout_s)
+    except TimeoutError:
+        return False
+    return True
 
 
 async def _handle_figure(request: Request) -> Response:
@@ -210,10 +252,11 @@ async def _handle_figure(request: Request) -> Response:
     """
     token = request.path_params["token"]
     try:
-        data = get_bytes(token)
+        figure = _STORE[token]
     except KeyError:
         return Response(content=b"figure token not found", status_code=404)
-    return Response(content=data, media_type="application/json")
+    figure.fetched.set()
+    return Response(content=figure.payload, media_type="application/json")
 
 
 #: Starlette sub-application to mount via ``rx.App(api_transformer=...)``.

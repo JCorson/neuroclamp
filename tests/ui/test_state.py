@@ -1031,6 +1031,16 @@ def test_toggle_continuous_mode_sets_continuous_mode_true() -> None:
     assert s.continuous_mode is True
 
 
+def test_toggle_continuous_mode_restarts_while_the_old_loop_ends() -> None:
+    """Continuous clicked right after Stop starts again, though a loop still runs."""
+    s = _make_state()
+    s.continuous_mode = True
+    s.continuous_loop_running = True
+    s.toggle_continuous_mode()
+    assert s.toggle_continuous_mode() is SimulationState.run_continuous
+    assert s.continuous_mode is True
+
+
 def test_toggle_continuous_mode_clears_continuous_mode_when_running() -> None:
     """toggle_continuous_mode disables continuous_mode when the loop is running."""
     s = _make_state()
