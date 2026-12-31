@@ -3,10 +3,11 @@
 Checks that the app works end to end, not just that it serves pages: the
 browser connects to the Reflex backend, a simulation runs and its trace plot
 renders (which exercises the figure-fetch API) even though that run shows no
-analysis chart, Export CSV returns a CSV (which exercises the export API), and
-on a multi-sweep protocol hovering the plot shows the compact hover readout
-beside the cursor. Both APIs are reached through the app's configured backend
-URL, so a wrong ``REFLEX_API_URL`` fails here.
+analysis chart, Export CSV returns a CSV (which exercises the export API), on a
+multi-sweep protocol hovering the plot shows the compact hover readout beside
+the cursor, and continuous mode keeps drawing over a slow connection while
+another page runs a simulation. Both APIs are reached through the app's
+configured backend URL, so a wrong ``REFLEX_API_URL`` fails here.
 
 CI runs this against the Docker image and against ``neuroclamp ui`` started
 from the built wheel; it works against any running app.
@@ -23,7 +24,7 @@ check.
 import os
 import sys
 
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Browser, Page, Response, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 BASE_URL = os.environ.get("NEUROCLAMP_URL", "http://localhost:3000")
@@ -78,6 +79,18 @@ _RESPONSE_CENTER = (
 
 #: Id of the multi-sweep hover readout box (``constants.HOVER_READOUT_ID``).
 _READOUT = "#ps-hover-readout"
+
+#: Script that holds back each figure request by 150 ms, as a slow connection
+#: would. It runs in the page because a delay in a Playwright route handler
+#: would block this script too.
+_DELAY_FIGURE_FETCH = """
+const realFetch = window.fetch;
+window.fetch = async (...args) => {
+  const url = args[0] instanceof Request ? args[0].url : String(args[0]);
+  if (url.includes("/api/figure/")) await new Promise((r) => setTimeout(r, 150));
+  return realFetch(...args);
+};
+"""
 
 
 class SmokeTestError(Exception):
@@ -249,6 +262,60 @@ def _check_hover_readout(page: Page) -> None:
     print(f"ok: hover readout listed {target['sweeps']} sweeps beside the cursor")
 
 
+def _is_figure(response: Response) -> bool:
+    """Return whether *response* answers a figure request.
+
+    Args:
+        response: A response the page received.
+
+    Returns:
+        True for a response of the figure API.
+    """
+    return "/api/figure/" in response.url
+
+
+def _check_continuous(browser: Browser) -> None:
+    """Run continuous mode on a slow page while another page runs a simulation.
+
+    Each page has its own session. The slow page must draw and keep getting new
+    figures, the other page must draw its run, and every figure that either one
+    requests must still be there.
+
+    Args:
+        browser: The browser to open the pages in.
+
+    Raises:
+        SmokeTestError: If a page does not draw, the figures stop coming, a
+            figure request fails, or Stop does not end the run.
+    """
+    slow, other = browser.new_page(), browser.new_page()
+    slow.add_init_script(_DELAY_FIGURE_FETCH)
+    failed: list[int] = []
+    for page in (slow, other):
+        page.on(
+            "response",
+            lambda r: failed.append(r.status) if _is_figure(r) and not r.ok else None,
+        )
+        _connect(page)
+        _select_protocol_preset(page, "Subthreshold Response")
+    slow.get_by_role("button", name="Continuous", exact=True).click()
+    try:
+        slow.wait_for_function(_TRACE_HAS_DATA, timeout=20_000)
+        _run_simulation(other)
+        for _ in range(3):
+            slow.wait_for_event("response", _is_figure, timeout=10_000)
+        slow.get_by_role("button", name="Stop", exact=True).click()
+        slow.locator("button:enabled", has_text="Run").first.wait_for(timeout=10_000)
+    except PlaywrightTimeout as exc:
+        raise SmokeTestError(
+            "continuous mode did not draw, keep updating and stop; plot state: "
+            f"{slow.evaluate(_DESCRIBE_PLOT)}"
+        ) from exc
+    if failed:
+        raise SmokeTestError(f"figure requests returned HTTP {failed}")
+    print("ok: continuous mode kept drawing while another page ran a simulation")
+
+
 def main() -> int:
     """Run every smoke-test check against ``BASE_URL``.
 
@@ -267,6 +334,7 @@ def main() -> int:
             _run_simulation(page)
             _export_csv(page)
             _check_hover_readout(page)
+            _check_continuous(browser)
         except SmokeTestError as exc:
             print(f"FAILED: {exc}", file=sys.stderr)
             return 1

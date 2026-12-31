@@ -75,6 +75,14 @@ listed under **Changed** or **Removed**.
   sweep, a run in continuous mode, or any run with the analysis panel collapsed.
 - **App:** the arrow keys scroll the page again after a multi-sweep plot is cleared,
   for example by choosing another preset, instead of causing an error.
+- **App:** continuous mode draws on slow connections, where the plot could stay
+  blank. It now makes each new trace only once the browser has asked for the last
+  one.
+- **App:** runs and CSV exports no longer fail because of other open pages. A page
+  in continuous mode, or several pages running or exporting at once, could leave
+  another page's plot blank or its download missing.
+- **App:** continuous mode ends when its page is reloaded, and within seconds of its
+  page being closed. It used to keep running on the server.
 
 ## [0.3.0] - 2026-12-24
 
