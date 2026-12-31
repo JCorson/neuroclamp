@@ -122,6 +122,7 @@ def test_spike_is_measured_as_on_the_raw_trace() -> None:
     assert _value(CORTICAL_PYRAMIDAL, "spike_threshold") == pytest.approx(
         threshold, abs=1.0
     )
+    # Each edge read off the trace can be one 0.025 ms sample away.
     assert _value(CORTICAL_PYRAMIDAL, "half_width") == pytest.approx(
         time[wide[-1]] - time[wide[0]], abs=0.06
     )

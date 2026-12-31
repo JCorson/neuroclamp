@@ -138,7 +138,7 @@ def make_nav12_channel(g_max: float) -> IonChannel:
     kinetics (gates ``m`` power 3 and ``h`` power 1, VT = −56.2 mV) with a
     Fleidervish-style slow voltage-dependent inactivation gate ``sNa12``
     (V½ = −50 mV, slope 8 mV, inverted Boltzmann; τ_scale = 200 ms /
-    τ_floor = 20 ms).  At V = −70 mV (cortical rest) sNa12_inf ≈ 0.92; at
+    τ_floor = 20 ms).  At V = −70 mV (near cortical rest) sNa12_inf ≈ 0.92; at
     V = −15 mV sNa12_inf ≈ 0.01.  The slow gate provides the
     depolarization-block escape route required by cortical/CA1 presets
     (#327, #328) and matches Fleidervish & Gutnick's native cortical
