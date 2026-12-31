@@ -74,17 +74,17 @@ def test_rheobase_matches_a_bisection(preset: str, highest: float) -> None:
 def test_sag_is_measured_at_the_set_deflection() -> None:
     """Sag and resistance match those of the step that gives 7.5 mV."""
     neuron = preset_neuron(CORTICAL_PYRAMIDAL)
-    run = run_step(neuron, -0.603, post=0.0)
+    run = run_step(neuron, -0.707, post=0.0)
     time, voltage = run.results["time"][0], run.results["voltage"][0]
     assert voltage[0] - voltage.min() == pytest.approx(7.5, rel=0.02)
     assert neuron.area_cm2 is not None
 
     # The two calculations average the steady state over different windows.
     assert _value(CORTICAL_PYRAMIDAL, "sag_ratio") == pytest.approx(
-        sag_ratio(neuron, -0.603), rel=0.05
+        sag_ratio(neuron, -0.707), rel=0.05
     )
     steady = voltage[time > 500.0].mean()
-    resistance = (steady - voltage[0]) / -0.603 / neuron.area_cm2 * 1e-3
+    resistance = (steady - voltage[0]) / -0.707 / neuron.area_cm2 * 1e-3
     assert _value(CORTICAL_PYRAMIDAL, "input_resistance") == pytest.approx(
         resistance, rel=0.05
     )
@@ -122,8 +122,9 @@ def test_spike_is_measured_as_on_the_raw_trace() -> None:
     assert _value(CORTICAL_PYRAMIDAL, "spike_threshold") == pytest.approx(
         threshold, abs=1.0
     )
+    # Each edge read off the trace can be one 0.025 ms sample away.
     assert _value(CORTICAL_PYRAMIDAL, "half_width") == pytest.approx(
-        time[wide[-1]] - time[wide[0]], abs=0.05
+        time[wide[-1]] - time[wide[0]], abs=0.06
     )
 
 
@@ -143,11 +144,11 @@ def test_cooling_widens_the_spike() -> None:
 
 
 def test_sag_disappears_without_ih() -> None:
-    """Blocking Ih removes most of the sag, as ZD7288 does."""
+    """Blocking Ih removes the sag, as ZD7288 does."""
     blocked = _value(CORTICAL_PYRAMIDAL, "sag_ratio", g_h=0.0)
 
     assert blocked is not None
-    assert blocked < 0.2
+    assert blocked == pytest.approx(0.0, abs=0.02)
 
 
 @pytest.mark.parametrize("preset", [CORTICAL_PYRAMIDAL, FAST_SPIKING_INTERNEURON])

@@ -33,9 +33,6 @@ mean = 0.2013
 sem = 0.0172
 n = 15
 note = "The paper does not give the step's duration or size. Measured here at the end of a 500 ms step of 7.5 mV; a longer step gives more sag."
-known_deviation.reason = "With an Ih (g_h) of 0.3 mS/cm² against a leak (g_NaL + g_KL) of 0.05 mS/cm², more than half of the preset's hyperpolarization relaxes back."
-known_deviation.limit = 0.62
-known_deviation.issue = "https://github.com/JCorson/neuroclamp/issues/572"
 
 [[target]]
 metric = "spike_threshold"

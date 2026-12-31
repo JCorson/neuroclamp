@@ -66,7 +66,15 @@ A neocortical regular-spiking pyramidal cell. Combines Pospischil Nav1.2 sodium
 with a Mainen-Sejnowski Kv potassium channel, plus the hyperpolarization-
 activated current Ih, the muscarinic potassium current IM, and a persistent
 sodium current INaP. The IM current drives spike-frequency adaptation during
-sustained firing; Ih produces sag and rebound on hyperpolarizing steps.
+sustained firing; Ih produces sag on hyperpolarizing steps and, with INaP, a
+rebound spike after strong ones. The resting potential (-72 mV), sag (24% of the
+peak deflection at the end of a 500 ms step of 7.5 mV) and input resistance (about
+47 MΩ) follow recordings by
+[Kroon et al. (2019)](https://doi.org/10.1038/s41598-019-41661-9); the area of
+170e-6 cm² stands for the soma and dendrites together. Sag grows with the length of
+the step. The rheobase, about 60 pA (43 pA at the recording temperature of 31 °C), is
+too low, a known limitation: the same recordings give 184 ± 68 pA
+([#588](https://github.com/JCorson/neuroclamp/issues/588)).
 
 ### Purkinje Neuron
 

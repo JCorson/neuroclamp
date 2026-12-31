@@ -10,7 +10,7 @@ the full simulation pipeline and verifies:
 
     * ICaT de-inactivation (thalamic relay, STN, TRN, Purkinje)
     * Ih-driven post-step overshoot (dopaminergic, cortical pyramidal)
-    * HH anode-break excitation (squid giant axon, cortical pyramidal)
+    * HH anode-break excitation (squid giant axon)
 
   - Sag ratios: lower without Ih, zero in a neuron with no sagging current, and
     measurable in pacemakers held silent.
@@ -327,7 +327,22 @@ def test_rebound_spikes_leave_the_sag_ratio_measurable(
     most_negative = _hyp_sweeps_by_preset[CORTICAL_PYRAMIDAL].points[0]
     assert most_negative.rebound_spike_count >= 1
     assert most_negative.sag_ratio is not None
-    assert most_negative.sag_ratio > 0.5
+    assert most_negative.sag_ratio > 0.2
+
+
+def test_cortical_pyramidal_sag_is_moderate_on_every_step(
+    _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
+) -> None:
+    """Less than 40% of the pyramidal cell's hyperpolarization relaxes back.
+
+    Args:
+        _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
+    """
+    points = _hyp_sweeps_by_preset[CORTICAL_PYRAMIDAL].points
+    assert len(points) == 5
+    for point in points:
+        assert point.sag_ratio is not None
+        assert 0.1 < point.sag_ratio < 0.4
 
 
 def test_held_trn_has_a_sag_ratio_and_rebound_burst(
@@ -476,14 +491,13 @@ def test_anode_break_in_squid_giant_axon(
 def test_rebound_in_cortical_pyramidal(
     _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
 ) -> None:
-    """Cortical pyramidal neuron fires a rebound spike via anode-break and Ih overshoot.
+    """Cortical pyramidal neuron fires a rebound spike driven by Ih and INaP.
 
-    The cortical pyramidal preset reaches ~−109 mV at the most negative step
-    (−5 µA/cm²), fully de-inactivating h and deactivating n, which sets up
-    HH anode-break excitation on release.  Simultaneously, Ih (activated during
-    the step) continues to conduct after step offset, providing an inward
-    depolarizing current that accelerates return to threshold.  The cell has no
-    ICaT, so the rebound is driven entirely by these Na⁺ and Ih mechanisms.
+    The cortical pyramidal preset reaches ~−116 mV at the most negative step
+    (−5 µA/cm²).  Ih that activated during the step still conducts after release
+    and carries the membrane past rest, where INaP brings it to threshold.  The
+    cell has no ICaT.  Weaker steps also evoke a rebound spike, but it comes
+    after the 50 ms window in which rebound spikes are counted.
 
     Args:
         _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.

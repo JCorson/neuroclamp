@@ -169,6 +169,6 @@ def test_strongly_held_cell_is_settled_below_minus_100_mv() -> None:
 
 
 def test_cell_that_fires_under_a_depolarizing_hold_is_not_started_silent() -> None:
-    """A cortical cell held at 6 µA/cm² fires before the step, as it does from rest."""
-    result = analyze_hyperpolarization(_held_run(CORTICAL_PYRAMIDAL, 6.0, -0.5))
+    """A cortical cell held at 7 µA/cm² fires before the step, as it does from rest."""
+    result = analyze_hyperpolarization(_held_run(CORTICAL_PYRAMIDAL, 7.0, -0.5))
     assert result.fires_spontaneously
