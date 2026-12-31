@@ -503,10 +503,7 @@ def test_hyperpolarization_in_fast_spiking_interneuron(
     """Fast-spiking interneuron hyperpolarizes cleanly with no Ih sag.
 
     The FSI has no HCN channels, so hyperpolarizing steps produce a flat
-    voltage deflection with zero sag amplitude.  Pospischil Na⁺/K⁺ kinetics
-    (issue #231) have a higher firing threshold and stronger outward K⁺
-    rectification than the previous HH52 model, so the post-step voltage
-    does not exceed threshold and no rebound spike is generated.
+    voltage deflection with zero sag amplitude.
 
     Args:
         _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.

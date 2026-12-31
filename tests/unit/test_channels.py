@@ -2107,11 +2107,11 @@ def test_nav11_slow_na_inactivation_half_voltage() -> None:
 
 
 def test_nav11_slow_na_inactivation_resting_availability() -> None:
-    """At FSI v_rest = −65 mV the sNa11 gate must be near-fully open.
+    """At −65 mV, above the FSI resting potential, the sNa11 gate is near-fully open.
 
     A meaningful reduction at rest would suppress Na availability and
     break the high-frequency firing phenotype FSI relies on.  V½ = −45 mV
-    keeps sNa11_inf above 0.9 at v_rest = −65 mV.
+    keeps sNa11_inf above 0.9 at −65 mV and below.
     """
     assert _nav11_sNa_inf(-65.0) > 0.9
 

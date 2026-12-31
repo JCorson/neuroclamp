@@ -307,8 +307,7 @@ QUESTIONS: tuple[Question, ...] = (
         _YES_NO,
         _yes_no(
             lambda: (
-                gt.rebound_spikes(gt.preset_neuron(FAST_SPIKING_INTERNEURON), -20.0)
-                >= 2
+                gt.rebound_spikes(gt.preset_neuron(FAST_SPIKING_INTERNEURON), -4.0) >= 2
             )
         ),
     ),
@@ -319,9 +318,7 @@ QUESTIONS: tuple[Question, ...] = (
         f"above 0.1) during hyperpolarizing current steps? {_SAG_DEFINITION}",
         _YES_NO,
         _yes_no(
-            lambda: (
-                gt.sag_ratio(gt.preset_neuron(FAST_SPIKING_INTERNEURON), -10.0) > 0.1
-            )
+            lambda: gt.sag_ratio(gt.preset_neuron(FAST_SPIKING_INTERNEURON), -4.0) > 0.1
         ),
     ),
     Question(

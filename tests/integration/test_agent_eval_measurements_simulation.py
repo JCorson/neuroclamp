@@ -78,7 +78,7 @@ def test_fires_until_end_matches_the_fi_point(name: str, current: float) -> None
     ("name", "current", "holding"),
     [
         (THALAMIC_RELAY, -4.0, 0.0),
-        (FAST_SPIKING_INTERNEURON, -10.0, 0.0),
+        (FAST_SPIKING_INTERNEURON, -3.0, 0.0),
         (PURKINJE, -1.0, -3.0),
     ],
 )

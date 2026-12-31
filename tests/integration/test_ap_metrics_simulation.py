@@ -174,7 +174,7 @@ def test_every_spike_is_detected_with_a_strong_current():
 @pytest.mark.parametrize(
     ("neuron_name", "current", "spike_index", "expected"),
     [
-        (FAST_SPIKING_INTERNEURON, 50.0, 0, -44.2),
+        (FAST_SPIKING_INTERNEURON, 40.0, 0, -44.0),
         (CA1_PYRAMIDAL, 24.0, 0, -45.6),
         (CA1_PYRAMIDAL, 27.0, 0, -45.0),
         (CA1_PYRAMIDAL, 30.0, 0, -44.9),
