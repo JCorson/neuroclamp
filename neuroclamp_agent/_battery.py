@@ -26,6 +26,7 @@ from neuroclamp import (
 )
 from neuroclamp.analysis import SagPoint, SpikeMetrics
 from neuroclamp.analysis import units as u
+from neuroclamp.constants import STEP_PROTOCOL
 
 from ._limits import MAX_CURRENT_UA_PER_CM2, VOLTAGE_BOUND_MV, reaches_voltage_bound
 
@@ -189,7 +190,7 @@ class _Bench:
             The run, with one sweep.
         """
         protocol = build_current_protocol(
-            "Step",
+            STEP_PROTOCOL,
             min_stimulus=current,
             max_stimulus=current,
             stimulus_step=0.0,

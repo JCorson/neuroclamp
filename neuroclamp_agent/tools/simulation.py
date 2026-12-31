@@ -25,7 +25,13 @@ from neuroclamp import (
     simulate_voltage_clamp,
     starting_state,
 )
-from neuroclamp.constants import CURRENT_CLAMP, SIM_SAMPLING_FREQ, VOLTAGE_CLAMP
+from neuroclamp.constants import (
+    CURRENT_CLAMP,
+    NOISE_PROTOCOL,
+    SIM_SAMPLING_FREQ,
+    STEP_PROTOCOL,
+    VOLTAGE_CLAMP,
+)
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import (
     NEURON_PRESETS,
@@ -243,7 +249,7 @@ def _run(
                 f"{protocol_type}.  Leave out protocol_type or protocol_preset.",
             )
         protocol_type = preset_type
-    protocol_type = protocol_type or "Step"
+    protocol_type = protocol_type or STEP_PROTOCOL
 
     params = _builder_defaults(clamp_mode)
     params.update(
@@ -257,12 +263,12 @@ def _run(
     if error is not None:
         return error
 
-    if noise_seed is not None and protocol_type != "Noise":
+    if noise_seed is not None and protocol_type != NOISE_PROTOCOL:
         return ToolError(
             "invalid_protocol", f"noise_seed has no effect on a {protocol_type}."
         )
     noise: dict[str, int] = {}
-    if protocol_type == "Noise":
+    if protocol_type == NOISE_PROTOCOL:
         if noise_seed is not None and noise_seed < 0:
             return ToolError("out_of_range", "noise_seed must not be negative.")
         noise["seed"] = random.randrange(2**31) if noise_seed is None else noise_seed
