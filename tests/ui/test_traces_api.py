@@ -56,14 +56,14 @@ def _clear_store():
 
 
 # ---------------------------------------------------------------------------
-# put / get_bytes and FIFO eviction
+# put / get_bytes and eviction
 # ---------------------------------------------------------------------------
 
 
 def test_put_and_get_round_trip() -> None:
     """Put then get_bytes returns valid JSON-encoded figure dict."""
     fig = _make_fig()
-    put("tok1", fig)
+    put("tok1", fig, session="s")
     raw = get_bytes("tok1")
     decoded = json.loads(raw)
     assert "data" in decoded
@@ -73,7 +73,7 @@ def test_put_and_get_round_trip() -> None:
 def test_trace_values_preserved() -> None:
     """Float values in the stored figure match the original arrays exactly."""
     fig = _make_fig(n_traces=1, n_pts=5)
-    put("tok-vals", fig)
+    put("tok-vals", fig, session="s")
     decoded = json.loads(get_bytes("tok-vals"))
     trace = decoded["data"][0]
     np.testing.assert_array_equal(_decode_array(trace["x"]), fig["data"][0]["x"])
@@ -86,13 +86,13 @@ def test_missing_token_raises() -> None:
         get_bytes("no-such-token")
 
 
-def test_fifo_eviction() -> None:
-    """Inserting more than _MAX_TOKENS entries evicts the oldest."""
-    max_t = traces._MAX_TOKENS
+def test_session_keeps_its_newest_figures() -> None:
+    """A session's oldest figure goes when it holds more than _MAX_PER_SESSION."""
+    max_t = traces._MAX_PER_SESSION
     fig = _make_fig()
     tokens = [f"t{i}" for i in range(max_t + 1)]
     for tok in tokens:
-        put(tok, fig)
+        put(tok, fig, session="s")
     assert len(traces._STORE) == max_t
     assert tokens[0] not in traces._STORE
     for tok in tokens[1:]:
@@ -106,7 +106,7 @@ def test_fifo_eviction() -> None:
 
 def test_route_200_for_known_token() -> None:
     """GET /api/figure/{token} returns 200 with JSON body for a known token."""
-    put("tok-http", _make_fig())
+    put("tok-http", _make_fig(), session="s")
     client = TestClient(starlette_app)
     resp = client.get("/api/figure/tok-http")
     assert resp.status_code == 200
@@ -175,7 +175,7 @@ def test_large_numpy_figure_round_trips_exactly() -> None:
     ys = [rng.normal(size=x.size) for _ in range(3)]
     fig = go.Figure([go.Scattergl(x=x, y=y, name=f"s{i}") for i, y in enumerate(ys)])
     fig.update_layout(title="I/V <b>sweep</b>")
-    put("tok-big", fig.to_dict())
+    put("tok-big", fig.to_dict(), session="s")
     raw = get_bytes("tok-big")
     assert b"NaN" in raw
     decoded = _strict_loads(raw)
@@ -188,7 +188,7 @@ def test_large_numpy_figure_round_trips_exactly() -> None:
 def test_non_finite_list_values_encode_as_null() -> None:
     """Non-finite floats outside numpy arrays become ``null``, never NaN tokens."""
     fig = go.Figure(go.Scatter(x=[0.0, 1.0, 2.0], y=[1.0, float("nan"), float("inf")]))
-    put("tok-nan", fig.to_dict())
+    put("tok-nan", fig.to_dict(), session="s")
     decoded = _strict_loads(get_bytes("tok-nan"))
     assert decoded["data"][0]["y"] == [1.0, None, None]
 
@@ -212,7 +212,7 @@ def test_multi_sweep_trace_figure_round_trips() -> None:
         for k in range(3)
     ]
     fig = build_figure(sweeps, TraceVisibility(), CURRENT_CLAMP)
-    put("tok-sweeps", fig)
+    put("tok-sweeps", fig, session="s")
     decoded = _strict_loads(get_bytes("tok-sweeps"))
     assert decoded == json.loads(go.Figure(fig).to_json())
     # Compact payload: no per-trace time array, and float32 values.
@@ -289,7 +289,7 @@ def test_encode_dict_leaves_its_input_unchanged() -> None:
 def test_trace_uids_are_dropped() -> None:
     """Trace ``uid`` values are left out of the stored figure, as in to_json."""
     fig = go.Figure(go.Scatter(x=[0.0, 1.0], y=[1.0, 2.0], uid="abc"))
-    put("tok-uid", fig.to_dict())
+    put("tok-uid", fig.to_dict(), session="s")
     decoded = _strict_loads(get_bytes("tok-uid"))
     assert "uid" not in decoded["data"][0]
     assert decoded == json.loads(fig.to_json())
@@ -444,7 +444,7 @@ def _stored_sweep(n: int = 1001) -> Sweep:
 def test_put_traces_serves_only_the_traces() -> None:
     """A trace-only payload is served as {"data": [...]} with no layout."""
     sweep = _stored_sweep()
-    put_traces("tok-traces", build_stored_traces([sweep]))
+    put_traces("tok-traces", build_stored_traces([sweep]), session="s")
     resp = TestClient(starlette_app).get("/api/figure/tok-traces")
     assert resp.status_code == 200
     body = _strict_loads(resp.content)
@@ -463,10 +463,10 @@ def test_put_traces_serves_only_the_traces() -> None:
     )
 
 
-def test_put_traces_shares_fifo_eviction_with_figures() -> None:
+def test_put_traces_shares_the_session_bound_with_figures() -> None:
     """Trace-only payloads and figures count against the same bound."""
-    put_traces("first", build_stored_traces([_stored_sweep(n=10)]))
-    for i in range(traces._MAX_TOKENS):
-        put(f"fig{i}", _make_fig())
+    put_traces("first", build_stored_traces([_stored_sweep(n=10)]), session="s")
+    for i in range(traces._MAX_PER_SESSION):
+        put(f"fig{i}", _make_fig(), session="s")
     assert "first" not in traces._STORE
-    assert len(traces._STORE) == traces._MAX_TOKENS
+    assert len(traces._STORE) == traces._MAX_PER_SESSION

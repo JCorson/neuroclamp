@@ -178,6 +178,7 @@ def _compute_simulation(
     protocols: "list[tuple[np.ndarray, str]]",
     stored_traces: "list[Sweep]",
     show_hover: bool,
+    session: str,
 ) -> _SimResult:
     """Run the simulation synchronously and compute all analysis.
 
@@ -198,6 +199,7 @@ def _compute_simulation(
             :meth:`~neuroclamp_ui.state.protocol.ProtocolState._labeled_sweeps`.
         stored_traces: Snapshot of current stored traces for figure building.
         show_hover: Whether hover tooltips are enabled.
+        session: Client token of the session that will fetch the figure.
 
     Returns:
         A :class:`_SimResult` containing sweeps, figure token, all analysis
@@ -207,7 +209,7 @@ def _compute_simulation(
     start = time.perf_counter()
     times = _PhaseTimes()
     result = _simulate_and_analyze(
-        neuron, protocol, protocols, stored_traces, show_hover, times=times
+        neuron, protocol, protocols, stored_traces, show_hover, session, times=times
     )
     figure_start = time.perf_counter()
     analysis_figures = _build_analysis_figures(result)
@@ -305,6 +307,7 @@ def _simulate_and_analyze(
     protocols: "list[tuple[np.ndarray, str]]",
     stored_traces: "list[Sweep]",
     show_hover: bool,
+    session: str,
     *,
     times: _PhaseTimes,
 ) -> _SimResult:
@@ -318,6 +321,7 @@ def _simulate_and_analyze(
             :meth:`~neuroclamp_ui.state.protocol.ProtocolState._labeled_sweeps`.
         stored_traces: Snapshot of current stored traces for figure building.
         show_hover: Whether hover tooltips are enabled.
+        session: Client token of the session that will fetch the figure.
         times: Filled in with the time spent simulating and building the
             figure.
 
@@ -364,7 +368,7 @@ def _simulate_and_analyze(
             show_hover=show_hover,
         )
         sim_token = uuid.uuid4().hex
-        traces.put(sim_token, fig)
+        traces.put(sim_token, fig, session=session)
         times.figure_ms = (time.perf_counter() - start) * 1000.0
 
         if mode == VOLTAGE_CLAMP:
@@ -430,7 +434,7 @@ def _simulate_and_analyze(
         show_hover=show_hover,
     )
     sim_token = uuid.uuid4().hex
-    traces.put(sim_token, fig)
+    traces.put(sim_token, fig, session=session)
     times.figure_ms = (time.perf_counter() - start) * 1000.0
 
     if mode == CURRENT_CLAMP:

@@ -621,6 +621,7 @@ class SimulationState(rx.State):
         traces.put_traces(
             token,
             build_stored_traces(self._stored_traces[n_before:], start=n_before),
+            session=self.router.session.client_token,
         )
         return rx.call_script(self._stored_traces_js(token))
 
@@ -762,6 +763,7 @@ class SimulationState(rx.State):
             metadata = list(self._export_metadata)
             neuron_name = self._export_neuron_name or self._label_neuron_type
             protocol_name = self._export_protocol_name or "traces"
+            session = self.router.session.client_token
         if not sweeps:
             logger.warning("CSV export requested but there is no simulation result")
             return
@@ -774,7 +776,7 @@ class SimulationState(rx.State):
         payload = text.encode("utf-8")
         filename = export_filename(neuron_name, protocol_name, now)
         token = uuid.uuid4().hex
-        exports.put(token, filename, payload)
+        exports.put(token, filename, payload, session=session)
         logger.info("CSV export ready: %s (%.1f MB)", filename, len(payload) / 1e6)
 
         async with self:
@@ -795,6 +797,7 @@ class SimulationState(rx.State):
         async with self:
             self.continuous_loop_running = True
             self.error_message = ""
+            session = self.router.session.client_token
 
         async with self:
             proto_st = await self.get_state(ProtocolState)
@@ -891,7 +894,7 @@ class SimulationState(rx.State):
                     show_hover=show_hover_snap,
                 )
                 _cont_token = uuid.uuid4().hex
-                traces.put(_cont_token, _cont_fig)
+                traces.put(_cont_token, _cont_fig, session=session)
 
                 async with self:
                     if not self.continuous_mode:
@@ -974,6 +977,7 @@ class SimulationState(rx.State):
             neuron_preset = neuron_st.active_neuron_type
             protocol_preset = proto_st.active_protocol_preset
             export_params = _protocol_export_params(proto_st)
+            session = self.router.session.client_token
 
         logger.info("Simulation started: mode=%s, protocol=%s", mode, ptype)
 
@@ -989,6 +993,7 @@ class SimulationState(rx.State):
                 protocols,
                 stored_traces_snap,
                 show_hover_snap,
+                session,
             )
         except ValueError as exc:
             logger.exception("Simulation error: %s", exc)
