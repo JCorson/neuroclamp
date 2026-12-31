@@ -8,8 +8,8 @@ import pytest
 import neuroclamp
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
-    CHIRP_PROTOCOL,
     CURRENT_CLAMP,
+    CURRENT_PROTOCOLS,
     FI_CURVE,
     INACTIVATION_PROTOCOL,
     IV_CURVE,
@@ -17,7 +17,6 @@ from neuroclamp.constants import (
     PULSE_TRAIN_PROTOCOL,
     RAMP_PROTOCOL,
     REPETITIVE_FIRING,
-    SINUSOIDAL_PROTOCOL,
     STEP_PROTOCOL,
 )
 from neuroclamp.presets import (
@@ -53,17 +52,7 @@ def _is_valid_protocol_array(result: np.ndarray) -> bool:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "protocol_type",
-    [
-        STEP_PROTOCOL,
-        RAMP_PROTOCOL,
-        PULSE_TRAIN_PROTOCOL,
-        SINUSOIDAL_PROTOCOL,
-        CHIRP_PROTOCOL,
-        NOISE_PROTOCOL,
-    ],
-)
+@pytest.mark.parametrize("protocol_type", CURRENT_PROTOCOLS)
 def test_current_protocol_types(protocol_type: str) -> None:
     """Each current clamp protocol type returns a valid single-sweep list."""
     result = build_current_protocol(
