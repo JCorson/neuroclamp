@@ -26,11 +26,11 @@ PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
         "min_stimulus": 0.5,
         "max_stimulus": 0.5,
     },
-    # 2 µA/cm² evokes exactly one AP in steps of 10–30 ms.  15 ms steps of
-    # 1.0 µA/cm² or less evoke none.
+    # 2.5 µA/cm² evokes one AP about 13 ms into the step.  Steps of 12–25 ms
+    # evoke exactly one AP during the step; 30 ms evokes a second.
     ACTION_POTENTIAL: {
-        "min_stimulus": 2.0,
-        "max_stimulus": 2.0,
+        "min_stimulus": 2.5,
+        "max_stimulus": 2.5,
         "stimulus_duration": 15.0,
     },
     # 800 ms at 5 µA/cm² is long enough for IM to accumulate and lengthen the
@@ -70,9 +70,9 @@ def make_cortical_pyramidal() -> Neuron:
     """Cortical RS pyramidal cell (Pospischil 2008, Mainen-Sejnowski 1996).
 
     Single-compartment regular-spiking (RS) L5 pyramidal cell.  The preset
-    reproduces the broad AP (half-width
-    1.0–2.5 ms), spike-frequency adaptation via IM, and voltage sag from
-    Ih that are characteristic of RS cortical pyramidal cells.
+    reproduces the broad AP (half-width 1.0–2.5 ms), spike-frequency adaptation
+    via IM, and voltage sag from Ih that are characteristic of RS cortical
+    pyramidal cells.
 
     Na/K kinetics and temperature:
         Pospischil et al. (2008) Traub-Miles Na⁺ kinetics (VT = −56.2 mV,
@@ -97,8 +97,8 @@ def make_cortical_pyramidal() -> Neuron:
         1. Fast-Na slow inactivation (sNa12, via ``make_nav12_channel``) —
            closes the residual fast-Na h-tail during prolonged depolarization.
            Fleidervish & Gutnick (1996) characterized this gate directly in
-           cortical pyramidal cells; g_Na=70 mS/cm² compensates for the ~8 %
-           rest-state availability reduction (sNa12_inf ≈ 0.92 at rest).
+           cortical pyramidal cells; g_Na=70 mS/cm² compensates for the ~6 %
+           rest-state availability reduction (sNa12_inf ≈ 0.94 at rest).
         2. INaP slow inactivation (sNaP, via ``make_inap_channel``) — removes
            the persistent Na⁺ window current that otherwise sustains the
            plateau (Magistretti & Alonso 1999).
@@ -137,7 +137,10 @@ def make_cortical_pyramidal() -> Neuron:
           Kroon et al., because INaP is large against the leak.  See
           https://github.com/JCorson/neuroclamp/issues/588.
         - Sag grows with the length of the step, to 34% after 1 s at 31 °C.
-          Kroon et al. do not give the length of their steps.
+          Kroon et al. do not give the length of their steps, but average the
+          last 200 ms of them.  Measured that way, sag at 31 °C is 21% for a
+          500 ms step and 33% for a 1 s step.
+        - The cell has no stable rest at K_out of 4.3 mM or more.
 
     References:
         - Pospischil et al. (2008), Biol. Cybern. 99:427 (Traub-Miles Na)

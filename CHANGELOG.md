@@ -54,9 +54,10 @@ listed under **Changed** or **Removed**.
   less Ih and more leak. It needs about twice the current per area to start firing,
   and more total current because the cell is larger, so scripts that use fixed
   currents with this preset give different results. Its Subthreshold Response
-  protocol now uses 0.5 µA/cm² instead of 0.3. The Hyperpolarization Steps analysis
-  now counts a rebound spike after the -5 µA/cm² step only, because the spikes after
-  weaker steps come later than the 50 ms it covers.
+  protocol now uses 0.5 µA/cm² instead of 0.3, and its Action Potential protocol 2.5
+  instead of 2. The Hyperpolarization Steps analysis now counts a rebound spike
+  after the -5 µA/cm² step only, because the spikes after weaker steps come later
+  than the 50 ms it covers.
 
   | At 37 °C | Before | Now |
   | --- | --- | --- |

@@ -354,10 +354,11 @@ def test_cp_ap_ahp_depth_in_rs_range(cp_ap_shape_result) -> None:
 
 
 def test_cp_single_ap_repolarizes_cleanly(cp_neuron: Neuron) -> None:
-    """A single evoked AP repolarizes within 5 ms; no post-spike plateau.
+    """A single AP peaks during the step and repolarizes within 5 ms.
 
-    Drives a single AP with the UI ACTION_POTENTIAL protocol (2 µA/cm² ×
-    15 ms) and asserts that within 5 ms after the peak the voltage has
+    Drives a single AP with the UI ACTION_POTENTIAL protocol (2.5 µA/cm² ×
+    15 ms) and asserts that the AP peaks before the step ends and that within
+    5 ms after the peak the voltage has
     dropped below −52 mV.  Regular-spiking neocortical pyramidal APs are
     ~1–2 ms half-width followed by a fast AHP to roughly −55 to −70 mV
     within a few ms (McCormick et al. 1985, J. Neurophysiol. 54:782;
@@ -377,13 +378,14 @@ def test_cp_single_ap_repolarizes_cleanly(cp_neuron: Neuron) -> None:
     current = np.zeros(total_samples)
     pre_n = _ms_to_samples(pre_ms)
     stim_n = _ms_to_samples(stim_ms)
-    current[pre_n : pre_n + stim_n] = 2.0
+    current[pre_n : pre_n + stim_n] = 2.5
     result = simulate_current_clamp(cp_neuron, current_external=current)
     t = np.asarray(result["time"])
     v = np.asarray(result["voltage"])
 
     peak_idx = int(np.argmax(v))
     peak_t = float(t[peak_idx])
+    assert pre_ms < peak_t < pre_ms + stim_ms
     after_mask = (t > peak_t) & (t <= peak_t + 5.0)
     v_after = v[after_mask]
     assert v_after.size > 0, "post-peak window is empty"
