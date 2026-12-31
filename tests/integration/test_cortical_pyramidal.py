@@ -2,8 +2,8 @@
 
 Verifies that the three auxiliary channel behaviors — voltage sag (Ih),
 subthreshold amplification (INaP), and spike-frequency adaptation (IM) —
-are present after the conductance reductions in PR #206, and that the
-reduced conductances prevent spontaneous tonic firing.
+are present, that sag and rest match recorded cells, and that the cell does
+not fire spontaneously.
 
 Also pins the regular-spiking AP shape (half-width, peak, threshold, AHP)
 against literature-cited tolerance bands from McCormick et al. (1985) and
@@ -18,9 +18,10 @@ import pytest
 
 from neuroclamp.analysis.ap_metrics import analyze_aps_from_result
 from neuroclamp.clamp_simulations import simulate_current_clamp
-from neuroclamp.constants import SIM_SAMPLING_FREQ
+from neuroclamp.constants import CORTICAL_PYRAMIDAL, SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_cortical_pyramidal
+from neuroclamp_agent import TargetReport, check_targets
 from tests._stimuli import current_step
 from tests.integration._ap_shape import assert_ap_shape
 
@@ -76,10 +77,8 @@ def _ms_to_samples(ms: float) -> int:
 def test_no_spontaneous_firing(cp_neuron: Neuron) -> None:
     """Neuron must not fire spontaneously with zero injected current.
 
-    Regression test for the conductance reductions in PR #206: the original
-    g_h=1.5 and g_NaP=0.5 values caused excessive combined inward current
-    that produced tonic firing even without external stimulation.  The
-    reduced values (g_h=0.3, g_NaP=0.1) should eliminate this.
+    The inward currents near rest (Ih, INaP and the Na⁺ leak) must stay small
+    enough for the K⁺ leak to hold the cell below threshold.
     """
     protocol = np.zeros(_ms_to_samples(200) + 1)
     result = simulate_current_clamp(cp_neuron, current_external=protocol)
@@ -87,7 +86,7 @@ def test_no_spontaneous_firing(cp_neuron: Neuron) -> None:
     n_aps = _count_action_potentials(result["voltage"])
     assert n_aps == 0, (
         f"Expected no spontaneous APs, but detected {n_aps} "
-        "(g_h or g_NaP may be too large)"
+        "(g_h, g_NaP or g_NaL may be too large)"
     )
 
 
@@ -130,6 +129,19 @@ def test_voltage_sag_on_hyperpolarization(cp_neuron: Neuron) -> None:
     )
 
 
+def test_sag_and_rest_match_recorded_cells() -> None:
+    """Sag and resting potential are both in the range of Kroon et al. (2019).
+
+    Ih causes the sag and helps hold the resting potential up, so a change to
+    either Ih or the leak can fix one and break the other.
+    """
+    report = check_targets(CORTICAL_PYRAMIDAL)
+    assert isinstance(report, TargetReport)
+    status = {r.metric: r.status for r in report.results}
+    assert status["sag_ratio"] == "pass"
+    assert status["resting_potential"] == "pass"
+
+
 # ---------------------------------------------------------------------------
 # INaP: subthreshold amplification
 # ---------------------------------------------------------------------------
@@ -145,7 +157,7 @@ def test_subthreshold_amplification(cp_neuron: Neuron) -> None:
     confirming the channel is active and contributing to amplification.
     """
     protocol = current_step(
-        # AP threshold for this preset is ~0.22 µA/cm²; 0.2 µA stays
+        # The rheobase of this preset is ~0.35 µA/cm²; 0.2 µA/cm² stays
         # comfortably subthreshold while still activating INaP enough to
         # test the inward-current assertion.
         0.2,

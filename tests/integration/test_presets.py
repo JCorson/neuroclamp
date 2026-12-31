@@ -324,7 +324,7 @@ def test_thalamic_relay_t_ref_is_mccormick_huguenard_recording_temp() -> None:
         # R_in = 1/(g_NaL+g_KL) and τ_m = C_m/(g_NaL+g_KL).
         (SQUID_GIANT_AXON, 2.5, 4.5, 2.5, 4.5),  # g_total=0.3  τ_m≈3.3 ms
         (FAST_SPIKING_INTERNEURON, 4.5, 7.0, 4.5, 7.0),  # g_total=0.175 τ_m≈5.7 ms
-        (CORTICAL_PYRAMIDAL, 17.0, 23.0, 17.0, 23.0),  # g_total=0.05 τ_m≈20 ms
+        (CORTICAL_PYRAMIDAL, 9.5, 12.5, 9.5, 12.5),  # g_total=0.09 τ_m≈11.1 ms
         (PURKINJE, 18.0, 28.0, 18.0, 28.0),  # g_total=0.044 τ_m≈22.7 ms
         # DOPAMINERGIC post-#318 review: g_total = g_NaL + g_KL = 0.040 mS/cm²
         # (split 0.012 / 0.028 to keep V_leak ≈ −45 mV) gives τ_m ≈ 25 ms,

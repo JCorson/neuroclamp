@@ -90,7 +90,7 @@ def test_find_zero_current_voltage_no_bracket() -> None:
 # point is covered by test_dopaminergic_zero_current_point below.
 #
 # CORTICAL_PYRAMIDAL is excluded: it has three zero-current points in
-# [−100, −20] (−70.03 mV stable, −57.67 and −27.82 mV unstable), and which one
+# [−100, −20] (−72.40 mV stable, −58.31 and −28.21 mV unstable), and which one
 # find_coupled_equilibrium returns depends on the search range.  Its stable
 # rest is covered by test_find_resting_equilibrium_quiescent_presets.
 #
@@ -311,7 +311,7 @@ def test_is_stable_equilibrium_accepts_zero_calcium() -> None:
 
 
 _MULTI_ROOT_CASES = [
-    (CORTICAL_PYRAMIDAL, [(-70.033, True), (-57.674, False), (-27.824, False)]),
+    (CORTICAL_PYRAMIDAL, [(-72.395, True), (-58.306, False), (-28.210, False)]),
     (THALAMIC_RELAY, [(-69.255, True), (-39.719, False), (-23.436, False)]),
     (STN, [(-65.928, False), (-60.376, False), (-37.056, False)]),
 ]
@@ -376,21 +376,21 @@ def test_find_equilibria_agrees_with_coupled_equilibrium_on_a_single_root(
 
 
 def test_find_equilibria_does_not_depend_on_the_range() -> None:
-    """A wider range finds the same points, where Brent's method lands elsewhere.
+    """Every range finds the same points, where Brent's method lands elsewhere.
 
-    Over −120 to +40 mV, Brent's method returns the cortical pyramidal cell's
-    unstable point near −28 mV instead of its rest near −70 mV.
+    Over −80 to 0 mV, Brent's method returns the cortical pyramidal cell's
+    unstable point near −28 mV instead of its rest near −72 mV.
     """
     neuron = NEURON_PRESETS[CORTICAL_PYRAMIDAL]()
-    assert find_zero_current_voltage(neuron, -120.0, 40.0) == pytest.approx(
-        -27.82, abs=0.01
+    assert find_zero_current_voltage(neuron, -80.0, 0.0) == pytest.approx(
+        -28.21, abs=0.01
     )
-    narrow = find_equilibria(neuron)
-    wide = find_equilibria(neuron, -120.0, 40.0)
-    assert [eq.v for eq in wide] == pytest.approx([eq.v for eq in narrow], abs=1e-6)
-    assert find_resting_equilibrium(neuron, -120.0, 40.0).v == pytest.approx(
-        -70.03, abs=0.01
-    )
+    default = [eq.v for eq in find_equilibria(neuron)]
+    for v_min, v_max in ((-80.0, 0.0), (-120.0, 40.0)):
+        points = find_equilibria(neuron, v_min, v_max)
+        assert [eq.v for eq in points] == pytest.approx(default, abs=1e-6)
+        rest = find_resting_equilibrium(neuron, v_min, v_max)
+        assert rest.v == pytest.approx(-72.40, abs=0.01)
 
 
 def test_find_equilibria_empty_without_a_zero_current_point() -> None:
@@ -439,16 +439,16 @@ def test_find_resting_equilibrium_quiescent_presets(preset_name: str) -> None:
 def test_find_resting_equilibrium_prefers_a_stable_point() -> None:
     """A stable point is chosen over an unstable one nearer the search's end.
 
-    At K_out = 4 mM, Brent's method over the default range lands on the
-    cortical pyramidal cell's unstable point near −27.5 mV, while the cell
-    rests near −68.6 mV.
+    At K_out = 4 mM, Brent's method over −80 to 0 mV lands on the cortical
+    pyramidal cell's unstable point near −27.9 mV, while the cell rests near
+    −68.5 mV.
     """
     neuron = replace(NEURON_PRESETS[CORTICAL_PYRAMIDAL](), K_out=4.0)
-    v_brent, _ = find_coupled_equilibrium(neuron)
-    assert v_brent == pytest.approx(-27.52, abs=0.01)
-    eq = find_resting_equilibrium(neuron)
+    v_brent, _ = find_coupled_equilibrium(neuron, -80.0, 0.0)
+    assert v_brent == pytest.approx(-27.87, abs=0.01)
+    eq = find_resting_equilibrium(neuron, -80.0, 0.0)
     assert eq.stable
-    assert eq.v == pytest.approx(-68.57, abs=0.01)
+    assert eq.v == pytest.approx(-68.53, abs=0.01)
 
 
 def test_find_resting_equilibrium_without_a_stable_point() -> None:
