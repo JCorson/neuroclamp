@@ -33,7 +33,9 @@ def trace_display() -> rx.Component:
         # js/fetch_figure.js draws with window.Plotly, which exists only once
         # an rx.plotly component has mounted.  The analysis-sidebar charts
         # mount only when a run has data for them and the panel is open, so
-        # this one is mounted unconditionally.
+        # this one is mounted unconditionally.  The wrapper is hidden rather
+        # than the chart because Plotly's resize rejects a chart whose own
+        # display is none.
         rx.box(rx.plotly(config=PLOT_CONFIG), display="none"),
         rx.box(
             id=HOVER_READOUT_ID,

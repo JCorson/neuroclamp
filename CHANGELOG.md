@@ -73,6 +73,8 @@ listed under **Changed** or **Removed**.
 - **App:** the trace plot no longer stays blank when the first run on a page shows
   no analysis chart, such as Subthreshold Response, a voltage-clamp run with a single
   sweep, a run in continuous mode, or any run with the analysis panel collapsed.
+- **App:** the arrow keys scroll the page again after a multi-sweep plot is cleared,
+  for example by choosing another preset, instead of causing an error.
 
 ## [0.3.0] - 2026-12-24
 
