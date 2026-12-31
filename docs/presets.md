@@ -52,7 +52,13 @@ A cortical fast-spiking basket/chandelier interneuron (Erisir 1999, Pospischil
 2008). Uses Pospischil Nav1.1 sodium, a Pospischil delayed-rectifier potassium,
 and a Kv3.1 channel for rapid repolarization, plus leaks. Fires non-adapting,
 high-frequency trains (roughly 100-500 Hz) with a narrow action potential
-(half-width around 0.30 ms) and a shallow afterhyperpolarization.
+(half-width around 0.26 ms at 37 °C). The membrane time constant (5.7 ms) and
+input resistance (about 78 MΩ) follow recordings by
+[Goldberg et al. (2008)](https://doi.org/10.1016/j.neuron.2008.03.003); the area of
+70e-6 cm² stands for the soma and dendrites together. The afterhyperpolarization,
+near -81 mV, is deeper than in recorded cells (-60 to -78 mV), a known limitation of
+the single compartment
+([#50](https://github.com/JCorson/neuroclamp/issues/50)).
 
 ### Cortical Pyramidal Neuron
 

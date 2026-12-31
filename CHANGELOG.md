@@ -34,6 +34,21 @@ listed under **Changed** or **Removed**.
 - **Breaking:** `CHIRP_PROTOCOL`, `INACTIVATION_PROTOCOL`, `CURRENT_PROTOCOLS` and
   `VOLTAGE_PROTOCOLS` are no longer exported from `neuroclamp`. Import them from
   `neuroclamp.constants`.
+- **Breaking:** the Fast-Spiking Interneuron preset has a realistic membrane time
+  constant, resting potential, cell size and spike width, compared with recordings
+  by Goldberg et al. (2008). It needs less current per area and more total current
+  to fire, so scripts that use fixed currents with this preset give different
+  results. Its protocol presets use new amplitudes. The afterhyperpolarization is
+  deeper than before, and deeper than in recorded cells.
+
+  | At 37 °C | Before | Now |
+  | --- | --- | --- |
+  | Time constant | 0.67 ms | 5.7 ms |
+  | Resting potential | -65 mV | -73 mV |
+  | Input resistance | 220 MΩ | 78 MΩ |
+  | Rheobase | 25.6 µA/cm² (77 pA) | 10.2 µA/cm² (714 pA) |
+  | Half-width (at 31 °C) | 0.31 ms (0.57 ms) | 0.26 ms (0.45 ms) |
+  | `area_cm2` | 3e-6 | 70e-6 |
 
 ## [0.3.0] - 2026-12-24
 
