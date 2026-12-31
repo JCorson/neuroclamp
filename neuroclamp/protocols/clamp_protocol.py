@@ -22,6 +22,11 @@ from ..constants import (
     CHIRP_PROTOCOL,
     CURRENT_CLAMP,
     INACTIVATION_PROTOCOL,
+    NOISE_PROTOCOL,
+    PULSE_TRAIN_PROTOCOL,
+    RAMP_PROTOCOL,
+    SINUSOIDAL_PROTOCOL,
+    STEP_PROTOCOL,
     VOLTAGE_CLAMP,
 )
 from .common import (
@@ -360,7 +365,7 @@ class CurrentStepProtocol(_SteppedProtocol):
     """
 
     clamp_mode: ClassVar[str] = CURRENT_CLAMP
-    protocol_type: ClassVar[str] = "Step"
+    protocol_type: ClassVar[str] = STEP_PROTOCOL
 
     holding_current: float = 0.0
 
@@ -395,7 +400,7 @@ class CurrentRampProtocol(_RampProtocol):
     """
 
     clamp_mode: ClassVar[str] = CURRENT_CLAMP
-    protocol_type: ClassVar[str] = "Ramp"
+    protocol_type: ClassVar[str] = RAMP_PROTOCOL
 
     start_current: float
     end_current: float
@@ -426,7 +431,7 @@ class CurrentPulseTrainProtocol(_PulseTrainProtocol):
     """A train of current pulses from the end of the pre-stimulus period."""
 
     clamp_mode: ClassVar[str] = CURRENT_CLAMP
-    protocol_type: ClassVar[str] = "Pulse Train"
+    protocol_type: ClassVar[str] = PULSE_TRAIN_PROTOCOL
 
     def _build_stimulus(self) -> np.ndarray:
         """Build the pulse train.
@@ -460,7 +465,7 @@ class SinusoidalProtocol(_FillingProtocol):
     """
 
     clamp_mode: ClassVar[str] = CURRENT_CLAMP
-    protocol_type: ClassVar[str] = "Sinusoidal"
+    protocol_type: ClassVar[str] = SINUSOIDAL_PROTOCOL
 
     dc_offset: float
     amplitude: float
@@ -547,7 +552,7 @@ class NoiseProtocol(_FillingProtocol):
     """
 
     clamp_mode: ClassVar[str] = CURRENT_CLAMP
-    protocol_type: ClassVar[str] = "Noise"
+    protocol_type: ClassVar[str] = NOISE_PROTOCOL
 
     mean_current: float
     std_current: float
@@ -590,7 +595,7 @@ class VoltageStepProtocol(_SteppedProtocol):
     """
 
     clamp_mode: ClassVar[str] = VOLTAGE_CLAMP
-    protocol_type: ClassVar[str] = "Step"
+    protocol_type: ClassVar[str] = STEP_PROTOCOL
 
     holding_voltage: float
 
@@ -626,7 +631,7 @@ class VoltageRampProtocol(_RampProtocol):
     """
 
     clamp_mode: ClassVar[str] = VOLTAGE_CLAMP
-    protocol_type: ClassVar[str] = "Ramp"
+    protocol_type: ClassVar[str] = RAMP_PROTOCOL
 
     holding_voltage: float
     start_voltage: float
@@ -662,7 +667,7 @@ class VoltagePulseTrainProtocol(_PulseTrainProtocol):
     """
 
     clamp_mode: ClassVar[str] = VOLTAGE_CLAMP
-    protocol_type: ClassVar[str] = "Pulse Train"
+    protocol_type: ClassVar[str] = PULSE_TRAIN_PROTOCOL
 
     holding_voltage: float
 

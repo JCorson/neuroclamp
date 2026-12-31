@@ -1,5 +1,7 @@
 """Default neuron parameter values and domain constants for the Hodgkin-Huxley model."""
 
+from typing import Final
+
 # Default neuron parameters.
 #
 # DEFAULT_K_OUT = 4.0 mM is the physiological mammalian ACSF value
@@ -55,20 +57,26 @@ SIM_SAMPLING_FREQ: float = 40_000.0
 CURRENT_CLAMP: str = "Current Clamp"
 VOLTAGE_CLAMP: str = "Voltage Clamp"
 
-#: Protocol-type name for the chirp (linear frequency-sweep) current-clamp
-#: protocol; a member of :data:`CURRENT_PROTOCOLS`.  Referenced by name in the
-#: analysis layer (which runs impedance analysis only for this protocol) and
-#: the UI, so it gets its own constant rather than a bare string literal.
-CHIRP_PROTOCOL: str = "Chirp"
+# Protocol type names, the members of CURRENT_PROTOCOLS and VOLTAGE_PROTOCOLS.
+# ``Final`` without ``str`` makes the type checker keep each exact string, so the
+# constants are accepted where a ``Literal`` of protocol types is expected.
 
-#: Protocol-type name for the two-pulse steady-state-inactivation voltage-clamp
-#: protocol; a member of :data:`VOLTAGE_PROTOCOLS`.  Each sweep holds at a
-#: different conditioning prepulse voltage and then steps to a fixed test pulse.
-#: Referenced by name in the analysis layer (the sweep executor runs the h∞
-#: inactivation analysis and skips the g-V / τ-V analyses only for this
-#: protocol) and the UI, so it gets its own constant rather than a bare string
-#: literal.
-INACTIVATION_PROTOCOL: str = "Inactivation"
+#: A step to a constant level, one level per sweep, in either clamp mode.
+STEP_PROTOCOL: Final = "Step"
+#: A linear ramp, in either clamp mode.
+RAMP_PROTOCOL: Final = "Ramp"
+#: A repeating train of pulses, in either clamp mode.
+PULSE_TRAIN_PROTOCOL: Final = "Pulse Train"
+#: A sine wave of current on a DC offset.
+SINUSOIDAL_PROTOCOL: Final = "Sinusoidal"
+#: A linear frequency sweep of current, the protocol for impedance analysis.
+CHIRP_PROTOCOL: Final = "Chirp"
+#: Gaussian white-noise current.
+NOISE_PROTOCOL: Final = "Noise"
+#: The two-pulse steady-state-inactivation voltage-clamp protocol: each sweep
+#: holds at a different conditioning prepulse voltage and then steps to a fixed
+#: test pulse.
+INACTIVATION_PROTOCOL: Final = "Inactivation"
 
 #: ``(min, max, unit)`` of the neuron parameters a user may set: the
 #: membrane capacitance, the ion concentrations and the temperature, as fields
@@ -87,19 +95,19 @@ NEURON_PARAMETER_RANGES: dict[str, tuple[float, float, str]] = {
 
 #: Current clamp protocol type names.
 CURRENT_PROTOCOLS: list[str] = [
-    "Step",
-    "Ramp",
-    "Pulse Train",
-    "Sinusoidal",
+    STEP_PROTOCOL,
+    RAMP_PROTOCOL,
+    PULSE_TRAIN_PROTOCOL,
+    SINUSOIDAL_PROTOCOL,
     CHIRP_PROTOCOL,
-    "Noise",
+    NOISE_PROTOCOL,
 ]
 
 #: Voltage clamp protocol type names.
 VOLTAGE_PROTOCOLS: list[str] = [
-    "Step",
-    "Ramp",
-    "Pulse Train",
+    STEP_PROTOCOL,
+    RAMP_PROTOCOL,
+    PULSE_TRAIN_PROTOCOL,
     INACTIVATION_PROTOCOL,
 ]
 
