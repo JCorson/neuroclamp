@@ -10,6 +10,7 @@ from neuroclamp.constants import (
     CURRENT_CLAMP,
     INACTIVATION_PROTOCOL,
     SIM_SAMPLING_FREQ,
+    STEP_PROTOCOL,
 )
 from neuroclamp.presets import PROTOCOL_PRESETS, resolve_protocol_preset
 from neuroclamp.protocols import ClampProtocol, InactivationProtocol
@@ -62,7 +63,7 @@ class ProtocolState(rx.State):
     # ------------------------------------------------------------------ #
     # Protocol parameters                                                #
     # ------------------------------------------------------------------ #
-    protocol_type: str = "Step"
+    protocol_type: str = STEP_PROTOCOL
     pre_stimulus_duration: float = 10.0
     stimulus_duration: float = 30.0
     post_stimulus_duration: float = 10.0
@@ -147,7 +148,7 @@ class ProtocolState(rx.State):
         """
         if self.protocol_type == INACTIVATION_PROTOCOL:
             return False
-        if self.protocol_type != "Step":
+        if self.protocol_type != STEP_PROTOCOL:
             return True
         return self.is_step_single_sweep
 

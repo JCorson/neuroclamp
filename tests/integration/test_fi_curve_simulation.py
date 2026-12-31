@@ -7,6 +7,7 @@ Unit tests with synthetic traces live in tests/unit/test_fi_curve.py.
 
 import neuroclamp
 from neuroclamp.analysis.fi_curve import estimate_rheobase
+from neuroclamp.constants import STEP_PROTOCOL
 
 _MAX_STEP = 20.0
 
@@ -21,7 +22,7 @@ def _run_fi_sweeps(hh_model):
         The FIAnalysisResult of steps from 0 to 20 µA/cm² in 5 µA/cm² steps.
     """
     protocol = neuroclamp.build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=10.0,
         stimulus_duration=50.0,
         post_stimulus_duration=10.0,

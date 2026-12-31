@@ -22,6 +22,7 @@ from neuroclamp import (
     detect_spontaneous_firing,
 )
 from neuroclamp.analysis import run_spikes
+from neuroclamp.constants import RAMP_PROTOCOL, STEP_PROTOCOL
 
 
 def _protocol() -> ClampProtocol:
@@ -31,7 +32,7 @@ def _protocol() -> ClampProtocol:
         Sweeps at 0, 5 and 10 µA/cm², with a stimulus from 10 to 60 ms.
     """
     return build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=10.0,
         stimulus_duration=50.0,
         post_stimulus_duration=10.0,
@@ -249,7 +250,7 @@ def _voltage_clamp_run(neuron: Neuron) -> ClampRun:
         The run.
     """
     protocol = build_voltage_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=10.0,
         stimulus_duration=50.0,
         post_stimulus_duration=10.0,
@@ -453,7 +454,7 @@ def test_spontaneous_firing_honors_the_sweep_selection(hh_model: Neuron) -> None
 def test_spontaneous_firing_needs_a_pre_stimulus_period(hh_model: Neuron) -> None:
     """A protocol whose stimulus starts at time zero is rejected."""
     protocol = build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=0.0,
         stimulus_duration=50.0,
         post_stimulus_duration=10.0,
@@ -471,7 +472,7 @@ def test_spontaneous_firing_rejects_current_before_the_stimulus(
 ) -> None:
     """A ramp that holds a nonzero current before the stimulus is rejected."""
     protocol = build_current_protocol(
-        "Ramp",
+        RAMP_PROTOCOL,
         pre_stimulus_duration=10.0,
         stimulus_duration=50.0,
         post_stimulus_duration=10.0,
@@ -486,7 +487,7 @@ def test_spontaneous_firing_rejects_current_before_the_stimulus(
 def test_spontaneous_firing_accepts_a_ramp_from_zero(hh_model: Neuron) -> None:
     """A ramp that starts at zero current has nothing injected before it."""
     protocol = build_current_protocol(
-        "Ramp",
+        RAMP_PROTOCOL,
         pre_stimulus_duration=10.0,
         stimulus_duration=50.0,
         post_stimulus_duration=10.0,

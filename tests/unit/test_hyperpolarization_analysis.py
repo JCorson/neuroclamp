@@ -15,6 +15,7 @@ from neuroclamp.analysis.hyperpolarization import (
     analyze_hyperpolarization,
     compute_sag_point,
 )
+from neuroclamp.constants import STEP_PROTOCOL
 from tests._runs import run_with_spikes
 
 # ---------------------------------------------------------------------------
@@ -541,7 +542,7 @@ def _hyp_protocol(
         The protocol, 350 ms long.
     """
     return build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=50.0,
         stimulus_duration=200.0,
         post_stimulus_duration=100.0,

@@ -9,9 +9,15 @@ import neuroclamp
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CURRENT_CLAMP,
+    CURRENT_PROTOCOLS,
     FI_CURVE,
+    INACTIVATION_PROTOCOL,
     IV_CURVE,
+    NOISE_PROTOCOL,
+    PULSE_TRAIN_PROTOCOL,
+    RAMP_PROTOCOL,
     REPETITIVE_FIRING,
+    STEP_PROTOCOL,
 )
 from neuroclamp.presets import (
     NEURON_PRESET_NAMES,
@@ -46,10 +52,7 @@ def _is_valid_protocol_array(result: np.ndarray) -> bool:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "protocol_type",
-    ["Step", "Ramp", "Pulse Train", "Sinusoidal", "Chirp", "Noise"],
-)
+@pytest.mark.parametrize("protocol_type", CURRENT_PROTOCOLS)
 def test_current_protocol_types(protocol_type: str) -> None:
     """Each current clamp protocol type returns a valid single-sweep list."""
     result = build_current_protocol(
@@ -62,7 +65,7 @@ def test_current_protocol_types(protocol_type: str) -> None:
 
 @pytest.mark.parametrize(
     "protocol_type",
-    ["Step", "Ramp", "Pulse Train"],
+    [STEP_PROTOCOL, RAMP_PROTOCOL, PULSE_TRAIN_PROTOCOL],
 )
 def test_voltage_protocol_types(protocol_type: str) -> None:
     """Each voltage clamp protocol type returns a valid single-sweep list."""
@@ -79,7 +82,7 @@ def test_voltage_protocol_types(protocol_type: str) -> None:
     [
         pytest.param(
             build_current_protocol,
-            "Step",
+            STEP_PROTOCOL,
             "holding_current",
             -1,
             {"min_stimulus": -2.0, "max_stimulus": -0.4, "stimulus_step": 0.4},
@@ -87,7 +90,7 @@ def test_voltage_protocol_types(protocol_type: str) -> None:
         ),
         pytest.param(
             build_current_protocol,
-            "Ramp",
+            RAMP_PROTOCOL,
             "start_current",
             0,
             {"end_current": 2.5},
@@ -95,7 +98,7 @@ def test_voltage_protocol_types(protocol_type: str) -> None:
         ),
         pytest.param(
             build_voltage_protocol,
-            "Step",
+            STEP_PROTOCOL,
             "holding_voltage",
             -70,
             {"min_stimulus": -62.5, "max_stimulus": -62.5},
@@ -103,7 +106,7 @@ def test_voltage_protocol_types(protocol_type: str) -> None:
         ),
         pytest.param(
             build_voltage_protocol,
-            "Ramp",
+            RAMP_PROTOCOL,
             "holding_voltage",
             -70,
             {"start_voltage": -70.5, "end_voltage": 40.25},
@@ -111,7 +114,7 @@ def test_voltage_protocol_types(protocol_type: str) -> None:
         ),
         pytest.param(
             build_voltage_protocol,
-            "Pulse Train",
+            PULSE_TRAIN_PROTOCOL,
             "holding_voltage",
             -70,
             {"pulse_amplitude": 20.5},
@@ -148,7 +151,7 @@ def _inactivation_protocol() -> tuple[np.ndarray, float, float, float, list[floa
     pre_ms, stim_ms, post_ms = 50.0, 10.0, 5.0
     min_v, max_v, step_v = -100.0, -20.0, 20.0
     arrays = build_voltage_protocol(
-        protocol_type="Inactivation",
+        protocol_type=INACTIVATION_PROTOCOL,
         sampling_frequency=SAMPLING_FREQUENCY,
         pre_stimulus_duration=pre_ms,
         stimulus_duration=stim_ms,
@@ -186,7 +189,7 @@ def test_build_voltage_protocol_inactivation_requires_prepulse_range() -> None:
     """A missing prepulse range (min == max) is rejected."""
     with pytest.raises(ValueError, match="prepulse range"):
         build_voltage_protocol(
-            protocol_type="Inactivation",
+            protocol_type=INACTIVATION_PROTOCOL,
             sampling_frequency=SAMPLING_FREQUENCY,
             min_stimulus=-80.0,
             max_stimulus=-80.0,
@@ -198,7 +201,7 @@ def test_build_voltage_protocol_inactivation_requires_positive_step() -> None:
     """A zero step over a prepulse range is rejected."""
     with pytest.raises(ValueError, match="stimulus_step"):
         build_voltage_protocol(
-            protocol_type="Inactivation",
+            protocol_type=INACTIVATION_PROTOCOL,
             sampling_frequency=SAMPLING_FREQUENCY,
             min_stimulus=-100.0,
             max_stimulus=-20.0,
@@ -210,7 +213,7 @@ def test_build_voltage_protocol_inactivation_rejects_min_gt_max() -> None:
     """A prepulse range with min > max is rejected."""
     with pytest.raises(ValueError, match="min_stimulus"):
         build_voltage_protocol(
-            protocol_type="Inactivation",
+            protocol_type=INACTIVATION_PROTOCOL,
             sampling_frequency=SAMPLING_FREQUENCY,
             min_stimulus=-20.0,
             max_stimulus=-100.0,
@@ -298,9 +301,9 @@ def test_build_protocol_from_preset_unknown_raises() -> None:
 
 def test_noise_protocol_is_reproducible_with_a_seed() -> None:
     """The same seed gives the same noise, and another seed does not."""
-    first = build_current_protocol("Noise", 40_000.0, seed=7).stimulus
-    second = build_current_protocol("Noise", 40_000.0, seed=7).stimulus
-    other = build_current_protocol("Noise", 40_000.0, seed=8).stimulus
+    first = build_current_protocol(NOISE_PROTOCOL, 40_000.0, seed=7).stimulus
+    second = build_current_protocol(NOISE_PROTOCOL, 40_000.0, seed=7).stimulus
+    other = build_current_protocol(NOISE_PROTOCOL, 40_000.0, seed=8).stimulus
 
     np.testing.assert_array_equal(first, second)
     assert not np.array_equal(first, other)
@@ -326,7 +329,8 @@ def test_resolve_protocol_preset_applies_adjustment_then_overrides() -> None:
     [
         name
         for name, preset in PROTOCOL_PRESETS.items()
-        if preset["clamp_mode"] == CURRENT_CLAMP and preset["protocol_type"] == "Step"
+        if preset["clamp_mode"] == CURRENT_CLAMP
+        and preset["protocol_type"] == STEP_PROTOCOL
     ],
 )
 def test_every_current_step_preset_sets_its_holding_current(name: str) -> None:

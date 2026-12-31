@@ -29,7 +29,14 @@ from neuroclamp import (
 from neuroclamp.analysis.ap_metrics import APAnalysisResult, SpikeMetrics
 from neuroclamp.analysis.burst_metrics import BurstAnalysisResult
 from neuroclamp.analysis.calcium_transients import CalciumTransient
-from neuroclamp.constants import CURRENT_CLAMP, VOLTAGE_CLAMP
+from neuroclamp.constants import (
+    CHIRP_PROTOCOL,
+    CURRENT_CLAMP,
+    INACTIVATION_PROTOCOL,
+    RAMP_PROTOCOL,
+    STEP_PROTOCOL,
+    VOLTAGE_CLAMP,
+)
 from neuroclamp.presets import make_squid_giant_axon
 from tests._cc_runs import make_cc_run, make_cc_step_protocol
 from tests._vc_runs import make_vc_run
@@ -411,7 +418,7 @@ def test_compute_impedance_data_of_a_chirp_filling_the_sweep() -> None:
     that value with no resonance.
     """
     chirp = build_current_protocol(
-        "Chirp",
+        CHIRP_PROTOCOL,
         pre_stimulus_duration=100.0,
         stimulus_duration=0.0,
         post_stimulus_duration=2000.0,
@@ -438,7 +445,7 @@ def test_compute_impedance_data_of_a_chirp_filling_the_sweep() -> None:
 def test_compute_impedance_data_reports_why_a_chirp_has_no_profile() -> None:
     """A chirp run the analysis refuses gives the analysis's reason as it is."""
     chirp = build_current_protocol(
-        "Chirp",
+        CHIRP_PROTOCOL,
         pre_stimulus_duration=0.0,
         stimulus_duration=1000.0,
         post_stimulus_duration=0.0,
@@ -459,7 +466,7 @@ def test_compute_impedance_data_reports_why_a_chirp_has_no_profile() -> None:
 def test_compute_impedance_data_reports_a_chirp_without_amplitude() -> None:
     """A chirp of zero amplitude gets its own reason, not a generic message."""
     chirp = build_current_protocol(
-        "Chirp",
+        CHIRP_PROTOCOL,
         pre_stimulus_duration=0.0,
         stimulus_duration=1000.0,
         post_stimulus_duration=0.0,
@@ -645,7 +652,7 @@ def test_single_sweep_rheobase_is_a_dash_for_spontaneous_firing() -> None:
 def test_single_sweep_rheobase_is_a_dash_without_a_step() -> None:
     """A ramp that fires bounds no rheobase, since it has no step level."""
     ramp = build_current_protocol(
-        "Ramp", pre_stimulus_duration=10.0, stimulus_duration=80.0
+        RAMP_PROTOCOL, pre_stimulus_duration=10.0, stimulus_duration=80.0
     )
     run = make_cc_run(ramp, [[]])
     assert _single_sweep_rheobase(run, _spikes_at([30.0])) == "—"
@@ -684,7 +691,10 @@ def _flat_inward(time: np.ndarray, level: float) -> np.ndarray:
 def test_inactivation_run_gives_only_inactivation_data() -> None:
     """An Inactivation run gives h∞ data and no I-V, G-V or τ-V data."""
     protocol = build_voltage_protocol(
-        "Inactivation", min_stimulus=-100.0, max_stimulus=-40.0, stimulus_step=20.0
+        INACTIVATION_PROTOCOL,
+        min_stimulus=-100.0,
+        max_stimulus=-40.0,
+        stimulus_step=20.0,
     )
     run = make_vc_run(protocol, _flat_inward)
 
@@ -697,7 +707,7 @@ def test_inactivation_run_gives_only_inactivation_data() -> None:
 def test_step_shorter_than_one_millisecond_gives_no_iv_data() -> None:
     """A step too short to reach a steady state gives no I-V data."""
     protocol = build_voltage_protocol(
-        "Step",
+        STEP_PROTOCOL,
         stimulus_duration=0.5,
         min_stimulus=-40.0,
         max_stimulus=0.0,

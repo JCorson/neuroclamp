@@ -9,9 +9,7 @@ import pytest
 
 from neuroclamp import (
     CURRENT_CLAMP,
-    CURRENT_PROTOCOLS,
     VOLTAGE_CLAMP,
-    VOLTAGE_PROTOCOLS,
     ChirpProtocol,
     ClampProtocol,
     CurrentPulseTrainProtocol,
@@ -26,6 +24,17 @@ from neuroclamp import (
     build_current_protocol,
     build_voltage_protocol,
 )
+from neuroclamp.constants import (
+    CHIRP_PROTOCOL,
+    CURRENT_PROTOCOLS,
+    INACTIVATION_PROTOCOL,
+    NOISE_PROTOCOL,
+    PULSE_TRAIN_PROTOCOL,
+    RAMP_PROTOCOL,
+    SINUSOIDAL_PROTOCOL,
+    STEP_PROTOCOL,
+    VOLTAGE_PROTOCOLS,
+)
 
 FS = 10_000.0  # Hz; ms * 10 is the sample index
 PRE, STIM, POST = 10.0, 30.0, 10.0
@@ -38,19 +47,19 @@ _INACTIVATION_RANGE: dict[str, Any] = {
 }
 
 _CURRENT_CLASSES = {
-    "Step": CurrentStepProtocol,
-    "Ramp": CurrentRampProtocol,
-    "Pulse Train": CurrentPulseTrainProtocol,
-    "Sinusoidal": SinusoidalProtocol,
-    "Chirp": ChirpProtocol,
-    "Noise": NoiseProtocol,
+    STEP_PROTOCOL: CurrentStepProtocol,
+    RAMP_PROTOCOL: CurrentRampProtocol,
+    PULSE_TRAIN_PROTOCOL: CurrentPulseTrainProtocol,
+    SINUSOIDAL_PROTOCOL: SinusoidalProtocol,
+    CHIRP_PROTOCOL: ChirpProtocol,
+    NOISE_PROTOCOL: NoiseProtocol,
 }
 
 _VOLTAGE_CLASSES = {
-    "Step": VoltageStepProtocol,
-    "Ramp": VoltageRampProtocol,
-    "Pulse Train": VoltagePulseTrainProtocol,
-    "Inactivation": InactivationProtocol,
+    STEP_PROTOCOL: VoltageStepProtocol,
+    RAMP_PROTOCOL: VoltageRampProtocol,
+    PULSE_TRAIN_PROTOCOL: VoltagePulseTrainProtocol,
+    INACTIVATION_PROTOCOL: InactivationProtocol,
 }
 
 
@@ -93,7 +102,7 @@ def test_current_builder_returns_the_type_class(protocol_type: str) -> None:
 @pytest.mark.parametrize("protocol_type", VOLTAGE_PROTOCOLS)
 def test_voltage_builder_returns_the_type_class(protocol_type: str) -> None:
     """The voltage builder returns the record class of the protocol type."""
-    kwargs = _INACTIVATION_RANGE if protocol_type == "Inactivation" else {}
+    kwargs = _INACTIVATION_RANGE if protocol_type == INACTIVATION_PROTOCOL else {}
     protocol = build_voltage_protocol(protocol_type, FS, **kwargs)
     assert type(protocol) is _VOLTAGE_CLASSES[protocol_type]
     assert protocol.clamp_mode == VOLTAGE_CLAMP
@@ -103,7 +112,7 @@ def test_voltage_builder_returns_the_type_class(protocol_type: str) -> None:
 
 def test_record_keeps_only_its_own_parameters() -> None:
     """A record has the parameters its type uses and no others."""
-    protocol = build_current_protocol("Ramp", FS, end_current=5.0)
+    protocol = build_current_protocol(RAMP_PROTOCOL, FS, end_current=5.0)
     assert isinstance(protocol, CurrentRampProtocol)
     names = {f.name for f in dataclasses.fields(protocol) if f.init}
     assert names == {
@@ -124,14 +133,16 @@ def test_constructing_a_record_builds_its_stimulus() -> None:
         **_common(), min_stimulus=0.0, max_stimulus=10.0, stimulus_step=5.0
     )
     built = build_current_protocol(
-        "Step", FS, min_stimulus=0.0, max_stimulus=10.0, stimulus_step=5.0
+        STEP_PROTOCOL, FS, min_stimulus=0.0, max_stimulus=10.0, stimulus_step=5.0
     )
     np.testing.assert_array_equal(protocol.stimulus, built.stimulus)
 
 
 def test_single_step_stimulus_is_a_rectangular_step() -> None:
     """A single current step is 0, then its amplitude over the stimulus, then 0."""
-    protocol = build_current_protocol("Step", FS, min_stimulus=3.0, max_stimulus=3.0)
+    protocol = build_current_protocol(
+        STEP_PROTOCOL, FS, min_stimulus=3.0, max_stimulus=3.0
+    )
     sweep = protocol.stimulus[0]
     t = protocol.time_ms
     assert sweep.shape == (int(TOTAL * FS / 1000.0) + 1,)
@@ -144,7 +155,7 @@ def test_single_step_stimulus_is_a_rectangular_step() -> None:
 def test_current_step_family_levels_and_window() -> None:
     """A current Step family reports each step amplitude and the step window."""
     protocol = build_current_protocol(
-        "Step", FS, min_stimulus=0.0, max_stimulus=20.0, stimulus_step=5.0
+        STEP_PROTOCOL, FS, min_stimulus=0.0, max_stimulus=20.0, stimulus_step=5.0
     )
     assert protocol.step_levels == pytest.approx((0.0, 5.0, 10.0, 15.0, 20.0))
     assert protocol.stimulus_window_ms == (PRE, PRE + STIM)
@@ -155,7 +166,7 @@ def test_current_step_family_levels_and_window() -> None:
 def test_voltage_step_family_levels_exclude_holding() -> None:
     """A voltage Step family reports the step voltages, not the holding voltage."""
     protocol = build_voltage_protocol(
-        "Step",
+        STEP_PROTOCOL,
         FS,
         holding_voltage=-80.0,
         min_stimulus=-60.0,
@@ -171,12 +182,14 @@ def test_voltage_step_family_levels_exclude_holding() -> None:
 @pytest.mark.parametrize("builder", [build_current_protocol, build_voltage_protocol])
 def test_ramp_has_no_levels(builder: Any) -> None:
     """A Ramp in either mode has no step level and spans the ramp window."""
-    protocol = builder("Ramp", FS)
+    protocol = builder(RAMP_PROTOCOL, FS)
     assert protocol.step_levels == (None,)
     assert protocol.stimulus_window_ms == (PRE, PRE + STIM)
 
 
-@pytest.mark.parametrize("protocol_type", ["Sinusoidal", "Chirp", "Noise"])
+@pytest.mark.parametrize(
+    "protocol_type", [SINUSOIDAL_PROTOCOL, CHIRP_PROTOCOL, NOISE_PROTOCOL]
+)
 def test_filling_waveform_windows(protocol_type: str) -> None:
     """Sinusoidal, Chirp and Noise span the stimulus, or the rest of the sweep at 0."""
     protocol = build_current_protocol(protocol_type, FS)
@@ -189,7 +202,7 @@ def test_filling_waveform_windows(protocol_type: str) -> None:
 @pytest.mark.parametrize("builder", [build_current_protocol, build_voltage_protocol])
 def test_pulse_train_window_runs_to_end(builder: Any) -> None:
     """A Pulse Train's window runs to the end of the sweep, where its pulses do."""
-    protocol = builder("Pulse Train", FS)
+    protocol = builder(PULSE_TRAIN_PROTOCOL, FS)
     assert protocol.stimulus_window_ms == (PRE, TOTAL)
     assert protocol.step_levels == (None,)
 
@@ -197,7 +210,7 @@ def test_pulse_train_window_runs_to_end(builder: Any) -> None:
 def test_inactivation_windows_and_levels() -> None:
     """Inactivation reports the prepulse and test windows and the prepulse voltages."""
     protocol = build_voltage_protocol(
-        "Inactivation", FS, test_pulse_voltage=-10.0, **_INACTIVATION_RANGE
+        INACTIVATION_PROTOCOL, FS, test_pulse_voltage=-10.0, **_INACTIVATION_RANGE
     )
     assert isinstance(protocol, InactivationProtocol)
     assert protocol.prepulse_window_ms == (0.0, PRE)
@@ -229,7 +242,7 @@ def test_step_record_rejects_an_invalid_range() -> None:
 
 def test_record_is_frozen_and_stimulus_read_only() -> None:
     """Neither the parameters nor the stimulus of a record can change."""
-    protocol = build_current_protocol("Ramp", FS)
+    protocol = build_current_protocol(RAMP_PROTOCOL, FS)
     assert isinstance(protocol, CurrentRampProtocol)
     with pytest.raises(dataclasses.FrozenInstanceError):
         protocol.end_current = 1.0  # ty: ignore[invalid-assignment]
@@ -245,7 +258,7 @@ def test_base_class_cannot_be_built() -> None:
 
 def test_time_axis_matches_samples() -> None:
     """The time axis has one entry per sample and spans the whole sweep."""
-    protocol = build_current_protocol("Step", FS)
+    protocol = build_current_protocol(STEP_PROTOCOL, FS)
     assert protocol.duration_ms == pytest.approx(TOTAL)
     assert protocol.time_ms.shape == (protocol.stimulus.shape[1],)
     assert protocol.time_ms[-1] == pytest.approx(TOTAL)
@@ -254,7 +267,7 @@ def test_time_axis_matches_samples() -> None:
 def test_time_axis_follows_sampling_interval_off_grid() -> None:
     """The time axis steps by the sampling interval when the duration is off-grid."""
     protocol = build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=7.3,
         stimulus_duration=11.1,
         post_stimulus_duration=3.3,
@@ -264,16 +277,16 @@ def test_time_axis_follows_sampling_interval_off_grid() -> None:
 
 def test_noise_without_seed_records_a_reproducible_seed() -> None:
     """A Noise protocol without a seed records one that rebuilds the same noise."""
-    protocol = build_current_protocol("Noise", FS)
+    protocol = build_current_protocol(NOISE_PROTOCOL, FS)
     assert isinstance(protocol, NoiseProtocol)
     assert isinstance(protocol.seed, int)
-    rebuilt = build_current_protocol("Noise", FS, seed=protocol.seed)
+    rebuilt = build_current_protocol(NOISE_PROTOCOL, FS, seed=protocol.seed)
     np.testing.assert_array_equal(protocol.stimulus, rebuilt.stimulus)
 
 
 def test_stimulus_is_built_once() -> None:
     """The stimulus is built on first access and the same array is returned after."""
-    protocol = build_current_protocol("Ramp", FS)
+    protocol = build_current_protocol(RAMP_PROTOCOL, FS)
     assert protocol.stimulus is protocol.stimulus
 
 

@@ -18,6 +18,7 @@ from neuroclamp.analysis.gv_curve import (
     boltzmann,
 )
 from neuroclamp.analysis.iv_curve import IVAnalysisResult, IVPoint
+from neuroclamp.constants import INACTIVATION_PROTOCOL, STEP_PROTOCOL
 from neuroclamp.presets import make_squid_giant_axon
 from tests._vc_runs import make_vc_run
 
@@ -272,7 +273,7 @@ def _gv_step_protocol() -> ClampProtocol:
         The protocol record.
     """
     return build_voltage_protocol(
-        "Step", min_stimulus=-60.0, max_stimulus=20.0, stimulus_step=10.0
+        STEP_PROTOCOL, min_stimulus=-60.0, max_stimulus=20.0, stimulus_step=10.0
     )
 
 
@@ -321,7 +322,10 @@ def test_analyze_gv_without_a_sodium_channel_needs_a_reversal_potential():
 def test_analyze_gv_rejects_an_inactivation_run():
     """An Inactivation run's swept voltage is no step voltage for a G-V."""
     protocol = build_voltage_protocol(
-        "Inactivation", min_stimulus=-100.0, max_stimulus=-40.0, stimulus_step=20.0
+        INACTIVATION_PROTOCOL,
+        min_stimulus=-100.0,
+        max_stimulus=-40.0,
+        stimulus_step=20.0,
     )
 
     with pytest.raises(ValueError, match="A G-V curve needs a Voltage Clamp Step"):

@@ -13,6 +13,7 @@ from neuroclamp.constants import (
     ACTION_POTENTIAL,
     CURRENT_CLAMP,
     SQUID_GIANT_AXON,
+    STEP_PROTOCOL,
     VOLTAGE_CLAMP,
 )
 from neuroclamp_ui.export import (
@@ -212,7 +213,7 @@ def test_build_export_metadata_contents() -> None:
             neuron_preset="Squid",
             protocol_preset="I-V",
             clamp_mode=VOLTAGE_CLAMP,
-            protocol_type="Step",
+            protocol_type=STEP_PROTOCOL,
             protocol_params={"stimulus_duration_ms": 30.0},
             sweep_labels=["-10 mV", "+0 mV"],
             continuous=True,
@@ -243,7 +244,7 @@ def test_build_export_metadata_records_the_installed_version() -> None:
             neuron_preset="Squid",
             protocol_preset="",
             clamp_mode=CURRENT_CLAMP,
-            protocol_type="Step",
+            protocol_type=STEP_PROTOCOL,
             protocol_params={},
             sweep_labels=["sweep"],
         )

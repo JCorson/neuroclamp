@@ -15,7 +15,7 @@ from neuroclamp import (
     build_current_protocol,
     build_voltage_protocol,
 )
-from neuroclamp.constants import SIM_SAMPLING_FREQ
+from neuroclamp.constants import SIM_SAMPLING_FREQ, STEP_PROTOCOL
 
 _SIM_INTERVAL_MS = 1000.0 / SIM_SAMPLING_FREQ
 
@@ -38,7 +38,7 @@ def _family_protocol(
         The protocol record.
     """
     return build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         sampling_frequency=sampling_frequency,
         pre_stimulus_duration=pre_stimulus_duration,
         stimulus_duration=stimulus_duration,
@@ -56,7 +56,7 @@ def _single_protocol() -> ClampProtocol:
         The protocol record.
     """
     return build_voltage_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=1.0,
         stimulus_duration=2.0,
         post_stimulus_duration=1.0,

@@ -9,7 +9,14 @@ from collections.abc import Mapping
 
 import numpy as np
 
-from neuroclamp.constants import SIM_SAMPLING_FREQ, VOLTAGE_CLAMP
+from neuroclamp.constants import (
+    CHIRP_PROTOCOL,
+    INACTIVATION_PROTOCOL,
+    SIM_SAMPLING_FREQ,
+    SINUSOIDAL_PROTOCOL,
+    STEP_PROTOCOL,
+    VOLTAGE_CLAMP,
+)
 
 from .results import ToolError
 
@@ -78,7 +85,10 @@ def check_protocol(
             f"{MAX_SWEEP_DURATION_MS:g} ms, got {total:g} ms."
         )
 
-    if protocol_type in ("Chirp", "Sinusoidal") and params["stimulus_duration"] <= 0:
+    if (
+        protocol_type in (CHIRP_PROTOCOL, SINUSOIDAL_PROTOCOL)
+        and params["stimulus_duration"] <= 0
+    ):
         return _out_of_range(f"A {protocol_type} needs a positive stimulus_duration.")
 
     error = _check_levels(clamp_mode, params)
@@ -90,7 +100,7 @@ def check_protocol(
             "pulse_width must be positive and pulse_interval at least 0.1 ms."
         )
 
-    if protocol_type in ("Step", "Inactivation"):
+    if protocol_type in (STEP_PROTOCOL, INACTIVATION_PROTOCOL):
         span = params["max_stimulus"] - params["min_stimulus"]
         step = params["stimulus_step"]
         if span > 0 and step > 0:

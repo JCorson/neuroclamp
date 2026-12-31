@@ -42,9 +42,12 @@ from neuroclamp.constants import (
     INACTIVATION_PROTOCOL,
     IV_CURVE,
     NA_CHANNEL_ACTIVATION,
+    PULSE_TRAIN_PROTOCOL,
     PURKINJE,
+    RAMP_PROTOCOL,
     REPETITIVE_FIRING,
     SQUID_GIANT_AXON,
+    STEP_PROTOCOL,
     STN,
     THALAMIC_RELAY,
     TRN,
@@ -740,7 +743,7 @@ async def test_set_clamp_mode_to_current_resets_protocol_type() -> None:
     """set_clamp_mode('Current Clamp') resets protocol_type to the first CC option."""
     ps = _make_protocol_state()
     ps.clamp_mode = VOLTAGE_CLAMP
-    ps.protocol_type = "Ramp"
+    ps.protocol_type = RAMP_PROTOCOL
     with session(ps):
         [_ async for _ in ps.set_clamp_mode(CURRENT_CLAMP)]
     assert ps.protocol_type == constants.CURRENT_PROTOCOLS[0]
@@ -781,7 +784,7 @@ def test_protocol_options_voltage_clamp() -> None:
 def test_can_run_continuous_true_for_step_single_sweep() -> None:
     """can_run_continuous is True for a single-step Step protocol (min == max)."""
     ps = _make_protocol_state()
-    ps.protocol_type = "Step"
+    ps.protocol_type = STEP_PROTOCOL
     ps.min_stimulus = 10.0
     ps.max_stimulus = 10.0
     ps.stimulus_step = 0.0
@@ -791,7 +794,7 @@ def test_can_run_continuous_true_for_step_single_sweep() -> None:
 def test_can_run_continuous_false_for_step_multi_sweep() -> None:
     """can_run_continuous is False for a multi-sweep Step protocol."""
     ps = _make_protocol_state()
-    ps.protocol_type = "Step"
+    ps.protocol_type = STEP_PROTOCOL
     ps.min_stimulus = -10.0
     ps.max_stimulus = 20.0
     ps.stimulus_step = 2.5
@@ -801,7 +804,7 @@ def test_can_run_continuous_false_for_step_multi_sweep() -> None:
 def test_can_run_continuous_true_for_ramp() -> None:
     """can_run_continuous is True for the Ramp protocol."""
     ps = _make_protocol_state()
-    ps.protocol_type = "Ramp"
+    ps.protocol_type = RAMP_PROTOCOL
     assert ps.can_run_continuous is True
 
 
@@ -1215,7 +1218,7 @@ def test_labeled_sweeps_single_sweep_current_clamp_has_empty_label() -> None:
     """Single-sweep current clamp protocol returns an empty sweep label."""
     ps = _make_protocol_state()
     ps.clamp_mode = CURRENT_CLAMP
-    ps.protocol_type = "Step"
+    ps.protocol_type = STEP_PROTOCOL
     ps.min_stimulus = 10.0
     ps.max_stimulus = 10.0
     ps.stimulus_step = 0.0
@@ -1228,7 +1231,7 @@ def test_labeled_sweeps_multi_sweep_current_clamp_labels_contain_unit() -> None:
     """Multi-sweep current clamp Step protocol labels include µA/cm² unit."""
     ps = _make_protocol_state()
     ps.clamp_mode = CURRENT_CLAMP
-    ps.protocol_type = "Step"
+    ps.protocol_type = STEP_PROTOCOL
     ps.min_stimulus = 0.0
     ps.max_stimulus = 10.0
     ps.stimulus_step = 5.0
@@ -1244,7 +1247,7 @@ def test_labeled_sweeps_multi_sweep_current_clamp_label_values() -> None:
     """Multi-sweep current clamp labels match the actual stimulus values."""
     ps = _make_protocol_state()
     ps.clamp_mode = CURRENT_CLAMP
-    ps.protocol_type = "Step"
+    ps.protocol_type = STEP_PROTOCOL
     ps.min_stimulus = 0.0
     ps.max_stimulus = 10.0
     ps.stimulus_step = 5.0
@@ -1257,7 +1260,7 @@ def test_labeled_sweeps_single_sweep_voltage_clamp_has_empty_label() -> None:
     """Single-sweep voltage clamp protocol returns an empty sweep label."""
     ps = _make_protocol_state()
     ps.clamp_mode = VOLTAGE_CLAMP
-    ps.protocol_type = "Step"
+    ps.protocol_type = STEP_PROTOCOL
     ps.min_stimulus = -70.0
     ps.max_stimulus = -70.0
     ps.stimulus_step = 0.0
@@ -1270,7 +1273,7 @@ def test_labeled_sweeps_multi_sweep_voltage_clamp_labels_contain_unit() -> None:
     """Multi-sweep voltage clamp Step protocol labels include mV unit."""
     ps = _make_protocol_state()
     ps.clamp_mode = VOLTAGE_CLAMP
-    ps.protocol_type = "Step"
+    ps.protocol_type = STEP_PROTOCOL
     ps.min_stimulus = -40.0
     ps.max_stimulus = 40.0
     ps.stimulus_step = 20.0
@@ -1286,7 +1289,7 @@ def test_labeled_sweeps_multi_sweep_voltage_clamp_label_values() -> None:
     """Multi-sweep voltage clamp labels match the actual voltage step values."""
     ps = _make_protocol_state()
     ps.clamp_mode = VOLTAGE_CLAMP
-    ps.protocol_type = "Step"
+    ps.protocol_type = STEP_PROTOCOL
     ps.min_stimulus = -40.0
     ps.max_stimulus = 40.0
     ps.stimulus_step = 40.0
@@ -1300,7 +1303,7 @@ def test_labeled_sweeps_inactivation_labels_name_the_prepulse() -> None:
     """Inactivation sweeps are labeled with their conditioning prepulse."""
     ps = _make_protocol_state()
     ps.clamp_mode = VOLTAGE_CLAMP
-    ps.protocol_type = "Inactivation"
+    ps.protocol_type = INACTIVATION_PROTOCOL
     ps.min_stimulus = -100.0
     ps.max_stimulus = -60.0
     ps.stimulus_step = 20.0
@@ -2508,19 +2511,19 @@ def test_record_export_context_captures_run_provenance() -> None:
         neuron_preset=SQUID_GIANT_AXON,
         protocol_preset="",
         mode=CURRENT_CLAMP,
-        ptype="Step",
+        ptype=STEP_PROTOCOL,
         protocol_params=_protocol_export_params(ps),
     )
     meta = dict(st._export_metadata)
     assert meta["neuron_preset"] == SQUID_GIANT_AXON
-    assert meta["protocol_type"] == "Step"
+    assert meta["protocol_type"] == STEP_PROTOCOL
     assert meta["stimulus_duration_ms"] == f"{ps.stimulus_duration:g}"
     assert meta["sweep s02"] == "b"
     assert meta["continuous_mode"] == "false"
     assert meta["initial_voltage_mV"] == "0"
     assert float(meta["v_rest"]) == NEURON_PRESETS[SQUID_GIANT_AXON]().v_rest
     assert st._export_neuron_name == SQUID_GIANT_AXON
-    assert st._export_protocol_name == "Step"
+    assert st._export_protocol_name == STEP_PROTOCOL
 
 
 def test_protocol_export_params_step_records_range() -> None:
@@ -2528,7 +2531,7 @@ def test_protocol_export_params_step_records_range() -> None:
     from neuroclamp_ui.state.simulation import _protocol_export_params
 
     ps = _make_protocol_state()
-    ps.protocol_type = "Step"
+    ps.protocol_type = STEP_PROTOCOL
     ps.min_stimulus, ps.max_stimulus, ps.stimulus_step = 0.0, 20.0, 5.0
     params = _protocol_export_params(ps)
     assert params["min_stimulus_uA_cm2"] == pytest.approx(0.0)
@@ -2543,7 +2546,7 @@ def test_protocol_export_params_ramp_records_endpoints_only() -> None:
     from neuroclamp_ui.state.simulation import _protocol_export_params
 
     ps = _make_protocol_state()
-    ps.protocol_type = "Ramp"
+    ps.protocol_type = RAMP_PROTOCOL
     ps.start_current, ps.end_current = 1.0, 9.0
     params = _protocol_export_params(ps)
     assert params["start_current_uA_cm2"] == pytest.approx(1.0)
@@ -2558,11 +2561,11 @@ def test_protocol_export_params_voltage_clamp_records_holding_voltage() -> None:
     ps = _make_protocol_state()
     ps.clamp_mode = VOLTAGE_CLAMP
     ps.holding_voltage = -80.0
-    for ptype in ("Step", "Ramp", "Pulse Train"):
+    for ptype in (STEP_PROTOCOL, RAMP_PROTOCOL, PULSE_TRAIN_PROTOCOL):
         ps.protocol_type = ptype
         params = _protocol_export_params(ps)
         assert params["holding_voltage_mV"] == pytest.approx(-80.0)
-    ps.protocol_type = "Step"
+    ps.protocol_type = STEP_PROTOCOL
     ps.min_stimulus = -20.0
     assert _protocol_export_params(ps)["min_stimulus_mV"] == pytest.approx(-20.0)
 
@@ -2602,7 +2605,7 @@ def test_run_starts_at_the_rest_set_by_the_sliders() -> None:
     ns = _make_neuron_state()
     ns.K_out = 10.0
     neuron = ns._build_neuron()
-    state = _starting_state(neuron, build_current_protocol("Step"))
+    state = _starting_state(neuron, build_current_protocol(STEP_PROTOCOL))
     assert state is not None
     v_eq, _ = find_coupled_equilibrium(neuron)
     assert state.V == pytest.approx(v_eq, abs=1e-6)
@@ -2613,9 +2616,11 @@ def test_run_starts_at_the_rest_set_by_the_sliders() -> None:
 def test_run_starts_at_the_rest_under_the_protocols_hold() -> None:
     """A Step protocol's holding current sets where the run starts."""
     neuron = NEURON_PRESETS[STN]()
-    held = _starting_state(neuron, build_current_protocol("Step", holding_current=-2.0))
+    held = _starting_state(
+        neuron, build_current_protocol(STEP_PROTOCOL, holding_current=-2.0)
+    )
     assert held == starting_state(neuron, -2.0)
-    assert held != _starting_state(neuron, build_current_protocol("Ramp"))
+    assert held != _starting_state(neuron, build_current_protocol(RAMP_PROTOCOL))
 
 
 def test_holding_current_reaches_the_stimulus_start_and_export() -> None:
@@ -2635,7 +2640,7 @@ def test_leftover_hold_does_not_affect_a_ramp() -> None:
     """A hold set for a current step does not change where a ramp starts."""
     ps = _make_protocol_state()
     ps.holding_current = -2.0
-    ps.protocol_type = "Ramp"
+    ps.protocol_type = RAMP_PROTOCOL
     neuron = _make_neuron_state()._build_neuron()
     assert _starting_state(neuron, ps._build_protocol()) == starting_state(neuron)
 

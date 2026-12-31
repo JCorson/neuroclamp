@@ -16,6 +16,7 @@ from neuroclamp.analysis.iv_curve import (
     analyze_iv,
     compute_iv_point,
 )
+from neuroclamp.constants import INACTIVATION_PROTOCOL, RAMP_PROTOCOL, STEP_PROTOCOL
 from tests._vc_runs import make_vc_run
 
 # ---------------------------------------------------------------------------
@@ -172,7 +173,9 @@ def _step_protocol(
         "stimulus_step": 20.0,
     }
     params.update(overrides)
-    return build_voltage_protocol("Step", stimulus_duration=stimulus_duration, **params)
+    return build_voltage_protocol(
+        STEP_PROTOCOL, stimulus_duration=stimulus_duration, **params
+    )
 
 
 def _level_trace(time: np.ndarray, level: float) -> np.ndarray:
@@ -247,7 +250,7 @@ def test_analyze_iv_accepts_a_one_millisecond_step():
     [
         (
             build_voltage_protocol(
-                "Inactivation",
+                INACTIVATION_PROTOCOL,
                 min_stimulus=-100.0,
                 max_stimulus=-40.0,
                 stimulus_step=20.0,
@@ -255,12 +258,12 @@ def test_analyze_iv_accepts_a_one_millisecond_step():
             "not an Inactivation run.*Use analyze_inactivation",
         ),
         (
-            build_voltage_protocol("Ramp"),
+            build_voltage_protocol(RAMP_PROTOCOL),
             "needs a Voltage Clamp Step run, not a Voltage Clamp Ramp run",
         ),
         (
             build_current_protocol(
-                "Step", min_stimulus=0.0, max_stimulus=10.0, stimulus_step=5.0
+                STEP_PROTOCOL, min_stimulus=0.0, max_stimulus=10.0, stimulus_step=5.0
             ),
             "needs a Voltage Clamp Step run, not a Current Clamp Step run",
         ),

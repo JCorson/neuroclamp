@@ -17,6 +17,7 @@ from neuroclamp.constants import (
     PURKINJE,
     SIM_SAMPLING_FREQ,
     SQUID_GIANT_AXON,
+    STEP_PROTOCOL,
     STN,
     TRN,
 )
@@ -123,7 +124,7 @@ def _held_run(preset_name: str, hold: float, step: float) -> ClampRun:
         The run, with a 50 ms lead-in and 300 ms steps.
     """
     protocol = build_current_protocol(
-        "Step",
+        STEP_PROTOCOL,
         pre_stimulus_duration=50.0,
         stimulus_duration=300.0,
         post_stimulus_duration=100.0,

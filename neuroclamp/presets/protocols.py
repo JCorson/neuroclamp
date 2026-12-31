@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from neuroclamp.channels import carries_sodium
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
+    CHIRP_PROTOCOL,
     CURRENT_CLAMP,
     FI_CURVE,
     FREQUENCY_RESPONSE,
@@ -22,6 +23,7 @@ from neuroclamp.constants import (
     NA_CHANNEL_ACTIVATION,
     REPETITIVE_FIRING,
     STEADY_STATE_INACTIVATION,
+    STEP_PROTOCOL,
     SUBTHRESHOLD_RESPONSE,
     VOLTAGE_CLAMP,
 )
@@ -33,7 +35,7 @@ if TYPE_CHECKING:
 PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
     ACTION_POTENTIAL: {
         "clamp_mode": CURRENT_CLAMP,
-        "protocol_type": "Step",
+        "protocol_type": STEP_PROTOCOL,
         "pre_stimulus_duration": 10.0,
         "stimulus_duration": 30.0,
         "post_stimulus_duration": 10.0,
@@ -44,7 +46,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
     },
     SUBTHRESHOLD_RESPONSE: {
         "clamp_mode": CURRENT_CLAMP,
-        "protocol_type": "Step",
+        "protocol_type": STEP_PROTOCOL,
         "pre_stimulus_duration": 10.0,
         "stimulus_duration": 30.0,
         "post_stimulus_duration": 10.0,
@@ -55,7 +57,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
     },
     REPETITIVE_FIRING: {
         "clamp_mode": CURRENT_CLAMP,
-        "protocol_type": "Step",
+        "protocol_type": STEP_PROTOCOL,
         "pre_stimulus_duration": 10.0,
         "stimulus_duration": 180.0,
         "post_stimulus_duration": 10.0,
@@ -66,7 +68,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
     },
     FI_CURVE: {
         "clamp_mode": CURRENT_CLAMP,
-        "protocol_type": "Step",
+        "protocol_type": STEP_PROTOCOL,
         "pre_stimulus_duration": 10.0,
         "stimulus_duration": 50.0,
         "post_stimulus_duration": 10.0,
@@ -77,7 +79,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
     },
     HYPERPOLARIZATION_STEPS: {
         "clamp_mode": CURRENT_CLAMP,
-        "protocol_type": "Step",
+        "protocol_type": STEP_PROTOCOL,
         "pre_stimulus_duration": 50.0,
         "stimulus_duration": 300.0,
         "post_stimulus_duration": 100.0,
@@ -88,7 +90,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
     },
     IV_CURVE: {
         "clamp_mode": VOLTAGE_CLAMP,
-        "protocol_type": "Step",
+        "protocol_type": STEP_PROTOCOL,
         "pre_stimulus_duration": 5.0,
         "stimulus_duration": 20.0,
         "post_stimulus_duration": 5.0,
@@ -99,7 +101,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
     },
     NA_CHANNEL_ACTIVATION: {
         "clamp_mode": VOLTAGE_CLAMP,
-        "protocol_type": "Step",
+        "protocol_type": STEP_PROTOCOL,
         "pre_stimulus_duration": 5.0,
         "stimulus_duration": 20.0,
         "post_stimulus_duration": 5.0,
@@ -137,7 +139,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, Any]] = {
     # overrides supply it.
     FREQUENCY_RESPONSE: {
         "clamp_mode": CURRENT_CLAMP,
-        "protocol_type": "Chirp",
+        "protocol_type": CHIRP_PROTOCOL,
         "pre_stimulus_duration": 0.0,
         "stimulus_duration": 1000.0,
         "post_stimulus_duration": 0.0,
@@ -268,7 +270,7 @@ def build_protocol_from_preset(
     config = resolve_protocol_preset(preset_name, neuron_preset, **overrides)
 
     clamp_mode: str = config.pop("clamp_mode", CURRENT_CLAMP)
-    protocol_type: str = config.pop("protocol_type", "Step")
+    protocol_type: str = config.pop("protocol_type", STEP_PROTOCOL)
 
     if clamp_mode == CURRENT_CLAMP:
         return build_current_protocol(

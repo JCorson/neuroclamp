@@ -17,7 +17,12 @@ from neuroclamp import (
     NoiseProtocol,
     SinusoidalProtocol,
 )
-from neuroclamp.constants import SIM_SAMPLING_FREQ
+from neuroclamp.constants import (
+    CHIRP_PROTOCOL,
+    NOISE_PROTOCOL,
+    SIM_SAMPLING_FREQ,
+    SINUSOIDAL_PROTOCOL,
+)
 from tests._stimuli import expected_length, timing
 
 FS = 10_000.0  # Hz (10 kHz for faster testing)
@@ -423,24 +428,26 @@ def _filling(record: str, **window: float) -> tuple[np.ndarray, np.ndarray]:
         Tuple of (current in µA/cm², time in ms).
     """
     protocol = {
-        "Sinusoidal": lambda: SinusoidalProtocol(
+        SINUSOIDAL_PROTOCOL: lambda: SinusoidalProtocol(
             **_timing(**window), dc_offset=1.0, amplitude=2.0, frequency=200.0
         ),
-        "Chirp": lambda: ChirpProtocol(
+        CHIRP_PROTOCOL: lambda: ChirpProtocol(
             **_timing(**window),
             dc_offset=1.0,
             amplitude=2.0,
             start_frequency=50.0,
             end_frequency=500.0,
         ),
-        "Noise": lambda: NoiseProtocol(
+        NOISE_PROTOCOL: lambda: NoiseProtocol(
             **_timing(**window), mean_current=1.0, std_current=2.0, seed=3
         ),
     }[record]()
     return protocol.stimulus[0], protocol.time_ms
 
 
-@pytest.mark.parametrize("record", ["Sinusoidal", "Chirp", "Noise"])
+@pytest.mark.parametrize(
+    "record", [SINUSOIDAL_PROTOCOL, CHIRP_PROTOCOL, NOISE_PROTOCOL]
+)
 def test_zero_stimulus_duration_fills_the_rest_of_the_sweep(record: str) -> None:
     """With a stimulus duration of 0 the waveform runs from its onset to the end.
 
@@ -461,10 +468,10 @@ def test_zero_stimulus_duration_fills_the_rest_of_the_sweep(record: str) -> None
 
     assert len(current) == expected_length(_FILL_SWEEP, FS)
     np.testing.assert_array_equal(current[before], 0.0)
-    if record == "Sinusoidal":
+    if record == SINUSOIDAL_PROTOCOL:
         expected = 1.0 + 2.0 * np.sin(2 * np.pi * 200.0 * tau)
         np.testing.assert_allclose(current[during], expected, atol=1e-9)
-    elif record == "Chirp":
+    elif record == CHIRP_PROTOCOL:
         sweep_s = (_FILL_SWEEP - _FILL_PRE) / 1000.0
         phase = 50.0 * tau + (500.0 - 50.0) * tau**2 / (2 * sweep_s)
         expected = 1.0 + 2.0 * np.sin(2 * np.pi * phase)
@@ -473,7 +480,9 @@ def test_zero_stimulus_duration_fills_the_rest_of_the_sweep(record: str) -> None
         assert np.all(current[during] != 0.0)
 
 
-@pytest.mark.parametrize("record", ["Sinusoidal", "Chirp", "Noise"])
+@pytest.mark.parametrize(
+    "record", [SINUSOIDAL_PROTOCOL, CHIRP_PROTOCOL, NOISE_PROTOCOL]
+)
 def test_waveform_stops_at_the_end_of_its_stimulus(record: str) -> None:
     """With a post-stimulus period the waveform is 0 after the stimulus ends.
 

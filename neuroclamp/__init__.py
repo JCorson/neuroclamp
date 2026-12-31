@@ -96,15 +96,11 @@ from .clamp_simulations import (
     simulate_voltage_clamp,
 )
 from .constants import (
-    CHIRP_PROTOCOL,
     CURRENT_CLAMP,
-    CURRENT_PROTOCOLS,
     DEFAULT_Q10,
     DEFAULT_T_REF,
-    INACTIVATION_PROTOCOL,
     NEURON_PARAMETER_RANGES,
     VOLTAGE_CLAMP,
-    VOLTAGE_PROTOCOLS,
 )
 from .electrochemistry import goldman_potential, nernst_potential
 from .equilibrium import (
@@ -214,19 +210,15 @@ __all__ = [
     "single_exp_decay",
     "single_exp_rise",
     "to_jsonable",
-    "CHIRP_PROTOCOL",
     "CURRENT_CLAMP",
-    "CURRENT_PROTOCOLS",
     "DEFAULT_Q10",
     "DEFAULT_T_REF",
-    "INACTIVATION_PROTOCOL",
     "NEURON_PARAMETER_RANGES",
     "MEMBRANE_TEST_CURRENT",
     "MEMBRANE_TEST_POST_MS",
     "MEMBRANE_TEST_PRE_MS",
     "MEMBRANE_TEST_STEP_MS",
     "VOLTAGE_CLAMP",
-    "VOLTAGE_PROTOCOLS",
     "CalciumDynamics",
     "Neuron",
     "NEURON_PRESET_NAMES",

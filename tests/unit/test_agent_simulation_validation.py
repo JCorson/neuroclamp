@@ -7,8 +7,13 @@ import pytest
 
 from neuroclamp.constants import (
     ACTION_POTENTIAL,
+    CHIRP_PROTOCOL,
     CURRENT_PROTOCOLS,
     IV_CURVE,
+    NOISE_PROTOCOL,
+    PULSE_TRAIN_PROTOCOL,
+    RAMP_PROTOCOL,
+    SINUSOIDAL_PROTOCOL,
     SQUID_GIANT_AXON,
     VOLTAGE_PROTOCOLS,
 )
@@ -27,7 +32,7 @@ from neuroclamp_agent.tools.simulation import CurrentProtocolType, VoltageProtoc
         ({"protocol_preset": "Nope"}, "unknown_protocol_preset"),
         ({"protocol_preset": IV_CURVE}, "wrong_clamp_mode"),
         (
-            {"protocol_preset": ACTION_POTENTIAL, "protocol_type": "Ramp"},
+            {"protocol_preset": ACTION_POTENTIAL, "protocol_type": RAMP_PROTOCOL},
             "invalid_protocol",
         ),
         ({"protocol_type": "Sawtooth"}, "invalid_protocol"),
@@ -37,7 +42,7 @@ from neuroclamp_agent.tools.simulation import CurrentProtocolType, VoltageProtoc
         ({"parameter_overrides": {"K_out": 500.0}}, "out_of_range"),
         ({"parameter_overrides": {"T": float("nan")}}, "out_of_range"),
         ({"stimulus_duration": -5.0}, "out_of_range"),
-        ({"protocol_type": "Noise", "noise_seed": -1}, "out_of_range"),
+        ({"protocol_type": NOISE_PROTOCOL, "noise_seed": -1}, "out_of_range"),
         ({"stimulus_duration": 60_000.0}, "out_of_range"),
         ({"min_stimulus": float("inf")}, "out_of_range"),
         (
@@ -53,9 +58,12 @@ from neuroclamp_agent.tools.simulation import CurrentProtocolType, VoltageProtoc
             },
             "out_of_range",
         ),
-        ({"protocol_type": "Pulse Train", "pulse_interval": 0.0}, "out_of_range"),
-        ({"protocol_type": "Sinusoidal", "frequency": 0.0}, "out_of_range"),
-        ({"protocol_type": "Chirp", "stimulus_duration": 0.0}, "out_of_range"),
+        (
+            {"protocol_type": PULSE_TRAIN_PROTOCOL, "pulse_interval": 0.0},
+            "out_of_range",
+        ),
+        ({"protocol_type": SINUSOIDAL_PROTOCOL, "frequency": 0.0}, "out_of_range"),
+        ({"protocol_type": CHIRP_PROTOCOL, "stimulus_duration": 0.0}, "out_of_range"),
         (
             {"min_stimulus": 0.0, "max_stimulus": 63.5, "stimulus_step": 1.0},
             "out_of_range",
@@ -64,8 +72,8 @@ from neuroclamp_agent.tools.simulation import CurrentProtocolType, VoltageProtoc
         ({"protocol_preset": 3}, "invalid_argument"),
         ({"min_stimulus": "5"}, "invalid_argument"),
         ({"min_stimulus": True}, "invalid_argument"),
-        ({"protocol_type": "Noise", "noise_seed": "42"}, "invalid_argument"),
-        ({"protocol_type": "Noise", "noise_seed": 1.5}, "invalid_argument"),
+        ({"protocol_type": NOISE_PROTOCOL, "noise_seed": "42"}, "invalid_argument"),
+        ({"protocol_type": NOISE_PROTOCOL, "noise_seed": 1.5}, "invalid_argument"),
         ({"noise_seed": 5}, "invalid_protocol"),
         ({"parameter_overrides": "C_m"}, "invalid_argument"),
         ({"parameter_overrides": {"T_ref": 300.0}}, "unknown_parameter"),
