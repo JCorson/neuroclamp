@@ -2,7 +2,7 @@
 
 import reflex as rx
 
-from neuroclamp_ui.constants import HOVER_READOUT_ID
+from neuroclamp_ui.constants import HOVER_READOUT_ID, PLOT_CONFIG
 from neuroclamp_ui.state import SimulationState
 
 
@@ -10,7 +10,8 @@ def trace_display() -> rx.Component:
     """Main plot area: stacked Plotly subplots with sweep overlays.
 
     Also holds the multi-sweep hover readout: an empty, absolutely positioned
-    box that ``js/hover_readout.js`` fills and moves beside the cursor.
+    box that ``js/hover_readout.js`` fills and moves beside the cursor, and a
+    hidden, empty ``rx.plotly`` that loads plotly.js for the trace plot.
 
     Returns:
         The plot container component.
@@ -29,6 +30,11 @@ def trace_display() -> rx.Component:
             height="100%",
             display=rx.cond(SimulationState.has_result, "block", "none"),
         ),
+        # js/fetch_figure.js draws with window.Plotly, which exists only once
+        # an rx.plotly component has mounted.  The analysis-sidebar charts
+        # mount only when a run has data for them and the panel is open, so
+        # this one is mounted unconditionally.
+        rx.box(rx.plotly(config=PLOT_CONFIG), display="none"),
         rx.box(
             id=HOVER_READOUT_ID,
             position="absolute",
