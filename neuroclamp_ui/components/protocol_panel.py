@@ -4,6 +4,15 @@ from dataclasses import dataclass
 
 import reflex as rx
 
+from neuroclamp.constants import (
+    CHIRP_PROTOCOL,
+    INACTIVATION_PROTOCOL,
+    NOISE_PROTOCOL,
+    PULSE_TRAIN_PROTOCOL,
+    RAMP_PROTOCOL,
+    SINUSOIDAL_PROTOCOL,
+    STEP_PROTOCOL,
+)
 from neuroclamp.presets import PROTOCOL_PRESET_NAMES
 from neuroclamp_ui.constants import (
     CURRENT_CLAMP,
@@ -90,48 +99,48 @@ class ParamField:
 
 
 _PROTOCOL_PARAM_SCHEMA: dict[tuple[str, str], tuple[ParamField, ...]] = {
-    (CURRENT_CLAMP, "Step"): (
+    (CURRENT_CLAMP, STEP_PROTOCOL): (
         ParamField("Current min (µA/cm²)", "min_stimulus"),
         ParamField("Current max (µA/cm²)", "max_stimulus"),
         ParamField("Current step (µA/cm²)", "stimulus_step"),
         ParamField("Holding current (µA/cm²)", "holding_current"),
     ),
-    (CURRENT_CLAMP, "Ramp"): (
+    (CURRENT_CLAMP, RAMP_PROTOCOL): (
         ParamField("Start current (µA/cm²)", "start_current"),
         ParamField("End current (µA/cm²)", "end_current"),
     ),
-    (CURRENT_CLAMP, "Pulse Train"): (
+    (CURRENT_CLAMP, PULSE_TRAIN_PROTOCOL): (
         ParamField("Pulse amplitude (µA/cm²)", "pulse_amplitude"),
         ParamField("Pulse width (ms)", "pulse_width"),
         ParamField("Pulse interval (ms)", "pulse_interval"),
     ),
-    (CURRENT_CLAMP, "Sinusoidal"): (
+    (CURRENT_CLAMP, SINUSOIDAL_PROTOCOL): (
         ParamField("DC offset (µA/cm²)", "dc_offset"),
         ParamField("Amplitude (µA/cm²)", "amplitude"),
         ParamField("Frequency (Hz)", "frequency"),
     ),
-    (CURRENT_CLAMP, "Chirp"): (
+    (CURRENT_CLAMP, CHIRP_PROTOCOL): (
         ParamField("DC offset (µA/cm²)", "dc_offset"),
         ParamField("Amplitude (µA/cm²)", "amplitude"),
         ParamField("Start freq (Hz)", "start_frequency"),
         ParamField("End freq (Hz)", "end_frequency"),
     ),
-    (CURRENT_CLAMP, "Noise"): (
+    (CURRENT_CLAMP, NOISE_PROTOCOL): (
         ParamField("Mean current (µA/cm²)", "mean_current"),
         ParamField("Std current (µA/cm²)", "std_current"),
     ),
-    (VOLTAGE_CLAMP, "Step"): (
+    (VOLTAGE_CLAMP, STEP_PROTOCOL): (
         ParamField("Voltage min (mV)", "min_stimulus"),
         ParamField("Voltage max (mV)", "max_stimulus"),
         ParamField("Voltage step (mV)", "stimulus_step"),
         ParamField("Holding voltage (mV)", "holding_voltage"),
     ),
-    (VOLTAGE_CLAMP, "Ramp"): (
+    (VOLTAGE_CLAMP, RAMP_PROTOCOL): (
         ParamField("Start voltage (mV)", "vc_start_voltage"),
         ParamField("End voltage (mV)", "vc_end_voltage"),
         ParamField("Holding voltage (mV)", "holding_voltage"),
     ),
-    (VOLTAGE_CLAMP, "Pulse Train"): (
+    (VOLTAGE_CLAMP, PULSE_TRAIN_PROTOCOL): (
         ParamField("Pulse amplitude (mV)", "vc_pulse_amplitude"),
         ParamField("Pulse width (ms)", "vc_pulse_width"),
         ParamField("Pulse interval (ms)", "vc_pulse_interval"),
@@ -141,7 +150,7 @@ _PROTOCOL_PARAM_SCHEMA: dict[tuple[str, str], tuple[ParamField, ...]] = {
     # double as the conditioning-prepulse duration ("Pre-stimulus") and the
     # test-pulse duration ("Stimulus"); the min/max/step trio sweeps the
     # conditioning prepulse voltage and "Test pulse" is the fixed test voltage.
-    (VOLTAGE_CLAMP, "Inactivation"): (
+    (VOLTAGE_CLAMP, INACTIVATION_PROTOCOL): (
         ParamField("Prepulse min (mV)", "min_stimulus"),
         ParamField("Prepulse max (mV)", "max_stimulus"),
         ParamField("Prepulse step (mV)", "stimulus_step"),
@@ -225,7 +234,7 @@ def _step_form(clamp_mode: str) -> rx.Component:
     Args:
         clamp_mode: ``CURRENT_CLAMP`` or ``VOLTAGE_CLAMP``.
     """
-    multi_fields = _PROTOCOL_PARAM_SCHEMA[(clamp_mode, "Step")]
+    multi_fields = _PROTOCOL_PARAM_SCHEMA[(clamp_mode, STEP_PROTOCOL)]
     single_fields = _STEP_SINGLE_FIELDS[clamp_mode]
     return rx.vstack(
         *_duration_fields(),
@@ -252,11 +261,11 @@ def _current_protocol_params() -> rx.Component:
     """Dynamic parameter form for the selected current clamp protocol."""
     return rx.match(
         ProtocolState.protocol_type,
-        ("Step", _step_form(CURRENT_CLAMP)),
+        (STEP_PROTOCOL, _step_form(CURRENT_CLAMP)),
         *[
             (proto, _build_param_form(_PROTOCOL_PARAM_SCHEMA[(CURRENT_CLAMP, proto)]))
             for proto in CURRENT_PROTOCOLS
-            if proto != "Step"
+            if proto != STEP_PROTOCOL
         ],
         rx.fragment(),
     )
@@ -266,11 +275,11 @@ def _voltage_protocol_params() -> rx.Component:
     """Dynamic parameter form for the selected voltage clamp protocol."""
     return rx.match(
         ProtocolState.protocol_type,
-        ("Step", _step_form(VOLTAGE_CLAMP)),
+        (STEP_PROTOCOL, _step_form(VOLTAGE_CLAMP)),
         *[
             (proto, _build_param_form(_PROTOCOL_PARAM_SCHEMA[(VOLTAGE_CLAMP, proto)]))
             for proto in VOLTAGE_PROTOCOLS
-            if proto != "Step"
+            if proto != STEP_PROTOCOL
         ],
         rx.fragment(),
     )

@@ -30,9 +30,15 @@ from reflex.config import get_config as _get_config
 
 import neuroclamp
 from neuroclamp.constants import (
+    CHIRP_PROTOCOL,
     CURRENT_CLAMP,
     INACTIVATION_PROTOCOL,
+    NOISE_PROTOCOL,
+    PULSE_TRAIN_PROTOCOL,
+    RAMP_PROTOCOL,
+    SINUSOIDAL_PROTOCOL,
     SQUID_GIANT_AXON,
+    STEP_PROTOCOL,
     VOLTAGE_CLAMP,
 )
 from neuroclamp_ui import constants, presets
@@ -102,39 +108,39 @@ _HOLDING_VC: list[tuple[str, str]] = [("holding_voltage", "holding_voltage_mV")]
 #: :meth:`ProtocolState._build_protocol` actually feeds each protocol, as
 #: ``(ProtocolState field, export key)`` pairs with the unit in the key.
 _PROTOCOL_EXPORT_FIELDS: dict[tuple[str, str], list[tuple[str, str]]] = {
-    (CURRENT_CLAMP, "Step"): [("holding_current", "holding_current_uA_cm2")]
+    (CURRENT_CLAMP, STEP_PROTOCOL): [("holding_current", "holding_current_uA_cm2")]
     + _STEP_RANGE_CC,
-    (CURRENT_CLAMP, "Ramp"): [
+    (CURRENT_CLAMP, RAMP_PROTOCOL): [
         ("start_current", "start_current_uA_cm2"),
         ("end_current", "end_current_uA_cm2"),
     ],
-    (CURRENT_CLAMP, "Pulse Train"): [
+    (CURRENT_CLAMP, PULSE_TRAIN_PROTOCOL): [
         ("pulse_amplitude", "pulse_amplitude_uA_cm2"),
         ("pulse_width", "pulse_width_ms"),
         ("pulse_interval", "pulse_interval_ms"),
     ],
-    (CURRENT_CLAMP, "Sinusoidal"): [
+    (CURRENT_CLAMP, SINUSOIDAL_PROTOCOL): [
         ("dc_offset", "dc_offset_uA_cm2"),
         ("amplitude", "amplitude_uA_cm2"),
         ("frequency", "frequency_Hz"),
     ],
-    (CURRENT_CLAMP, "Chirp"): [
+    (CURRENT_CLAMP, CHIRP_PROTOCOL): [
         ("dc_offset", "dc_offset_uA_cm2"),
         ("amplitude", "amplitude_uA_cm2"),
         ("start_frequency", "start_frequency_Hz"),
         ("end_frequency", "end_frequency_Hz"),
     ],
-    (CURRENT_CLAMP, "Noise"): [
+    (CURRENT_CLAMP, NOISE_PROTOCOL): [
         ("mean_current", "mean_current_uA_cm2"),
         ("std_current", "std_current_uA_cm2"),
     ],
-    (VOLTAGE_CLAMP, "Step"): _HOLDING_VC + _STEP_RANGE_VC,
-    (VOLTAGE_CLAMP, "Ramp"): _HOLDING_VC
+    (VOLTAGE_CLAMP, STEP_PROTOCOL): _HOLDING_VC + _STEP_RANGE_VC,
+    (VOLTAGE_CLAMP, RAMP_PROTOCOL): _HOLDING_VC
     + [
         ("vc_start_voltage", "start_voltage_mV"),
         ("vc_end_voltage", "end_voltage_mV"),
     ],
-    (VOLTAGE_CLAMP, "Pulse Train"): _HOLDING_VC
+    (VOLTAGE_CLAMP, PULSE_TRAIN_PROTOCOL): _HOLDING_VC
     + [
         ("vc_pulse_amplitude", "pulse_amplitude_mV"),
         ("vc_pulse_width", "pulse_width_ms"),
