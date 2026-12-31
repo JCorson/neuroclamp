@@ -267,10 +267,10 @@ def build_protocol_from_preset(
 
     config = resolve_protocol_preset(preset_name, neuron_preset, **overrides)
 
-    clamp_mode: str = config.pop("clamp_mode", "Current Clamp")
+    clamp_mode: str = config.pop("clamp_mode", CURRENT_CLAMP)
     protocol_type: str = config.pop("protocol_type", "Step")
 
-    if clamp_mode == "Current Clamp":
+    if clamp_mode == CURRENT_CLAMP:
         return build_current_protocol(
             protocol_type=protocol_type,
             sampling_frequency=sampling_frequency,

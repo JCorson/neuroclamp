@@ -12,6 +12,7 @@ import pytest
 import neuroclamp as nc
 from neuroclamp import CalciumDynamics, Neuron
 from neuroclamp.channels import GatingVariable, IonChannel, IonSpecies, NernstSpec
+from neuroclamp.constants import SQUID_GIANT_AXON
 from neuroclamp.rates import ExpLinear, Rate, Sigmoid
 
 # 40 ms at 40 kHz.
@@ -152,7 +153,7 @@ def test_undeclared_calcium_dependent_rate_is_rejected() -> None:
 
 def test_mismatched_gating_state_is_rejected() -> None:
     """A run from an explicit state with the wrong gate names raises ``ValueError``."""
-    neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
+    neuron = nc.NEURON_PRESETS[SQUID_GIANT_AXON]()
     with pytest.raises(ValueError, match="initial_state.gating keys"):
         nc.simulate_current_clamp(
             neuron, _STIMULUS, initial_state=nc.ClampState(V=-65.0, gating={"m": 0.05})
@@ -167,7 +168,7 @@ def test_mismatched_gating_state_is_rejected() -> None:
 
 def test_sweeps_of_different_lengths_are_rejected() -> None:
     """A list of sweeps of different lengths names the one-call-each rule."""
-    neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
+    neuron = nc.NEURON_PRESETS[SQUID_GIANT_AXON]()
     commands = np.array([_COMMAND[:400], _COMMAND], dtype=object)
     stimuli = np.array([_STIMULUS[:400], _STIMULUS], dtype=object)
     with pytest.raises(ValueError, match="voltage_protocol .* one call each"):
@@ -191,7 +192,7 @@ def test_non_finite_initial_state_is_rejected(field, change) -> None:
         field: The ``ClampState`` field the error names.
         change: The non-finite value to put in the state.
     """
-    neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
+    neuron = nc.NEURON_PRESETS[SQUID_GIANT_AXON]()
     state = nc.final_state(nc.simulate_current_clamp(neuron, _STIMULUS), neuron)
     gating = dict(state.gating)
     if "gating_m" in change:
@@ -208,7 +209,7 @@ def test_non_finite_initial_state_is_rejected(field, change) -> None:
 
 def test_voltage_clamp_ignores_a_non_finite_initial_voltage() -> None:
     """Voltage clamp does not use ``V``, so a NaN there still runs."""
-    neuron = nc.NEURON_PRESETS["Squid Giant Axon (Classic HH)"]()
+    neuron = nc.NEURON_PRESETS[SQUID_GIANT_AXON]()
     state = nc.final_state(nc.simulate_voltage_clamp(neuron, _COMMAND), neuron)
     result = nc.simulate_voltage_clamp(
         neuron,

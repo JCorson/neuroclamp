@@ -22,9 +22,13 @@ from neuroclamp.constants import (
     ACTION_POTENTIAL,
     DOPAMINERGIC,
     FI_CURVE,
+    FREQUENCY_RESPONSE,
+    IV_CURVE,
+    NA_CHANNEL_ACTIVATION,
     PURKINJE,
     REPETITIVE_FIRING,
     STN,
+    SUBTHRESHOLD_RESPONSE,
     TRN,
 )
 from neuroclamp.presets import (
@@ -193,7 +197,7 @@ def test_subthreshold_response_preset(preset_name: str) -> None:
     """
     neuron = NEURON_PRESETS[preset_name]()
     protocol = build_protocol_from_preset(
-        "Subthreshold Response", neuron_preset=preset_name
+        SUBTHRESHOLD_RESPONSE, neuron_preset=preset_name
     ).stimulus
     result = simulate_current_clamp(neuron, current_external=protocol[0])
 
@@ -266,9 +270,7 @@ def test_fi_curve_preset(preset_name: str) -> None:
         preset_name: Name of the neuron preset under test.
     """
     neuron = NEURON_PRESETS[preset_name]()
-    protocol = build_protocol_from_preset(
-        "F-I Curve", neuron_preset=preset_name
-    ).stimulus
+    protocol = build_protocol_from_preset(FI_CURVE, neuron_preset=preset_name).stimulus
 
     assert len(protocol) >= 2, f"{preset_name}: F-I Curve must have ≥2 sweeps"
 
@@ -334,7 +336,7 @@ def test_frequency_response_preset(preset_name: str) -> None:
     """
     neuron = NEURON_PRESETS[preset_name]()
     protocol = build_protocol_from_preset(
-        "Frequency Response", neuron_preset=preset_name
+        FREQUENCY_RESPONSE, neuron_preset=preset_name
     ).stimulus
     result = simulate_current_clamp(neuron, current_external=protocol[0])
 
@@ -369,9 +371,7 @@ def test_iv_curve_preset(preset_name: str) -> None:
         preset_name: Name of the neuron preset under test.
     """
     neuron = NEURON_PRESETS[preset_name]()
-    protocol = build_protocol_from_preset(
-        "I-V Curve", neuron_preset=preset_name
-    ).stimulus
+    protocol = build_protocol_from_preset(IV_CURVE, neuron_preset=preset_name).stimulus
 
     assert len(protocol) >= 1, f"{preset_name}: I-V Curve must have ≥1 sweep"
 
@@ -407,7 +407,7 @@ def test_na_channel_activation_preset(preset_name: str) -> None:
     """
     neuron = NEURON_PRESETS[preset_name]()
     protocol = build_protocol_from_preset(
-        "Na+ Channel Activation", neuron_preset=preset_name
+        NA_CHANNEL_ACTIVATION, neuron_preset=preset_name
     ).stimulus
 
     assert len(protocol) >= 1, f"{preset_name}: Na+ Channel Activation needs ≥1 sweep"

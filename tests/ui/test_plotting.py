@@ -14,6 +14,7 @@ import plotly.io as pio
 import pytest
 from plotly.subplots import make_subplots
 
+from neuroclamp.constants import CURRENT_CLAMP, VOLTAGE_CLAMP
 from neuroclamp_ui.constants import (
     CC_VOLTAGE_COLOR,
     STIMULUS_COLOR,
@@ -102,7 +103,7 @@ def _make_stimulus(n: int = _N) -> np.ndarray:
 def _make_sweep(
     label: str = "sweep",
     color: str = "#888888",
-    mode: str = "Current Clamp",
+    mode: str = CURRENT_CLAMP,
     n: int = _N,
     extra_cols: dict[str, list[float]] | None = None,
 ) -> Sweep:
@@ -132,7 +133,7 @@ def test_from_result_classic_columns_are_populated() -> None:
     """Classic columns are stored correctly in the Sweep fields."""
     df = _make_result()
     stim = _make_stimulus()
-    s = Sweep.from_result(df, stim, "A", "#fff", "Current Clamp")
+    s = Sweep.from_result(df, stim, "A", "#fff", CURRENT_CLAMP)
     assert len(s.voltage) == _N
     assert len(s.channel_currents["INa"]) == _N
     assert len(s.channel_currents["IK"]) == _N
@@ -148,7 +149,7 @@ def test_from_result_time_field_stored() -> None:
     """The time field is stored as the time axis."""
     result = _make_result()
     stim = _make_stimulus()
-    s = Sweep.from_result(result, stim, "", "", "Current Clamp")
+    s = Sweep.from_result(result, stim, "", "", CURRENT_CLAMP)
     assert s.time == pytest.approx(result["time"].tolist())
 
 
@@ -156,7 +157,7 @@ def test_from_result_stimulus_stored() -> None:
     """The stimulus array is stored as sweep.stimulus."""
     stim = np.linspace(0, 10, _N)
     df = _make_result()
-    s = Sweep.from_result(df, stim, "", "", "Current Clamp")
+    s = Sweep.from_result(df, stim, "", "", CURRENT_CLAMP)
     assert s.stimulus == pytest.approx(stim.tolist())
 
 
@@ -166,7 +167,7 @@ def test_from_result_no_extra_columns_gives_only_core_currents_and_hh_gates() ->
     With only classic columns ``channel_currents`` holds the four HH-classic
     core entries and ``channel_gating`` holds n/m/h.
     """
-    s = Sweep.from_result(_make_result(), _make_stimulus(), "", "", "Current Clamp")
+    s = Sweep.from_result(_make_result(), _make_stimulus(), "", "", CURRENT_CLAMP)
     assert set(s.channel_currents.keys()) == {"INa", "IK", "INaL", "IKL"}
     assert set(s.channel_gating.keys()) == {"n", "m", "h"}
 
@@ -225,20 +226,20 @@ def test_from_result_missing_classic_field_returns_empty_array() -> None:
     result = np.empty(len(base), dtype=np.dtype([(n, np.float64) for n in names]))
     for n in names:
         result[n] = base[n]
-    s = Sweep.from_result(result, _make_stimulus(), "", "", "Current Clamp")
+    s = Sweep.from_result(result, _make_stimulus(), "", "", CURRENT_CLAMP)
     assert s.voltage.size == 0
 
 
 def test_from_result_current_clamp_mode_stored() -> None:
     """clamp_mode is stored verbatim from the mode argument."""
-    s = Sweep.from_result(_make_result(), _make_stimulus(), "", "", "Current Clamp")
-    assert s.clamp_mode == "Current Clamp"
+    s = Sweep.from_result(_make_result(), _make_stimulus(), "", "", CURRENT_CLAMP)
+    assert s.clamp_mode == CURRENT_CLAMP
 
 
 def test_from_result_voltage_clamp_mode_stored() -> None:
     """clamp_mode is stored correctly for Voltage Clamp."""
-    s = Sweep.from_result(_make_result(), _make_stimulus(), "", "", "Voltage Clamp")
-    assert s.clamp_mode == "Voltage Clamp"
+    s = Sweep.from_result(_make_result(), _make_stimulus(), "", "", VOLTAGE_CLAMP)
+    assert s.clamp_mode == VOLTAGE_CLAMP
 
 
 def test_from_result_label_and_color_stored() -> None:
@@ -284,7 +285,7 @@ def test_build_figure_returns_plain_figure_dict() -> None:
     """build_figure returns a plain figure dict with numpy float32 trace values."""
     sweeps = [_make_sweep(label="a"), _make_sweep(label="b")]
     fig = build_figure(
-        sweeps, _all_flags_true(), "Current Clamp", stored_traces=sweeps[:1]
+        sweeps, _all_flags_true(), CURRENT_CLAMP, stored_traces=sweeps[:1]
     )
     assert isinstance(fig, dict)
     assert set(fig) == {"data", "layout"}
@@ -306,18 +307,18 @@ def test_row_axes_match_make_subplots() -> None:
 
 def test_build_figure_layout_is_not_shared_between_calls() -> None:
     """Changing one figure's layout leaves the next figure's layout unchanged."""
-    first = build_figure([_make_sweep()], _all_flags_true(), "Current Clamp")
+    first = build_figure([_make_sweep()], _all_flags_true(), CURRENT_CLAMP)
     first["layout"]["yaxis"]["title"]["text"] = "changed"
     first["layout"]["legend"]["x"] = 0.0
-    second = build_figure([_make_sweep()], _all_flags_true(), "Current Clamp")
+    second = build_figure([_make_sweep()], _all_flags_true(), CURRENT_CLAMP)
     assert second["layout"]["yaxis"]["title"]["text"] == "Voltage (mV)"
     assert second["layout"]["legend"]["x"] == pytest.approx(0.99)
 
 
 def test_build_figure_cc_has_three_subplots() -> None:
     """Current Clamp figure has exactly 3 subplots (rows)."""
-    sweep = _make_sweep(mode="Current Clamp")
-    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    sweep = _make_sweep(mode=CURRENT_CLAMP)
+    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP)
     # Each subplot contributes a distinct y-axis entry (yaxis, yaxis2, yaxis3).
     yaxes = [k for k in fig.layout.to_plotly_json() if k.startswith("yaxis")]
     assert len(yaxes) == 3
@@ -325,15 +326,15 @@ def test_build_figure_cc_has_three_subplots() -> None:
 
 def test_build_figure_vc_has_three_subplots() -> None:
     """Voltage Clamp figure has exactly 3 subplots."""
-    sweep = _make_sweep(mode="Voltage Clamp")
-    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode="Voltage Clamp")
+    sweep = _make_sweep(mode=VOLTAGE_CLAMP)
+    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode=VOLTAGE_CLAMP)
     yaxes = [k for k in fig.layout.to_plotly_json() if k.startswith("yaxis")]
     assert len(yaxes) == 3
 
 
 def test_build_figure_empty_sweeps_has_no_traces() -> None:
     """build_figure with no sweeps gives a figure with no traces that Plotly accepts."""
-    fig = _figure([], visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    fig = _figure([], visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP)
     assert len(fig.data) == 0
     assert fig.layout.yaxis3.title.text == "Current (µA/cm²)"
 
@@ -372,14 +373,14 @@ def test_build_figure_vc_skips_classic_columns_absent_from_simulation() -> None:
     result["h"] = np.full(n, 0.6)
     # Two sweeps so build_figure takes the multi-sweep path.
     sweep1 = Sweep.from_result(
-        result, _make_stimulus(n), "s1", "#888888", "Voltage Clamp"
+        result, _make_stimulus(n), "s1", "#888888", VOLTAGE_CLAMP
     )
     sweep2 = Sweep.from_result(
-        result, _make_stimulus(n), "s2", "#999999", "Voltage Clamp"
+        result, _make_stimulus(n), "s2", "#999999", VOLTAGE_CLAMP
     )
 
     fig = _figure(
-        [sweep1, sweep2], visibility=_all_flags_true(), clamp_mode="Voltage Clamp"
+        [sweep1, sweep2], visibility=_all_flags_true(), clamp_mode=VOLTAGE_CLAMP
     )
     # Per sweep: total current, I_Na, m, h and the command.
     names = [trace.name for trace in fig.data]
@@ -394,16 +395,16 @@ def test_build_figure_vc_skips_classic_columns_absent_from_simulation() -> None:
 
 def test_build_figure_cc_single_sweep_trace_count() -> None:
     """Current Clamp single sweep: voltage + 3 gating + stimulus = 5 traces."""
-    sweep = _make_sweep(mode="Current Clamp")
-    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    sweep = _make_sweep(mode=CURRENT_CLAMP)
+    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP)
     # voltage(1) + n, m, h(3) + stimulus(1) = 5
     assert len(fig.data) == 5
 
 
 def test_build_figure_vc_single_sweep_trace_count() -> None:
     """Voltage Clamp single sweep: 5 current traces + 3 gating + stimulus = 9."""
-    sweep = _make_sweep(mode="Voltage Clamp")
-    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode="Voltage Clamp")
+    sweep = _make_sweep(mode=VOLTAGE_CLAMP)
+    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode=VOLTAGE_CLAMP)
     # total, Na, K, NaL, KL(5) + n, m, h(3) + stimulus(1) = 9
     assert len(fig.data) == 9
 
@@ -415,8 +416,8 @@ def test_build_figure_vc_single_sweep_trace_count() -> None:
 
 def test_build_figure_cc_voltage_uses_fixed_color() -> None:
     """Current Clamp voltage trace uses CC_VOLTAGE_COLOR, not the sweep color."""
-    sweep = _make_sweep(label="", color="#ff0000", mode="Current Clamp")
-    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    sweep = _make_sweep(label="", color="#ff0000", mode=CURRENT_CLAMP)
+    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP)
     voltage_traces = [t for t in fig.data if "Voltage" in (t.name or "")]
     assert len(voltage_traces) == 1, "Expected exactly one voltage trace"
     assert voltage_traces[0].line.color == CC_VOLTAGE_COLOR, (
@@ -427,8 +428,8 @@ def test_build_figure_cc_voltage_uses_fixed_color() -> None:
 
 def test_build_figure_cc_stimulus_uses_stimulus_color() -> None:
     """Current Clamp stimulus trace uses STIMULUS_COLOR."""
-    sweep = _make_sweep(label="", color="#ff0000", mode="Current Clamp")
-    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    sweep = _make_sweep(label="", color="#ff0000", mode=CURRENT_CLAMP)
+    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP)
     stim_traces = [t for t in fig.data if "Stimulus" in (t.name or "")]
     assert len(stim_traces) == 1, "Expected exactly one stimulus trace"
     assert stim_traces[0].line.color == STIMULUS_COLOR, (
@@ -439,8 +440,8 @@ def test_build_figure_cc_stimulus_uses_stimulus_color() -> None:
 
 def test_build_figure_vc_command_uses_stimulus_color() -> None:
     """Voltage Clamp command trace uses STIMULUS_COLOR, matching CC stimulus."""
-    sweep = _make_sweep(label="", color="#ff0000", mode="Voltage Clamp")
-    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode="Voltage Clamp")
+    sweep = _make_sweep(label="", color="#ff0000", mode=VOLTAGE_CLAMP)
+    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode=VOLTAGE_CLAMP)
     cmd_traces = [t for t in fig.data if "Command" in (t.name or "")]
     assert len(cmd_traces) == 1, "Expected exactly one Command trace"
     assert cmd_traces[0].line.color == STIMULUS_COLOR, (
@@ -457,14 +458,14 @@ def test_build_figure_vc_command_uses_stimulus_color() -> None:
 def test_build_figure_single_sweep_hovermode_x_unified() -> None:
     """Single-sweep mode uses hovermode='x unified'."""
     sweep = _make_sweep()
-    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP)
     assert fig.layout.hovermode == "x unified"
 
 
 def test_build_figure_multi_sweep_hovermode_x() -> None:
     """Multi-sweep mode uses hovermode='x'."""
     sweeps = [_make_sweep(label=f"{v} mV") for v in [-60, -40, -20]]
-    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode="Voltage Clamp")
+    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode=VOLTAGE_CLAMP)
     assert fig.layout.hovermode == "x"
 
 
@@ -474,7 +475,7 @@ def test_build_figure_show_hover_false_disables_hovermode() -> None:
     fig = _figure(
         [sweep],
         visibility=_all_flags_true(),
-        clamp_mode="Current Clamp",
+        clamp_mode=CURRENT_CLAMP,
         show_hover=False,
     )
     assert fig.layout.hovermode is False
@@ -486,7 +487,7 @@ def test_build_figure_show_hover_false_multi_sweep() -> None:
     fig = _figure(
         sweeps,
         visibility=_all_flags_true(),
-        clamp_mode="Voltage Clamp",
+        clamp_mode=VOLTAGE_CLAMP,
         show_hover=False,
     )
     assert fig.layout.hovermode is False
@@ -500,7 +501,7 @@ def test_build_figure_show_hover_false_multi_sweep() -> None:
 def test_build_figure_multi_sweep_adds_no_extra_traces() -> None:
     """Multi-sweep figures contain only the sweeps' own traces."""
     sweeps = [_make_sweep(label=f"{v} mV") for v in [-60, -40, -20]]
-    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP)
     # Current Clamp: voltage + 3 gating + stimulus per sweep.
     assert len(fig.data) == 5 * len(sweeps)
     assert all(t.meta["sweep"] >= 0 for t in fig.data)
@@ -509,7 +510,7 @@ def test_build_figure_multi_sweep_adds_no_extra_traces() -> None:
 def test_build_figure_multi_sweep_data_traces_hoverinfo_skip() -> None:
     """In multi-sweep mode every trace skips Plotly hover, so no tooltip box shows."""
     sweeps = [_make_sweep(label=f"{v} mV") for v in [-60, -40]]
-    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP)
     for trace in fig.data:
         assert trace.hoverinfo == "skip", (
             f"Expected hoverinfo='skip' on trace '{trace.name}'"
@@ -519,7 +520,7 @@ def test_build_figure_multi_sweep_data_traces_hoverinfo_skip() -> None:
 def test_build_figure_multi_sweep_cc_readout_meta() -> None:
     """Current Clamp multi-sweep traces carry sweep label, column and decimals."""
     sweeps = [_make_sweep(label=f"{v} pA") for v in [-80, 120]]
-    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP)
     by_sweep: dict[int, list[tuple[str, str, int]]] = {}
     for t in fig.data:
         m = t.meta
@@ -539,8 +540,8 @@ def test_build_figure_multi_sweep_cc_readout_meta() -> None:
 
 def test_build_figure_multi_sweep_vc_readout_columns() -> None:
     """Voltage Clamp readout columns use the registry current labels."""
-    sweeps = [_make_sweep(label=f"{v} mV", mode="Voltage Clamp") for v in [-60, 0]]
-    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode="Voltage Clamp")
+    sweeps = [_make_sweep(label=f"{v} mV", mode=VOLTAGE_CLAMP) for v in [-60, 0]]
+    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode=VOLTAGE_CLAMP)
     columns = [t.meta["column"] for t in fig.data if t.meta["sweep"] == 0]
     assert columns[0] == "I_total"
     assert "I_Na" in columns
@@ -555,7 +556,7 @@ def test_build_figure_multi_sweep_vc_readout_columns() -> None:
 def test_build_figure_single_sweep_has_no_readout_meta() -> None:
     """Single-sweep traces keep the Plotly tooltip and carry no readout metadata."""
     fig = _figure(
-        [_make_sweep()], visibility=_all_flags_true(), clamp_mode="Current Clamp"
+        [_make_sweep()], visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP
     )
     for t in fig.data:
         assert t.meta == {"sweep": 0}
@@ -566,7 +567,7 @@ def test_build_figure_stored_traces_have_no_readout_meta() -> None:
     """Stored reference traces are left out of the multi-sweep readout."""
     sweeps = [_make_sweep(label=f"s{i}") for i in range(2)]
     stored = [_make_sweep(label="Ref")]
-    fig = _figure(sweeps, _all_flags_true(), "Current Clamp", stored_traces=stored)
+    fig = _figure(sweeps, _all_flags_true(), CURRENT_CLAMP, stored_traces=stored)
     stored_traces = [t for t in fig.data if t.meta["sweep"] == -1]
     assert len(stored_traces) == 2  # voltage + stimulus
     for t in stored_traces:
@@ -575,12 +576,12 @@ def test_build_figure_stored_traces_have_no_readout_meta() -> None:
 
 def test_compute_trace_visibility_map_multi_sweep_indices_match_figure() -> None:
     """Visibility-map indices point at the matching traces of a multi-sweep figure."""
-    sweeps = [_make_sweep(label=f"s{i}", mode="Voltage Clamp") for i in range(3)]
-    stored = [_make_sweep(label="Ref", mode="Voltage Clamp")]
-    fig = _figure(sweeps, _all_flags_true(), "Voltage Clamp", stored_traces=stored)
+    sweeps = [_make_sweep(label=f"s{i}", mode=VOLTAGE_CLAMP) for i in range(3)]
+    stored = [_make_sweep(label="Ref", mode=VOLTAGE_CLAMP)]
+    fig = _figure(sweeps, _all_flags_true(), VOLTAGE_CLAMP, stored_traces=stored)
     result = compute_trace_visibility_map(
         sweeps,
-        "Voltage Clamp",
+        VOLTAGE_CLAMP,
         additional_gating_field_map={"h": "show_h"},
         stored_traces=stored,
     )
@@ -597,9 +598,9 @@ def test_compute_trace_visibility_map_multi_sweep_indices_match_figure() -> None
 
 def test_build_figure_hidden_voltage_trace_is_present_but_not_visible() -> None:
     """Voltage trace is in fig.data but has visible=False when toggled off."""
-    sweep = _make_sweep(mode="Current Clamp")
+    sweep = _make_sweep(mode=CURRENT_CLAMP)
     vis = TraceVisibility(voltage=False)
-    fig = _figure([sweep], visibility=vis, clamp_mode="Current Clamp")
+    fig = _figure([sweep], visibility=vis, clamp_mode=CURRENT_CLAMP)
     voltage_traces = [t for t in fig.data if "Voltage" in (t.name or "")]
     assert len(voltage_traces) == 1
     assert voltage_traces[0].visible is False
@@ -607,20 +608,20 @@ def test_build_figure_hidden_voltage_trace_is_present_but_not_visible() -> None:
 
 def test_build_figure_hidden_trace_does_not_remove_it() -> None:
     """Disabling a flag sets visible=False; it never removes the trace."""
-    sweep = _make_sweep(mode="Current Clamp")
+    sweep = _make_sweep(mode=CURRENT_CLAMP)
     vis_on = TraceVisibility()
     vis_off = TraceVisibility(voltage=False)
-    fig_on = _figure([sweep], visibility=vis_on, clamp_mode="Current Clamp")
-    fig_off = _figure([sweep], visibility=vis_off, clamp_mode="Current Clamp")
+    fig_on = _figure([sweep], visibility=vis_on, clamp_mode=CURRENT_CLAMP)
+    fig_off = _figure([sweep], visibility=vis_off, clamp_mode=CURRENT_CLAMP)
     assert len(fig_on.data) == len(fig_off.data)
 
 
 def test_build_figure_gating_traces_hidden_when_flags_off() -> None:
     """All gating traces are present but hidden when their flags are False."""
     # Use an empty label so trace names are plain "n", "m", "h".
-    sweep = _make_sweep(label="", mode="Current Clamp")
+    sweep = _make_sweep(label="", mode=CURRENT_CLAMP)
     vis = TraceVisibility(channel_gating={"n": False, "m": False, "h": False})
-    fig = _figure([sweep], visibility=vis, clamp_mode="Current Clamp")
+    fig = _figure([sweep], visibility=vis, clamp_mode=CURRENT_CLAMP)
     gating_traces = [t for t in fig.data if t.name in ("n", "m", "h")]
     assert len(gating_traces) == 3
     assert all(tr.visible is False for tr in gating_traces)
@@ -640,10 +641,10 @@ def test_compute_trace_visibility_map_cc_single_sweep_gating_fields() -> None:
     """CC single sweep maps the registry's per-channel show_*_gating fields."""
     from neuroclamp_ui.channels import GATING_FIELD_MAP
 
-    sweep = _make_sweep(mode="Current Clamp")
+    sweep = _make_sweep(mode=CURRENT_CLAMP)
     result = compute_trace_visibility_map(
         [sweep],
-        "Current Clamp",
+        CURRENT_CLAMP,
         additional_gating_field_map=GATING_FIELD_MAP,
     )
     # trace order: voltage(0), n(1), m(2), h(3), stimulus(4, not mapped).
@@ -659,10 +660,10 @@ def test_compute_trace_visibility_map_vc_single_sweep_classic_fields() -> None:
     """VC single sweep maps the registry-derived show_* fields to indices."""
     from neuroclamp_ui.channels import CURRENT_FIELD_MAP, GATING_FIELD_MAP
 
-    sweep = _make_sweep(mode="Voltage Clamp")
+    sweep = _make_sweep(mode=VOLTAGE_CLAMP)
     result = compute_trace_visibility_map(
         [sweep],
-        "Voltage Clamp",
+        VOLTAGE_CLAMP,
         additional_current_field_map=CURRENT_FIELD_MAP,
         additional_gating_field_map=GATING_FIELD_MAP,
     )
@@ -681,9 +682,9 @@ def test_compute_trace_visibility_map_cc_multi_sweep_accumulates_indices() -> No
     """Multi-sweep CC maps each field to one index per sweep."""
     from neuroclamp_ui.channels import GATING_FIELD_MAP
 
-    sweeps = [_make_sweep(mode="Current Clamp"), _make_sweep(mode="Current Clamp")]
+    sweeps = [_make_sweep(mode=CURRENT_CLAMP), _make_sweep(mode=CURRENT_CLAMP)]
     result = compute_trace_visibility_map(
-        sweeps, "Current Clamp", additional_gating_field_map=GATING_FIELD_MAP
+        sweeps, CURRENT_CLAMP, additional_gating_field_map=GATING_FIELD_MAP
     )
     # Sweep 0: voltage(0), n(1), m(2), h(3), stim(4)
     # Sweep 1: voltage(5), n(6), m(7), h(8), stim(9)
@@ -695,10 +696,10 @@ def test_compute_trace_visibility_map_cc_multi_sweep_accumulates_indices() -> No
 def test_compute_trace_visibility_map_cc_additional_gating_mapped() -> None:
     """CC sweep with auxiliary gating maps the field to the correct index."""
     extra = {"r": [0.0] * _N}
-    sweep = _make_sweep(mode="Current Clamp", extra_cols=extra)
+    sweep = _make_sweep(mode=CURRENT_CLAMP, extra_cols=extra)
     gating_map = {"r": "show_ih_gating", "n": "show_k_gating", "h": "show_na_gating"}
     result = compute_trace_visibility_map(
-        [sweep], "Current Clamp", additional_gating_field_map=gating_map
+        [sweep], CURRENT_CLAMP, additional_gating_field_map=gating_map
     )
     # voltage(0), n(1), m(2 — unmapped, _skip), h(3), r(4), stim(5)
     assert result["show_ih_gating"] == [4]
@@ -711,11 +712,11 @@ def test_compute_trace_visibility_map_vc_additional_current_mapped() -> None:
     from neuroclamp_ui.channels import GATING_FIELD_MAP
 
     extra = {"IFoo": [0.0] * _N}
-    sweep = _make_sweep(mode="Voltage Clamp", extra_cols=extra)
+    sweep = _make_sweep(mode=VOLTAGE_CLAMP, extra_cols=extra)
     curr_map = {"IFoo": "show_foo_current"}
     result = compute_trace_visibility_map(
         [sweep],
-        "Voltage Clamp",
+        VOLTAGE_CLAMP,
         additional_current_field_map=curr_map,
         additional_gating_field_map=GATING_FIELD_MAP,
     )
@@ -729,10 +730,10 @@ def test_compute_trace_visibility_map_vc_additional_current_mapped() -> None:
 def test_compute_trace_visibility_map_multi_gating_keys_same_field() -> None:
     """Two gating keys sharing one field name both map to that field."""
     extra = {"a": [0.0] * _N, "b": [0.0] * _N}
-    sweep = _make_sweep(mode="Current Clamp", extra_cols=extra)
+    sweep = _make_sweep(mode=CURRENT_CLAMP, extra_cols=extra)
     gating_map = {"a": "show_ika_gating", "b": "show_ika_gating"}
     result = compute_trace_visibility_map(
-        [sweep], "Current Clamp", additional_gating_field_map=gating_map
+        [sweep], CURRENT_CLAMP, additional_gating_field_map=gating_map
     )
     # voltage(0), n(_skip 1), m(_skip 2), h(_skip 3), a(4), b(5), stim(_skip 6)
     assert result["show_ika_gating"] == [4, 5]
@@ -743,9 +744,9 @@ def test_compute_trace_visibility_map_unknown_additional_key_advances_counter() 
     from neuroclamp_ui.channels import GATING_FIELD_MAP
 
     extra = {"IUnknown": [0.0] * _N}
-    sweep = _make_sweep(mode="Voltage Clamp", extra_cols=extra)
+    sweep = _make_sweep(mode=VOLTAGE_CLAMP, extra_cols=extra)
     result = compute_trace_visibility_map(
-        [sweep], "Voltage Clamp", additional_gating_field_map=GATING_FIELD_MAP
+        [sweep], VOLTAGE_CLAMP, additional_gating_field_map=GATING_FIELD_MAP
     )
     # total(_skip 0), Na(_skip 1), K(_skip 2), NaL(_skip 3), KL(_skip 4),
     # IUnknown(_skip 5), n(6 → show_k_gating), m(7 → show_na_gating), h(8).
@@ -760,10 +761,10 @@ def test_compute_trace_visibility_map_unknown_additional_key_advances_counter() 
 
 def test_build_figure_stored_traces_come_last_and_dashed() -> None:
     """A figure with stored traces ends with their dashed response and stimulus."""
-    sweep = _make_sweep(mode="Current Clamp")
-    stored = _make_sweep(mode="Current Clamp")
+    sweep = _make_sweep(mode=CURRENT_CLAMP)
+    stored = _make_sweep(mode=CURRENT_CLAMP)
     stored = stored.model_copy(update={"label": "Stored 1"})
-    fig = _figure([sweep], TraceVisibility(), "Current Clamp", stored_traces=[stored])
+    fig = _figure([sweep], TraceVisibility(), CURRENT_CLAMP, stored_traces=[stored])
     response, stimulus = fig.data[-2:]
     assert (response.name, stimulus.name) == ("Stored 1", "Stored 1")
     assert (response.line.dash, stimulus.line.dash) == ("dash", "dash")
@@ -772,12 +773,12 @@ def test_build_figure_stored_traces_come_last_and_dashed() -> None:
 
 def test_build_figure_stored_traces_adds_extra_traces() -> None:
     """build_figure with stored traces produces more traces than without."""
-    sweep = _make_sweep(mode="Current Clamp")
-    stored = _make_sweep(mode="Current Clamp")
+    sweep = _make_sweep(mode=CURRENT_CLAMP)
+    stored = _make_sweep(mode=CURRENT_CLAMP)
 
-    fig_no_stored = _figure([sweep], TraceVisibility(), "Current Clamp")
+    fig_no_stored = _figure([sweep], TraceVisibility(), CURRENT_CLAMP)
     fig_with_stored = _figure(
-        [sweep], TraceVisibility(), "Current Clamp", stored_traces=[stored]
+        [sweep], TraceVisibility(), CURRENT_CLAMP, stored_traces=[stored]
     )
 
     assert len(fig_with_stored.data) > len(fig_no_stored.data)
@@ -785,12 +786,12 @@ def test_build_figure_stored_traces_adds_extra_traces() -> None:
 
 def test_compute_trace_visibility_map_with_stored_traces_advances_counter() -> None:
     """Stored traces advance trace index counter without polluting the result map."""
-    sweep = _make_sweep(mode="Current Clamp")
-    stored = _make_sweep(mode="Current Clamp")
+    sweep = _make_sweep(mode=CURRENT_CLAMP)
+    stored = _make_sweep(mode=CURRENT_CLAMP)
 
-    result_without = compute_trace_visibility_map([sweep], "Current Clamp")
+    result_without = compute_trace_visibility_map([sweep], CURRENT_CLAMP)
     result_with = compute_trace_visibility_map(
-        [sweep], "Current Clamp", stored_traces=[stored]
+        [sweep], CURRENT_CLAMP, stored_traces=[stored]
     )
 
     # The recorded show_* indices must be identical regardless of stored traces.
@@ -804,8 +805,8 @@ def test_compute_trace_visibility_map_with_stored_traces_advances_counter() -> N
 
 def test_build_figure_cc_single_sweep_stimulus_not_in_legend() -> None:
     """Current Clamp single sweep: stimulus trace is excluded from the legend."""
-    sweep = _make_sweep(mode="Current Clamp")
-    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    sweep = _make_sweep(mode=CURRENT_CLAMP)
+    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP)
     stim_traces = [t for t in fig.data if "Stimulus" in (t.name or "")]
     assert all(t.showlegend is False for t in stim_traces), (
         "Stimulus traces must not appear in the legend"
@@ -814,8 +815,8 @@ def test_build_figure_cc_single_sweep_stimulus_not_in_legend() -> None:
 
 def test_build_figure_vc_single_sweep_command_not_in_legend() -> None:
     """Voltage Clamp single sweep: command trace is excluded from the legend."""
-    sweep = _make_sweep(mode="Voltage Clamp")
-    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode="Voltage Clamp")
+    sweep = _make_sweep(mode=VOLTAGE_CLAMP)
+    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode=VOLTAGE_CLAMP)
     cmd_traces = [t for t in fig.data if "Command" in (t.name or "")]
     assert all(t.showlegend is False for t in cmd_traces), (
         "Command traces must not appear in the legend"
@@ -824,8 +825,8 @@ def test_build_figure_vc_single_sweep_command_not_in_legend() -> None:
 
 def test_build_figure_cc_single_sweep_only_gating_in_legend() -> None:
     """Current Clamp single sweep: voltage is suppressed (sole trace); gating shown."""
-    sweep = _make_sweep(label="", mode="Current Clamp")
-    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    sweep = _make_sweep(label="", mode=CURRENT_CLAMP)
+    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP)
     legend_names = {t.name for t in fig.data if t.showlegend is not False}
     # Row 1 has only Voltage — suppressed because sole entry.
     assert "Voltage (mV)" not in legend_names
@@ -837,8 +838,8 @@ def test_build_figure_cc_single_sweep_only_gating_in_legend() -> None:
 
 def test_build_figure_vc_single_sweep_currents_and_gating_in_legend() -> None:
     """Voltage Clamp single sweep: current and gating traces appear in the legend."""
-    sweep = _make_sweep(label="", mode="Voltage Clamp")
-    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode="Voltage Clamp")
+    sweep = _make_sweep(label="", mode=VOLTAGE_CLAMP)
+    fig = _figure([sweep], visibility=_all_flags_true(), clamp_mode=VOLTAGE_CLAMP)
     legend_traces = [t for t in fig.data if t.showlegend is not False]
     names = {t.name for t in legend_traces}
     assert "I_total" in names
@@ -853,8 +854,8 @@ def test_build_figure_vc_single_sweep_currents_and_gating_in_legend() -> None:
 
 def test_build_figure_multi_sweep_only_first_sweep_in_legend() -> None:
     """Multi-sweep mode: only the first sweep's traces appear in the legend."""
-    sweeps = [_make_sweep(label=f"{v} mV", mode="Voltage Clamp") for v in [-60, -40]]
-    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode="Voltage Clamp")
+    sweeps = [_make_sweep(label=f"{v} mV", mode=VOLTAGE_CLAMP) for v in [-60, -40]]
+    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode=VOLTAGE_CLAMP)
     legend_names = {t.name for t in fig.data if t.showlegend is not False}
     # Traces from the second sweep must not appear.
     assert not any(n.startswith("-40 mV ") for n in legend_names), (
@@ -864,8 +865,8 @@ def test_build_figure_multi_sweep_only_first_sweep_in_legend() -> None:
 
 def test_build_figure_multi_sweep_legend_names_have_no_voltage_prefix() -> None:
     """Multi-sweep legends use bare names — no command level on currents or gating."""
-    sweeps = [_make_sweep(label=f"{v} mV", mode="Voltage Clamp") for v in [-60, -40]]
-    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode="Voltage Clamp")
+    sweeps = [_make_sweep(label=f"{v} mV", mode=VOLTAGE_CLAMP) for v in [-60, -40]]
+    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode=VOLTAGE_CLAMP)
     legend_names = {t.name for t in fig.data if t.showlegend is not False}
     # Current traces must use bare channel labels, not "-60 mV I_total" etc.
     assert "I_total" in legend_names
@@ -888,9 +889,9 @@ def test_build_figure_cc_multi_sweep_gating_names_bare() -> None:
     (e.g. "+5.0 uA/cm^2 n") so the legend always reads "n", "m", "h".
     """
     sweeps = [
-        _make_sweep(label=f"{c:+.1f} uA/cm^2", mode="Current Clamp") for c in [0.0, 5.0]
+        _make_sweep(label=f"{c:+.1f} uA/cm^2", mode=CURRENT_CLAMP) for c in [0.0, 5.0]
     ]
-    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode="Current Clamp")
+    fig = _figure(sweeps, visibility=_all_flags_true(), clamp_mode=CURRENT_CLAMP)
     gating_traces = [t for t in fig.data if getattr(t, "legend", None) == "legend2"]
     assert gating_traces, "Expected gating traces with legend='legend2'"
     for trace in gating_traces:
@@ -901,10 +902,10 @@ def test_build_figure_cc_multi_sweep_gating_names_bare() -> None:
 
 def test_build_figure_stored_trace_stimulus_not_in_legend() -> None:
     """Stored trace stimulus traces are excluded from the legend."""
-    sweep = _make_sweep(mode="Current Clamp")
-    stored = _make_sweep(mode="Current Clamp")
+    sweep = _make_sweep(mode=CURRENT_CLAMP)
+    stored = _make_sweep(mode=CURRENT_CLAMP)
     stored = stored.model_copy(update={"label": "Ref"})
-    fig = _figure([sweep], TraceVisibility(), "Current Clamp", stored_traces=[stored])
+    fig = _figure([sweep], TraceVisibility(), CURRENT_CLAMP, stored_traces=[stored])
     # Stored traces add two traces named "Ref": one on row 1, one on stimulus row.
     ref_traces = [t for t in fig.data if t.name == "Ref"]
     assert len(ref_traces) == 2  # noqa: PLR2004
@@ -919,10 +920,8 @@ def test_build_figure_stored_trace_stimulus_not_in_legend() -> None:
 
 def test_sweep_meta_vc_multi_sweep() -> None:
     """Multi-sweep VC figure embeds correct sweep index in trace meta."""
-    sweeps = [
-        _make_sweep(label=f"{v} mV", mode="Voltage Clamp") for v in [-60, -40, -20]
-    ]
-    fig = _figure(sweeps, TraceVisibility(), "Voltage Clamp")
+    sweeps = [_make_sweep(label=f"{v} mV", mode=VOLTAGE_CLAMP) for v in [-60, -40, -20]]
+    fig = _figure(sweeps, TraceVisibility(), VOLTAGE_CLAMP)
     for trace in fig.data:
         assert trace.meta is not None, "Every trace must have meta"
         assert "sweep" in trace.meta, "Every trace meta must contain 'sweep' key"
@@ -938,8 +937,8 @@ def test_sweep_meta_vc_multi_sweep() -> None:
 
 def test_sweep_meta_cc_multi_sweep() -> None:
     """Multi-sweep CC figure embeds correct sweep index in trace meta."""
-    sweeps = [_make_sweep(label=f"s{i}", mode="Current Clamp") for i in range(2)]
-    fig = _figure(sweeps, TraceVisibility(), "Current Clamp")
+    sweeps = [_make_sweep(label=f"s{i}", mode=CURRENT_CLAMP) for i in range(2)]
+    fig = _figure(sweeps, TraceVisibility(), CURRENT_CLAMP)
     counts = Counter(t.meta["sweep"] for t in fig.data if t.meta["sweep"] >= 0)
     assert sorted(counts.keys()) == list(range(len(sweeps))), (
         "Sweep indices should span 0..n-1"
@@ -951,10 +950,10 @@ def test_sweep_meta_cc_multi_sweep() -> None:
 
 def test_sweep_meta_negative_for_stored_traces() -> None:
     """Stored traces have meta.sweep == -1."""
-    current = [_make_sweep(mode="Current Clamp")]
-    stored = [_make_sweep(mode="Current Clamp")]
+    current = [_make_sweep(mode=CURRENT_CLAMP)]
+    stored = [_make_sweep(mode=CURRENT_CLAMP)]
     stored[0] = stored[0].model_copy(update={"label": "Ref"})
-    fig = _figure(current, TraceVisibility(), "Current Clamp", stored_traces=stored)
+    fig = _figure(current, TraceVisibility(), CURRENT_CLAMP, stored_traces=stored)
     # Current sweep traces use sweep=0; stored traces must all use -1.
     non_current = [t for t in fig.data if t.meta["sweep"] != 0]
     assert len(non_current) > 0, "Expected stored traces to be present"
@@ -966,10 +965,10 @@ def test_sweep_meta_with_additional_channels() -> None:
     """Additional current/gating traces carry the correct sweep index."""
     extra = {"ih_current": [0.5] * _N}
     sweeps = [
-        _make_sweep(label="s0", mode="Voltage Clamp", extra_cols=extra),
-        _make_sweep(label="s1", mode="Voltage Clamp", extra_cols=extra),
+        _make_sweep(label="s0", mode=VOLTAGE_CLAMP, extra_cols=extra),
+        _make_sweep(label="s1", mode=VOLTAGE_CLAMP, extra_cols=extra),
     ]
-    fig = _figure(sweeps, TraceVisibility(), "Voltage Clamp")
+    fig = _figure(sweeps, TraceVisibility(), VOLTAGE_CLAMP)
     counts = Counter(t.meta["sweep"] for t in fig.data if t.meta["sweep"] >= 0)
     assert sorted(counts.keys()) == list(range(len(sweeps))), (
         "Sweep indices should span 0..n-1"
@@ -987,10 +986,8 @@ def test_sweep_traces_have_correct_yaxis_assignments() -> None:
     verifies the contract: response traces use 'y', gating traces use 'y2',
     and stimulus traces use 'y3'.
     """
-    sweeps = [
-        _make_sweep(label=f"{v} mV", mode="Voltage Clamp") for v in [-60, -40, -20]
-    ]
-    fig = _figure(sweeps, TraceVisibility(), "Voltage Clamp")
+    sweeps = [_make_sweep(label=f"{v} mV", mode=VOLTAGE_CLAMP) for v in [-60, -40, -20]]
+    fig = _figure(sweeps, TraceVisibility(), VOLTAGE_CLAMP)
 
     # Filter by meta.sweep >= 0 to exclude stored traces.
     sweep_traces = [t for t in fig.data if t.meta and t.meta.get("sweep", -1) >= 0]
@@ -1014,7 +1011,7 @@ def test_sweep_dvdt_populated_by_from_result() -> None:
     """Sweep.from_result populates the dvdt field with a non-empty trace."""
     result = _make_result()
     stim = _make_stimulus()
-    s = Sweep.from_result(result, stim, "A", "#fff", "Current Clamp")
+    s = Sweep.from_result(result, stim, "A", "#fff", CURRENT_CLAMP)
     assert len(s.dvdt) == _N, "dvdt must have the same length as the time axis"
 
 
@@ -1026,7 +1023,7 @@ def test_sweep_dvdt_empty_when_voltage_absent() -> None:
     result = np.empty(len(base), dtype=np.dtype([(n, np.float64) for n in names]))
     for n in names:
         result[n] = base[n]
-    s = Sweep.from_result(result, _make_stimulus(), "", "", "Current Clamp")
+    s = Sweep.from_result(result, _make_stimulus(), "", "", CURRENT_CLAMP)
     assert s.dvdt.size == 0
 
 
@@ -1275,11 +1272,11 @@ def test_build_figure_traces_send_no_time_array() -> None:
     stored reference traces.
     """
     cc = [_make_sweep(label=f"s{i}") for i in range(2)]
-    vc = [_make_sweep(label=f"v{i}", mode="Voltage Clamp") for i in range(2)]
+    vc = [_make_sweep(label=f"v{i}", mode=VOLTAGE_CLAMP) for i in range(2)]
     figures = [
-        _figure(cc[:1], _all_flags_true(), "Current Clamp"),
-        _figure(cc, _all_flags_true(), "Current Clamp", stored_traces=vc[:1]),
-        _figure(vc, _all_flags_true(), "Voltage Clamp", stored_traces=cc[:1]),
+        _figure(cc[:1], _all_flags_true(), CURRENT_CLAMP),
+        _figure(cc, _all_flags_true(), CURRENT_CLAMP, stored_traces=vc[:1]),
+        _figure(vc, _all_flags_true(), VOLTAGE_CLAMP, stored_traces=cc[:1]),
     ]
     for fig in figures:
         for trace in fig.data:
@@ -1295,7 +1292,7 @@ def test_build_figure_uneven_time_keeps_explicit_x() -> None:
     uneven = np.array(sweep.time)
     uneven[1] += 0.3
     sweep = sweep.model_copy(update={"time": uneven})
-    fig = _figure([sweep], _all_flags_true(), "Current Clamp")
+    fig = _figure([sweep], _all_flags_true(), CURRENT_CLAMP)
     for trace in fig.data:
         np.testing.assert_array_equal(np.asarray(trace.x), uneven)
 
@@ -1306,7 +1303,7 @@ def test_build_figure_values_are_float32_close_to_sweep_data() -> None:
     voltage = -65.123456789 + np.sin(np.arange(_N))
     voltage[3] = np.nan
     sweep = sweep.model_copy(update={"voltage": voltage})
-    fig = _figure([sweep], _all_flags_true(), "Current Clamp")
+    fig = _figure([sweep], _all_flags_true(), CURRENT_CLAMP)
     for trace in fig.data:
         assert np.asarray(trace.y).dtype == np.float32
     plotted = np.asarray(fig.data[0].y)
@@ -1353,7 +1350,7 @@ def _apply_legend_state(
     return data
 
 
-@pytest.mark.parametrize("mode", ["Current Clamp", "Voltage Clamp"])
+@pytest.mark.parametrize("mode", [CURRENT_CLAMP, VOLTAGE_CLAMP])
 @pytest.mark.parametrize("n_stored", [1, 2])
 def test_adding_stored_traces_matches_a_rebuilt_figure(
     mode: str, n_stored: int
@@ -1379,7 +1376,7 @@ def test_adding_stored_traces_matches_a_rebuilt_figure(
     assert data == _figure_data(expected)
 
 
-@pytest.mark.parametrize("mode", ["Current Clamp", "Voltage Clamp"])
+@pytest.mark.parametrize("mode", [CURRENT_CLAMP, VOLTAGE_CLAMP])
 def test_removing_stored_traces_matches_a_rebuilt_figure(mode: str) -> None:
     """Dropping the meta.sweep < 0 traces and applying the legend state matches.
 
@@ -1409,7 +1406,7 @@ def test_response_legend_state_without_current_sweeps_is_empty() -> None:
 
 def test_build_stored_traces_current_clamp_on_voltage_clamp_figure() -> None:
     """A stored Current Clamp sweep plots voltage on row 1 and stimulus on row 3."""
-    sweep = _make_sweep(label="Ref", color="#123456", mode="Current Clamp")
+    sweep = _make_sweep(label="Ref", color="#123456", mode=CURRENT_CLAMP)
     response, stimulus = build_stored_traces([sweep])
     assert (response["xaxis"], response["yaxis"]) == ("x", "y")
     assert (stimulus["xaxis"], stimulus["yaxis"]) == ("x3", "y3")

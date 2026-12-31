@@ -10,6 +10,7 @@ pytest.importorskip("mcp")
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
 
+from neuroclamp.constants import FI_CURVE, SQUID_GIANT_AXON
 from neuroclamp_agent import list_presets, to_jsonable, tools
 from neuroclamp_agent.mcp_server import create_server
 
@@ -63,7 +64,7 @@ async def test_tool_error_keeps_the_accepted_names() -> None:
     assert result.is_error
     error = json.loads(_text(result))
     assert error["error"] == "unknown_preset"
-    assert "Squid Giant Axon (Classic HH)" in error["valid_values"]
+    assert SQUID_GIANT_AXON in error["valid_values"]
 
 
 async def test_unknown_argument_is_rejected_by_name() -> None:
@@ -73,8 +74,8 @@ async def test_unknown_argument_is_rejected_by_name() -> None:
         result = await client.call_tool(
             "run_current_clamp",
             {
-                "neuron_preset": "Squid Giant Axon (Classic HH)",
-                "protocol_preset": "F-I Curve",
+                "neuron_preset": SQUID_GIANT_AXON,
+                "protocol_preset": FI_CURVE,
                 "stimulus_amplitude": 5,
             },
         )

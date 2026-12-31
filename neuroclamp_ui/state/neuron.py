@@ -9,6 +9,7 @@ import reflex as rx
 
 import neuroclamp
 import neuroclamp.channels
+from neuroclamp.constants import SQUID_GIANT_AXON
 from neuroclamp.presets import NEURON_PRESETS
 from neuroclamp_ui import presets
 from neuroclamp_ui.channels import CHANNELS
@@ -112,7 +113,7 @@ class NeuronState(rx.State):
     # ------------------------------------------------------------------ #
     # Preset label                                                        #
     # ------------------------------------------------------------------ #
-    active_neuron_type: str = "Squid Giant Axon (Classic HH)"
+    active_neuron_type: str = SQUID_GIANT_AXON
 
     # ------------------------------------------------------------------ #
     # Visible auxiliary channels                                         #

@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from neuroclamp.constants import CURRENT_CLAMP
 from neuroclamp.presets import PROTOCOL_PRESETS
 from neuroclamp.protocols.builders import (
     build_current_protocol,
@@ -268,7 +269,7 @@ _NON_BUILDER_KEYS = {"clamp_mode", "protocol_type", "sampling_frequency"}
 def test_preset_produces_valid_protocol(preset_name: str) -> None:
     """For each preset, building the corresponding protocol returns a valid list."""
     config = PROTOCOL_PRESETS[preset_name]
-    mode = config.get("clamp_mode", "Current Clamp")
+    mode = config.get("clamp_mode", CURRENT_CLAMP)
     protocol_type = config.get("protocol_type", "Step")
     sampling_frequency = float(config.get("sampling_frequency", SAMPLING_FREQUENCY))
     kwargs: dict[str, Any] = {
@@ -277,7 +278,7 @@ def test_preset_produces_valid_protocol(preset_name: str) -> None:
         if k not in _NON_BUILDER_KEYS and isinstance(v, (int, float))
     }
 
-    if mode == "Current Clamp":
+    if mode == CURRENT_CLAMP:
         result = build_current_protocol(
             protocol_type=protocol_type,
             sampling_frequency=sampling_frequency,

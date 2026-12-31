@@ -24,6 +24,7 @@ from neuroclamp.constants import (
     CORTICAL_PYRAMIDAL,
     DOPAMINERGIC,
     FAST_SPIKING_INTERNEURON,
+    FI_CURVE,
     SQUID_GIANT_AXON,
 )
 from tests.agent_evals import _ground_truth as gt
@@ -61,7 +62,7 @@ def _adaptation_index(name: str, current: float, duration: float) -> float:
 def _preset_rheobase(name: str, **changes: float) -> float:
     """Return the rheobase read from the "F-I Curve" protocol preset."""
     neuron = gt.preset_neuron(name, **changes)
-    protocol = build_protocol_from_preset("F-I Curve", name)
+    protocol = build_protocol_from_preset(FI_CURVE, name)
     results = simulate_current_clamp(
         neuron, protocol.stimulus, initial_state=starting_state(neuron)
     )

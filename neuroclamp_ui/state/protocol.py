@@ -384,7 +384,7 @@ class ProtocolState(rx.State):
             ValueError: If the parameters cannot give a valid stimulus.
         """
         fs = SIM_SAMPLING_FREQ
-        if self.clamp_mode == "Current Clamp":
+        if self.clamp_mode == CURRENT_CLAMP:
             return build_current_protocol(
                 protocol_type=self.protocol_type,
                 sampling_frequency=fs,

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from neuroclamp import Neuron, build_current_protocol
-from neuroclamp.constants import FI_CURVE, FREQUENCY_RESPONSE, IV_CURVE
+from neuroclamp.constants import CURRENT_CLAMP, FI_CURVE, FREQUENCY_RESPONSE, IV_CURVE
 from neuroclamp_agent import ToolError, default_registry, to_jsonable
 from neuroclamp_agent.registry import RunRecord
 from neuroclamp_agent.results import RunSpec, RunSummary
@@ -38,7 +38,7 @@ def _stored_run() -> Iterator[None]:
     registry = default_registry()
     registry.clear()
     spec = RunSpec(
-        clamp_mode="Current Clamp",
+        clamp_mode=CURRENT_CLAMP,
         neuron_preset="preset",
         parameter_overrides={},
         protocol_preset=None,

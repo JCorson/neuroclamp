@@ -11,17 +11,21 @@ import numpy as np
 import pytest
 
 import neuroclamp as nc
-from neuroclamp.constants import CURRENT_CLAMP
+from neuroclamp.constants import (
+    CA1_PYRAMIDAL,
+    CURRENT_CLAMP,
+    PURKINJE,
+    SQUID_GIANT_AXON,
+)
 
 # Every multi-sweep protocol preset, in both clamp modes.
 FAMILIES = [
     key
     for key in nc.PROTOCOL_PRESETS
-    if nc.build_protocol_from_preset(key, "Purkinje Neuron").stimulus.shape[0] > 1
+    if nc.build_protocol_from_preset(key, PURKINJE).stimulus.shape[0] > 1
 ]
-NEURONS = ["Purkinje Neuron", "Hippocampal CA1 Pyramidal Neuron"]
+NEURONS = [PURKINJE, CA1_PYRAMIDAL]
 SIMULATE_FNS = [nc.simulate_current_clamp, nc.simulate_voltage_clamp]
-SQUID = "Squid Giant Axon (Classic HH)"
 
 
 def _simulate_fn(protocol: str):
@@ -68,7 +72,7 @@ def test_result_has_the_shape_of_the_stimulus(simulate_fn, shape) -> None:
         simulate_fn: Simulation function for the clamp mode under test.
         shape: Stimulus shape.
     """
-    neuron = nc.NEURON_PRESETS[SQUID]()
+    neuron = nc.NEURON_PRESETS[SQUID_GIANT_AXON]()
     result = simulate_fn(neuron, np.zeros(shape))
     assert result.shape == shape
     assert result["voltage"].shape == shape
@@ -76,7 +80,7 @@ def test_result_has_the_shape_of_the_stimulus(simulate_fn, shape) -> None:
 
 def test_voltage_clamp_starts_each_sweep_at_its_own_holding() -> None:
     """Voltage-clamp sweeps start at steady state at their own first voltage."""
-    neuron = nc.NEURON_PRESETS[SQUID]()
+    neuron = nc.NEURON_PRESETS[SQUID_GIANT_AXON]()
     sweeps = np.stack([np.full(200, holding) for holding in (-100.0, -65.0, -30.0)])
     starts = nc.simulate_voltage_clamp(neuron, sweeps)["h"][:, 0]
     # h inactivates with depolarization, so its steady state falls.
@@ -90,7 +94,7 @@ def test_thread_count_does_not_change_results(simulate_fn) -> None:
     Args:
         simulate_fn: Simulation function for the clamp mode under test.
     """
-    neuron = nc.NEURON_PRESETS[SQUID]()
+    neuron = nc.NEURON_PRESETS[SQUID_GIANT_AXON]()
     sweeps = np.stack([np.full(300, -65.0 + 5.0 * k) for k in range(5)])
     np.testing.assert_array_equal(
         simulate_fn(neuron, sweeps, max_threads=1), simulate_fn(neuron, sweeps)
@@ -104,7 +108,7 @@ def test_nonpositive_max_threads_is_rejected(simulate_fn) -> None:
     Args:
         simulate_fn: Simulation function for the clamp mode under test.
     """
-    neuron = nc.NEURON_PRESETS[SQUID]()
+    neuron = nc.NEURON_PRESETS[SQUID_GIANT_AXON]()
     with pytest.raises(ValueError, match="max_threads must be at least 1"):
         simulate_fn(neuron, np.zeros(10), max_threads=0)
 
@@ -131,7 +135,7 @@ def test_invalid_stimulus_is_rejected(simulate_fn, bad, message) -> None:
         bad: The invalid stimulus.
         message: Part of the expected error message.
     """
-    neuron = nc.NEURON_PRESETS[SQUID]()
+    neuron = nc.NEURON_PRESETS[SQUID_GIANT_AXON]()
     with pytest.raises(ValueError, match=message):
         simulate_fn(neuron, bad)
 
@@ -143,7 +147,7 @@ def test_final_state_resumes_every_sweep(simulate_fn) -> None:
     Args:
         simulate_fn: Simulation function for the clamp mode under test.
     """
-    neuron = nc.NEURON_PRESETS["Purkinje Neuron"]()
+    neuron = nc.NEURON_PRESETS[PURKINJE]()
     first = simulate_fn(neuron, np.full(400, -20.0))
     state = nc.final_state(first, neuron)
     assert state.V == first["voltage"][-1]
@@ -155,7 +159,7 @@ def test_final_state_resumes_every_sweep(simulate_fn) -> None:
 
 def test_final_state_of_a_family_is_rejected() -> None:
     """``final_state`` reads one sweep, not a family."""
-    neuron = nc.NEURON_PRESETS[SQUID]()
+    neuron = nc.NEURON_PRESETS[SQUID_GIANT_AXON]()
     family = nc.simulate_current_clamp(neuron, np.zeros((2, 10)))
     with pytest.raises(ValueError, match="one sweep"):
         nc.final_state(family, neuron)

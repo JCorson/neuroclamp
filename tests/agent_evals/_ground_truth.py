@@ -48,7 +48,11 @@ from neuroclamp import (
     simulate_voltage_clamp,
     starting_state,
 )
-from neuroclamp.constants import SIM_SAMPLING_FREQ
+from neuroclamp.constants import (
+    REPETITIVE_FIRING,
+    SIM_SAMPLING_FREQ,
+    STEADY_STATE_INACTIVATION,
+)
 
 #: Baseline before a current step, in ms.
 _PRE_MS = 50.0
@@ -411,7 +415,7 @@ def narrowest_spike() -> str:
     widths = {}
     for name in NEURON_PRESETS:
         neuron = preset_neuron(name)
-        protocol = build_protocol_from_preset("Repetitive Firing", name)
+        protocol = build_protocol_from_preset(REPETITIVE_FIRING, name)
         state = starting_state(neuron)
         results = simulate_current_clamp(neuron, protocol.stimulus, initial_state=state)
         run = ClampRun(
@@ -502,7 +506,7 @@ def inactivation_midpoint(neuron: Neuron, preset: str) -> float:
         ValueError: If the fit does not converge.
     """
     params = resolve_protocol_preset(
-        "Steady-State Inactivation", preset, stimulus_step=5.0
+        STEADY_STATE_INACTIVATION, preset, stimulus_step=5.0
     )
     del params["clamp_mode"]
     protocol = build_voltage_protocol(params.pop("protocol_type"), **params)
