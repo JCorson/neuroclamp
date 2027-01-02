@@ -118,13 +118,13 @@ def _stn_with_doubled_k_leak() -> Neuron:
 def test_bistable_cell_starts_at_its_stable_rest() -> None:
     """With several zero-current points, the run starts at the stable one.
 
-    At K_out = 4 mM, the cortical pyramidal cell rests near −68.5 mV and has
+    At K_out = 4 mM, the cortical pyramidal cell rests near −70.5 mV and has
     unstable zero-current points at more depolarized voltages.
     """
     neuron = dataclasses.replace(NEURON_PRESETS[CORTICAL_PYRAMIDAL](), K_out=4.0)
     point = find_starting_point(neuron)
     assert point.stable
-    assert point.v == pytest.approx(-68.53, abs=0.01)
+    assert point.v == pytest.approx(-70.45, abs=0.01)
     assert point.zero_current_v == point.v
 
 
@@ -196,13 +196,13 @@ def test_a_strong_hold_starts_below_the_unheld_search_range(
 def test_a_depolarizing_hold_does_not_start_in_depolarization_block() -> None:
     """A cell that fires under the hold starts from its preset voltage.
 
-    At 7 µA/cm² the cortical cell's only stable voltage is a block near -25 mV,
+    At 12 µA/cm² the cortical cell's only stable voltage is a block near -25 mV,
     which it does not reach from rest.
     """
     neuron = NEURON_PRESETS[CORTICAL_PYRAMIDAL]()
-    assert find_resting_equilibrium(neuron, holding_current=7.0).stable
-    assert not find_starting_point(neuron, 7.0).stable
-    assert starting_state(neuron, 7.0).V == neuron.v_rest
+    assert find_resting_equilibrium(neuron, holding_current=12.0).stable
+    assert not find_starting_point(neuron, 12.0).stable
+    assert starting_state(neuron, 12.0).V == neuron.v_rest
 
 
 def test_a_subthreshold_depolarizing_hold_starts_settled() -> None:

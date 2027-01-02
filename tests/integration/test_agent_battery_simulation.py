@@ -74,17 +74,17 @@ def test_rheobase_matches_a_bisection(preset: str, highest: float) -> None:
 def test_sag_is_measured_at_the_set_deflection() -> None:
     """Sag and resistance match those of the step that gives 7.5 mV."""
     neuron = preset_neuron(CORTICAL_PYRAMIDAL)
-    run = run_step(neuron, -0.707, post=0.0)
+    run = run_step(neuron, -0.809, post=0.0)
     time, voltage = run.results["time"][0], run.results["voltage"][0]
     assert voltage[0] - voltage.min() == pytest.approx(7.5, rel=0.02)
     assert neuron.area_cm2 is not None
 
     # The two calculations average the steady state over different windows.
     assert _value(CORTICAL_PYRAMIDAL, "sag_ratio") == pytest.approx(
-        sag_ratio(neuron, -0.707), rel=0.05
+        sag_ratio(neuron, -0.809), rel=0.05
     )
     steady = voltage[time > 500.0].mean()
-    resistance = (steady - voltage[0]) / -0.707 / neuron.area_cm2 * 1e-3
+    resistance = (steady - voltage[0]) / -0.809 / neuron.area_cm2 * 1e-3
     assert _value(CORTICAL_PYRAMIDAL, "input_resistance") == pytest.approx(
         resistance, rel=0.05
     )

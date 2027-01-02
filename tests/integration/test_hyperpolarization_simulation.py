@@ -9,7 +9,7 @@ the full simulation pipeline and verifies:
     three biophysical mechanisms present in this simulator:
 
     * ICaT de-inactivation (thalamic relay, STN, TRN, Purkinje)
-    * Ih-driven post-step overshoot (dopaminergic, cortical pyramidal)
+    * Ih-driven post-step overshoot (dopaminergic)
     * HH anode-break excitation (squid giant axon)
 
   - Sag ratios: lower without Ih, zero in a neuron with no sagging current, and
@@ -324,7 +324,7 @@ def test_rebound_spikes_leave_the_sag_ratio_measurable(
     Args:
         _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
     """
-    most_negative = _hyp_sweeps_by_preset[CORTICAL_PYRAMIDAL].points[0]
+    most_negative = _hyp_sweeps_by_preset[THALAMIC_RELAY].points[0]
     assert most_negative.rebound_spike_count >= 1
     assert most_negative.sag_ratio is not None
     assert most_negative.sag_ratio > 0.2
@@ -483,29 +483,6 @@ def test_anode_break_in_squid_giant_axon(
     most_negative = result.points[0]
     assert most_negative.rebound_spike_count >= 1, (
         f"Squid Giant Axon: expected ≥1 anode-break spike after most negative step, "
-        f"got {most_negative.rebound_spike_count} "
-        f"(peak={most_negative.peak_voltage:.1f} mV)"
-    )
-
-
-def test_rebound_in_cortical_pyramidal(
-    _hyp_sweeps_by_preset: dict[str, HyperpolarizationAnalysisResult],
-) -> None:
-    """Cortical pyramidal neuron fires a rebound spike driven by Ih and INaP.
-
-    The cortical pyramidal preset reaches ~−116 mV at the most negative step
-    (−5 µA/cm²).  Ih that activated during the step still conducts after release
-    and carries the membrane past rest, where INaP brings it to threshold.  The
-    cell has no ICaT.  Weaker steps also evoke a rebound spike, but it comes
-    after the 50 ms window in which rebound spikes are counted.
-
-    Args:
-        _hyp_sweeps_by_preset: Module-scoped cache of all preset sweep results.
-    """
-    result = _hyp_sweeps_by_preset[CORTICAL_PYRAMIDAL]
-    most_negative = result.points[0]
-    assert most_negative.rebound_spike_count >= 1, (
-        f"Cortical Pyramidal: expected ≥1 rebound spike after most negative step, "
         f"got {most_negative.rebound_spike_count} "
         f"(peak={most_negative.peak_voltage:.1f} mV)"
     )

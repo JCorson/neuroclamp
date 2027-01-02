@@ -125,11 +125,18 @@ def test_fit_reports_a_parameter_at_its_bound_and_unfitted_metrics(
 
 
 def test_only_metrics_that_do_not_depend_on_cell_size_are_judged() -> None:
-    """Rheobase has a verdict only if it is fitted; known deviations are named."""
+    """Rheobase has a verdict only if it is fitted; known deviations are named.
+
+    Without INaP the rheobase is above the recorded range, so the verdict is a fail.
+    """
     free = {"g_KL": [0.001, 1.0]}
     default = fit_parameters(CORTICAL_PYRAMIDAL, free, max_evaluations=1)
     named = fit_parameters(
-        CORTICAL_PYRAMIDAL, free, metrics=["rheobase"], max_evaluations=1
+        CORTICAL_PYRAMIDAL,
+        free,
+        {"g_NaP": 0.0},
+        metrics=["rheobase"],
+        max_evaluations=1,
     )
 
     assert isinstance(default, FitReport)

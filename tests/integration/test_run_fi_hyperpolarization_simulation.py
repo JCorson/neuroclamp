@@ -225,8 +225,13 @@ def test_unheld_trn_hyperpolarization_reports_spontaneous_firing() -> None:
 
 
 def test_fi_slope_leaves_out_depolarization_block() -> None:
-    """The cortical fit ends below the step that blocks after two spikes."""
-    fi = analyze_fi(_simulate_preset_run(CORTICAL_PYRAMIDAL, FI_CURVE))
+    """The cortical fit ends below the step that blocks after two spikes.
+
+    The block starts above the preset's own range, so the steps go further.
+    """
+    fi = analyze_fi(
+        _simulate_preset_run(CORTICAL_PYRAMIDAL, FI_CURVE, max_stimulus=16.5)
+    )
     blocked = fi.points[-1]
     assert not blocked.fires_throughout
     assert blocked.mean_firing_rate == max(r for r in fi.mean_firing_rates if r)

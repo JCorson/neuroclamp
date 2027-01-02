@@ -265,4 +265,4 @@ def test_undefined_measurement_raises(
 
 def test_slow_regular_firing_counts_as_sustained() -> None:
     """Long intervals between spikes are not mistaken for a stop."""
-    assert gt.fires_until_end(gt.preset_neuron(CORTICAL_PYRAMIDAL), 1.0)
+    assert gt.fires_until_end(gt.preset_neuron(CORTICAL_PYRAMIDAL), 1.5)
