@@ -259,8 +259,9 @@ The result objects are frozen dataclasses: assigning to a field raises, and
   rate at which the injected current alone charges the membrane.
   `upstroke_start_time` is the first time dV/dt reaches `dvdt_threshold`, which
   is earlier when the edge of a current step comes first. Low-pass filter a
-  noisy recording before measuring thresholds: noise of 0.1 mV (SD) at 40 kHz
-  can move them by more than 5 mV. Very strong currents, and currents that
+  noisy recording before measuring thresholds: noise of 0.05 mV (SD) at 40 kHz
+  typically moves them by less than 1 mV, but 0.1 mV can move single ones by
+  more than 5 mV. Extremely strong currents, and currents that
   switch off around the upstroke, can also shift the threshold; see `analyze_aps`
   in the API reference.
 - **F-I curves** — `analyze_fi` builds a firing-rate-vs-current curve from a run

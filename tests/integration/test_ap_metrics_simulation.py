@@ -20,6 +20,7 @@ from neuroclamp.constants import (
     FAST_SPIKING_INTERNEURON,
     FI_CURVE,
     PURKINJE,
+    REPETITIVE_FIRING,
     SQUID_GIANT_AXON,
     STN,
     TRN,
@@ -236,6 +237,27 @@ def test_threshold_of_a_fast_spike_whose_step_ends_early_in_the_upstroke():
 
     before = spikes[last.index - 1].threshold_voltage
     assert last.threshold_voltage == pytest.approx(before, abs=1.5)
+
+
+@pytest.mark.parametrize("neuron_name", list(neuroclamp.NEURON_PRESETS))
+def test_thresholds_tolerate_slight_recording_noise(neuron_name: str):
+    """Noise of 0.05 mV moves nine in ten thresholds of a train by under 1.5 mV."""
+    neuron = neuroclamp.NEURON_PRESETS[neuron_name]()
+    protocol = neuroclamp.build_protocol_from_preset(REPETITIVE_FIRING, neuron_name)
+    sweep = neuroclamp.simulate_current_clamp(
+        neuron, protocol.stimulus, initial_state=neuroclamp.starting_state(neuron)
+    )[0]
+    clean = [s.threshold_voltage for s in analyze_aps_from_result(sweep).spikes]
+    assert clean
+
+    errors = []
+    for seed in range(3):
+        noise = np.random.default_rng(seed).normal(0.0, 0.05, len(sweep["voltage"]))
+        noisy = analyze_aps(sweep["time"], sweep["voltage"] + noise).spikes
+        assert len(noisy) == len(clean)
+        errors += [abs(s.threshold_voltage - v) for s, v in zip(noisy, clean)]
+
+    assert np.percentile(errors, 90) < 1.5
 
 
 # ---------------------------------------------------------------------------

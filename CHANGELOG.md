@@ -71,6 +71,13 @@ listed under **Changed** or **Removed**.
 
 ### Fixed
 
+- Spike thresholds and rise times from `analyze_aps` are correct under very strong
+  currents. In the Fast-Spiking Interneuron preset at 105 µA/cm² the threshold is
+  -38 mV instead of -62 mV, and the rise time 0.35 ms instead of 0.9 ms. Slight
+  recording noise (0.05 mV) no longer moves the typical threshold by several mV.
+  In any preset, thresholds of spikes evoked by strong steps, sinusoidal or noise
+  currents can change by 10 mV or more. With the protocol presets the change is
+  less than 1 mV.
 - **App:** the trace plot no longer stays blank when the first run on a page shows
   no analysis chart, such as Subthreshold Response, a voltage-clamp run with a single
   sweep, a run in continuous mode, or any run with the analysis panel collapsed.

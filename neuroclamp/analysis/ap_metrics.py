@@ -27,8 +27,14 @@ if TYPE_CHECKING:
 #: Voltage rise (mV) over which dV/dt must grow for the upstroke to count as
 #: regenerative.  Shorter spans mistake the brief slowing caused by a current
 #: that switches off during an upstroke for the end of passive charging; longer
-#: ones miss short stretches of passive charging.
+#: ones miss short stretches of passive charging.  The charging rate is the mean
+#: dV/dt over the same span.
 _STALL_SPAN_MV = 6.0
+
+#: Voltage span (mV) over which dV/dt is averaged to find where it climbs past the
+#: charging rate.  Noise on single samples averages out, while a fast upstroke,
+#: which covers 1 mV or more between two samples, is hardly smoothed.
+_ONSET_SPAN_MV = 2.0
 
 #: Largest dV/dt of a stall, as a fraction of the steepest dV/dt of the upstroke,
 #: while dV/dt has not grown since it first crossed the detection threshold.
@@ -40,10 +46,11 @@ _STALL_MAX_FRACTION = 0.5
 #: current that switches off slows it without ending it.
 _STALL_MAX_FRACTION_AFTER_GROWTH = 0.25
 
-#: Fraction by which dV/dt must exceed an earlier level to count as growing, both
-#: at the onset and when choosing between the two limits above.  Without it the
-#: onset of a slowly accelerating upstroke jumps by several mV between nearly
-#: equal currents.
+#: Fraction by which dV/dt must exceed an earlier level to count as growing: over
+#: the stall span, when choosing between the two limits above, and at the onset.
+#: Under a strong current dV/dt levels off before the upstroke without falling,
+#: and the onset of a slowly accelerating upstroke would otherwise jump by several
+#: mV between nearly equal currents.
 _ONSET_MARGIN = 0.05
 
 
@@ -60,9 +67,10 @@ class SpikeMetrics:
         threshold_time: Time of spike onset (ms).
         upstroke_start_time: Time at which dV/dt first rises to the detection
             threshold on the way to this spike (ms).  Earlier than
-            ``threshold_time`` when a step edge or the rebound from an AHP
-            comes before the onset, and otherwise equal to it.  Analyses use it
-            to tell whether a spike began before, during or after a stimulus.
+            ``threshold_time`` when a step edge, the rebound from an AHP or
+            noise reaches that level before the onset, and otherwise equal to
+            it.  Analyses use it to tell whether a spike began before, during or
+            after a stimulus.
         peak_voltage: Maximum membrane voltage during the spike (mV).
         peak_time: Time of peak voltage (ms).
         rise_time: Duration from spike onset to peak (ms).
@@ -170,17 +178,45 @@ def _interpolate_crossing(
     return t0 + frac * (t1 - t0)
 
 
+def _mean_dvdt(voltage: np.ndarray, dvdt: np.ndarray, span: float) -> np.ndarray:
+    """Average dV/dt over a voltage span centered on each sample.
+
+    A span in voltage rather than time covers many samples of slow charging and
+    few of a fast upstroke, so it suppresses noise in the first without blurring
+    the second.  Every sample has the same weight, whatever the sample interval.
+
+    Args:
+        voltage: Voltage (mV).  Does not decrease.
+        dvdt: dV/dt (mV/ms) at the same samples.
+        span: Width of the voltage span (mV).  It is cut short at the ends of
+            ``voltage``.
+
+    Returns:
+        The mean dV/dt (mV/ms) at each sample.
+    """
+    first = np.searchsorted(voltage, voltage - span / 2.0, side="left")
+    last = np.searchsorted(voltage, voltage + span / 2.0, side="right")
+    total = np.concatenate(([0.0], np.cumsum(dvdt)))
+    return (total[last] - total[first]) / (last - first)
+
+
 def _onset_index(voltage: np.ndarray, dvdt: np.ndarray, dvdt_threshold: float) -> int:
     """Find where the regenerative upstroke of a spike starts.
 
     A current that charges the membrane passively gives a dV/dt that stays level
     or falls as the voltage rises, while the sodium current of an upstroke makes
-    dV/dt grow with voltage.  The rise is stalled where dV/dt is no higher than
-    it was ``_STALL_SPAN_MV`` lower and well below its steepest value, by a wider
-    margin if it has already grown since the first sample.  The onset is the last
-    point at which dV/dt climbs past its lowest stalled value, or past
-    ``dvdt_threshold`` if that is higher.  A rise that never stalls is taken as
-    regenerative from its first sample.
+    dV/dt grow with voltage.  The rise is stalled where dV/dt is no more than
+    ``_ONSET_MARGIN`` higher than it was ``_STALL_SPAN_MV`` lower and well below
+    its steepest value, by a wider margin if it has already grown since the first
+    sample.  The onset is the last point at which dV/dt climbs past its lowest
+    stalled value, or past ``dvdt_threshold`` if that is higher.  A rise that
+    never stalls is taken as regenerative from where it first reaches
+    ``dvdt_threshold``.
+
+    These comparisons use dV/dt averaged over a voltage span, because noise
+    decides which single sample is the lowest or the first above a level.  The
+    onset is then the first sample from there on whose own dV/dt reaches the
+    level, since an average starts to climb before a sharp corner does.
 
     Args:
         voltage: Voltage (mV) from the first crossing of ``dvdt_threshold`` to
@@ -191,16 +227,27 @@ def _onset_index(voltage: np.ndarray, dvdt: np.ndarray, dvdt_threshold: float) -
     Returns:
         The index of the onset in ``voltage``.
     """
+    growth = 1.0 + _ONSET_MARGIN
+    rate = _mean_dvdt(voltage, dvdt, _STALL_SPAN_MV)
     lower = np.searchsorted(voltage, voltage - _STALL_SPAN_MV, side="right") - 1
-    grown = np.maximum.accumulate(dvdt) > (1.0 + _ONSET_MARGIN) * dvdt[0]
+    grown = np.maximum.accumulate(rate) > growth * rate[0]
     fraction = np.where(grown, _STALL_MAX_FRACTION_AFTER_GROWTH, _STALL_MAX_FRACTION)
-    stalled = (lower >= 0) & (dvdt <= dvdt[lower]) & (dvdt < fraction * dvdt[-1])
-    if not stalled.any():
-        return 0
-    slowest = int(np.argmin(np.where(stalled, dvdt, np.inf)))
-    level = max(dvdt_threshold, (1.0 + _ONSET_MARGIN) * float(dvdt[slowest]))
-    below = np.flatnonzero(dvdt[slowest:] < level)
-    return slowest + (int(below[-1]) + 1 if below.size else 0)
+    stalled = (
+        (lower >= 0) & (rate <= growth * rate[lower]) & (rate < fraction * dvdt[-1])
+    )
+
+    onset_rate = _mean_dvdt(voltage, dvdt, _ONSET_SPAN_MV)
+    if stalled.any():
+        slowest = int(np.argmin(np.where(stalled, rate, np.inf)))
+        level = max(dvdt_threshold, growth * float(rate[slowest]))
+        below = np.flatnonzero(onset_rate[slowest:] < level)
+        start = slowest + (int(below[-1]) + 1 if below.size else 0)
+        # With few samples the average can stay below the level to the end.
+        start = min(start, len(dvdt) - 1)
+    else:
+        level = dvdt_threshold
+        start = int(np.argmax(onset_rate >= level))
+    return start + int(np.argmax(dvdt[start:] >= level))
 
 
 def analyze_aps(
@@ -227,17 +274,19 @@ def analyze_aps(
     ``dvdt_threshold`` is kept as ``upstroke_start_time``.
 
     The charging rate shows only where dV/dt stops growing over several mV
-    before the upstroke.  Where it does not, because the current is very strong
-    or starts when the voltage is already close to threshold, the reported
-    threshold is the first crossing and can be too negative.  A strong current
-    that switches off just before or during an upstroke can move the threshold
-    by 10 mV or more in either direction.
+    before the upstroke.  Where it does not, because the current is extremely
+    strong or starts when the voltage is already close to threshold, the reported
+    threshold is near the first crossing and can be too negative.  In the
+    fast-spiking interneuron preset this starts near 140 uA/cm2 at 40 kHz, and
+    at weaker currents at lower sampling rates (near 105 uA/cm2 at 10 kHz).  A
+    strong current that switches off just before or during an upstroke can move
+    the threshold by 10 mV or more in either direction.
 
     Strong noise, injected or in a recorded voltage, can carry the voltage back
     and forth through ``min_spike_height`` within one spike, which then counts
-    as several.  Thresholds are more sensitive: recording noise of 0.1 mV (SD)
-    at 40 kHz can move them by more than 5 mV, so low-pass filter a noisy
-    recording first.
+    as several.  Thresholds are more sensitive.  Recording noise of 0.05 mV (SD)
+    at 40 kHz typically moves them by less than 1 mV, but 0.1 mV can move single
+    ones by more than 5 mV, so low-pass filter a noisy recording first.
 
     Args:
         time: Time array in ms, shape ``(N,)``.
