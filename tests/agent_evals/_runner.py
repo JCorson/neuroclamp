@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 
-from ._model import Question, Reply, Status, Target, Usage, build_prompt
+from ._model import Question, Reply, Status, Target, Usage, build_task
 from ._report import EvalReport, RunMetadata, grade, question_set_id
 from ._scoring import check_truth
 
@@ -68,11 +68,11 @@ def _ask(target: Target, question: Question) -> Reply:
     Returns:
         The last reply, with the tool calls, usage and time of both attempts.
     """
-    prompt = build_prompt(question)
-    first = target.ask(prompt)
+    task = build_task(question)
+    first = target.ask(task)
     if first.status is not Status.INFRASTRUCTURE_ERROR:
         return first
-    second = target.ask(prompt)
+    second = target.ask(task)
     problems = [f"first attempt: {first.detail}", second.detail]
     return replace(
         second,

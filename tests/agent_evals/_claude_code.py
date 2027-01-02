@@ -31,14 +31,16 @@ from pathlib import Path
 from typing import Any
 
 from ._model import (
-    ANSWER_SCHEMA,
     SIMULATION_TOOLS,
     Answer,
+    FitAnswer,
     Reply,
     Status,
+    Task,
     ToolCall,
     Usage,
 )
+from ._scenario import Scenario
 
 SYSTEM_PROMPT = (
     "You are an electrophysiologist who answers questions about simulated neurons "
@@ -108,6 +110,26 @@ def _server_command() -> Path:
         The path of the script beside the Python interpreter.
     """
     return Path(sys.executable).with_name("neuroclamp")
+
+
+def _server(scenario: Scenario | None) -> dict[str, Any]:
+    """Return how Claude Code starts the MCP server.
+
+    Args:
+        scenario: The change the server makes to a preset, or ``None`` for the
+            server that users run.
+
+    Returns:
+        The server's entry in the MCP configuration.
+    """
+    if scenario is None:
+        return {"command": str(_server_command()), "args": ["mcp"]}
+    return {
+        "command": sys.executable,
+        "args": ["-m", "tests.agent_evals._scenario", scenario.to_json()],
+        # Claude Code starts the server outside the repository.
+        "env": {"PYTHONPATH": str(Path(__file__).parents[2])},
+    }
 
 
 def _events(lines: Iterable[str]) -> list[dict[str, Any]]:
@@ -239,6 +261,34 @@ def _usage(result: Mapping[str, Any]) -> Usage | None:
     )
 
 
+def _answer(output: Mapping[str, Any]) -> Answer | FitAnswer:
+    """Read a structured answer.
+
+    Args:
+        output: The output, in the form of either answer schema.
+
+    Returns:
+        The answer.
+    """
+    prose = _redact(output["prose"])
+    if "reachable" in output:
+        proposed = output["conductances"]
+        return FitAnswer(
+            prose=prose,
+            reachable=output["reachable"],
+            conductances=None
+            if proposed is None
+            else {entry["name"]: float(entry["value"]) for entry in proposed},
+        )
+    value = output["value"]
+    return Answer(
+        prose=prose,
+        value=None if value is None else float(value),
+        units=output["units"],
+        label=output["label"],
+    )
+
+
 def parse_stream(lines: Iterable[str]) -> Reply:
     """Turn the output of ``claude -p --output-format stream-json`` into a reply.
 
@@ -271,13 +321,7 @@ def parse_stream(lines: Iterable[str]) -> Reply:
         status, problem = Status.NO_ANSWER, "no structured answer"
     else:
         status = Status.ANSWERED
-        value = output["value"]
-        answer = Answer(
-            prose=_redact(output["prose"]),
-            value=None if value is None else float(value),
-            units=output["units"],
-            label=output["label"],
-        )
+        answer = _answer(output)
     return Reply(
         status=status,
         answer=answer,
@@ -394,23 +438,23 @@ class ClaudeCodeTarget:
             "System prompt": SYSTEM_PROMPT,
         }
 
-    def _arguments(self, prompt: str) -> list[str]:
+    def _arguments(self, task: Task) -> list[str]:
         """Return the command line that asks one question.
 
         Args:
-            prompt: The question.
+            task: The task.
 
         Returns:
             The arguments, starting with the executable.
         """
-        server = {"command": str(_server_command()), "args": ["mcp"]}
+        server = _server(task.scenario)
         return [
-            *(self.command, "-p", prompt),
+            *(self.command, "-p", task.prompt),
             *("--model", self.model),
             *("--effort", self.effort),
             *("--system-prompt", SYSTEM_PROMPT),
             *("--output-format", "stream-json", "--verbose"),
-            *("--json-schema", json.dumps(ANSWER_SCHEMA)),
+            *("--json-schema", json.dumps(task.answer_schema)),
             *("--mcp-config", json.dumps({"mcpServers": {"neuroclamp": server}})),
             "--strict-mcp-config",
             *("--tools", ""),
@@ -426,11 +470,11 @@ class ClaudeCodeTarget:
         """Stop the questions being answered and refuse new ones."""
         self._canceled.set()
 
-    def _run(self, prompt: str) -> tuple[str, str, bool]:
+    def _run(self, task: Task) -> tuple[str, str, bool]:
         """Run Claude Code until it ends, is canceled or runs out of time.
 
         Args:
-            prompt: The question.
+            task: The task.
 
         Returns:
             Its standard output, its error output, and whether it was stopped.
@@ -440,7 +484,7 @@ class ClaudeCodeTarget:
         with (
             tempfile.TemporaryDirectory(prefix="neuroclamp-eval-") as directory,
             subprocess.Popen(
-                self._arguments(prompt),
+                self._arguments(task),
                 cwd=directory,
                 env=_environment(),
                 stdin=subprocess.DEVNULL,
@@ -476,11 +520,11 @@ class ClaudeCodeTarget:
             stopped,
         )
 
-    def ask(self, prompt: str) -> Reply:
+    def ask(self, task: Task) -> Reply:
         """Answer one question in a new Claude Code session.
 
         Args:
-            prompt: The question.
+            task: The task.
 
         Returns:
             The reply. Running out of time counts as running out of budget,
@@ -490,7 +534,7 @@ class ClaudeCodeTarget:
             return _failure("canceled")
         start = time.monotonic()
         try:
-            output, errors, stopped = self._run(prompt)
+            output, errors, stopped = self._run(task)
             # Only newlines separate events; splitlines() has other separators.
             lines = output.split("\n")
             events = _events(lines)

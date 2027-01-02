@@ -15,6 +15,7 @@ from tests.agent_evals._model import (
     Question,
     Reply,
     Status,
+    Task,
     ToolCall,
     Usage,
 )
@@ -60,11 +61,11 @@ class _FakeAgent:
         """Return settings for the report."""
         return {"Client": "1.0"}
 
-    def ask(self, prompt: str) -> Reply:
+    def ask(self, task: Task) -> Reply:
         """Answer "yes", fail or raise."""
         with self._lock:
-            self.asked[prompt] += 1
-            attempt = self.asked[prompt]
+            self.asked[task.prompt] += 1
+            attempt = self.asked[task.prompt]
         if self.error is not None:
             raise self.error
         if attempt <= self.failures:

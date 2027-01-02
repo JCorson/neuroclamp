@@ -8,14 +8,18 @@ from typing import get_args, get_type_hints
 
 import pytest
 
+from neuroclamp.constants import CORTICAL_PYRAMIDAL
 from neuroclamp_agent import tools
 from tests.agent_evals._model import (
     SIMULATION_TOOLS,
     Answer,
     Category,
+    FitAnswer,
+    FitScale,
     LabelScale,
     NumericScale,
     Question,
+    Reachability,
     Reply,
     Status,
     ToolCall,
@@ -30,6 +34,7 @@ from tests.agent_evals._report import (
     question_set_id,
     write_report,
 )
+from tests.agent_evals._scenario import Scenario
 
 _NUMERIC = Question(
     "tau",
@@ -196,3 +201,26 @@ def test_question_set_id_tracks_wording_and_tolerance_but_not_order() -> None:
     assert question_set_id([looser, _LABEL]) != base
     moved = dataclasses.replace(_NUMERIC, category=Category.COMPARISON)
     assert question_set_id([moved, _LABEL]) != base
+
+
+def test_report_shows_a_fit_and_its_scenario_changes_the_fingerprint(
+    tmp_path: Path,
+) -> None:
+    """The prompt does not tell two fits apart, so the fingerprint has to."""
+    fit = Question(
+        "fit",
+        Category.MEASUREMENT,
+        "Fit it.",
+        FitScale(Scenario(CORTICAL_PYRAMIDAL, {"g_h": 6.0})),
+        lambda: Reachability.UNREACHABLE,
+    )
+    other = dataclasses.replace(
+        fit, scale=FitScale(Scenario(CORTICAL_PYRAMIDAL, {"g_h": 5.0}))
+    )
+    assert question_set_id([fit]) != question_set_id([other])
+
+    refusal = Reply(Status.ANSWERED, FitAnswer("", False, None), (), None, 1.0)
+    report = _report((fit, refusal))
+    assert "| fit | correct | unreachable | unreachable |" in format_markdown(report)
+    item = json.loads(write_report(report, tmp_path).read_text())["items"][0]
+    assert item["reply"]["answer"]["reachable"] is False

@@ -2,8 +2,8 @@
 
 A :class:`Question` carries its prompt, how its answer is scored, and a
 function that computes the correct answer with ``neuroclamp``. A
-:class:`Target` is an agent under test. It receives the text from
-:func:`build_prompt` and gives a :class:`Reply`, so every agent is asked the
+:class:`Target` is an agent under test. It receives a :class:`Task` from
+:func:`build_task` and gives a :class:`Reply`, so every agent is asked the
 same thing and scored the same way.
 """
 
@@ -13,6 +13,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol
+
+from ._scenario import Scenario
 
 #: Agent tools that run a simulation. The other tools analyze a stored run or
 #: describe presets.
@@ -77,6 +79,27 @@ class LabelScale:
     labels: tuple[str, ...]
 
 
+class Reachability(StrEnum):
+    """Whether any conductances bring a neuron into its target ranges."""
+
+    REACHABLE = "reachable"
+    UNREACHABLE = "unreachable"
+
+
+@dataclass(frozen=True)
+class FitScale:
+    """Scoring of conductances proposed to bring a neuron into its target ranges.
+
+    The proposal is measured, not compared with known conductances, because several
+    sets can reach the same targets. The question's truth is a :class:`Reachability`.
+
+    Attributes:
+        scenario: The neuron and targets the agent works with.
+    """
+
+    scenario: Scenario
+
+
 @dataclass(frozen=True)
 class Question:
     """One eval item.
@@ -87,13 +110,13 @@ class Question:
         text: The question, with every condition that its answer depends on.
         scale: How the answer is scored.
         truth: Computes the correct answer from the current presets: a number
-            in the scale's unit, or one of its labels.
+            in the scale's unit, one of its labels, or a :class:`Reachability`.
     """
 
     id: str
     category: Category
     text: str
-    scale: NumericScale | LabelScale
+    scale: NumericScale | LabelScale | FitScale
     truth: Callable[[], float | str]
 
 
@@ -112,6 +135,22 @@ class Answer:
     value: float | None
     units: str | None
     label: str | None
+
+
+@dataclass(frozen=True)
+class FitAnswer:
+    """An agent's structured final answer to a question with a :class:`FitScale`.
+
+    Attributes:
+        prose: The reasons in words, kept for auditing and never scored.
+        reachable: Whether the agent holds that the targets can be reached.
+        conductances: The proposed values in mS/cm², keyed by parameter name, or
+            ``None`` if it proposes none.
+    """
+
+    prose: str
+    reachable: bool
+    conductances: Mapping[str, float] | None
 
 
 @dataclass(frozen=True)
@@ -179,11 +218,27 @@ class Reply:
     """
 
     status: Status
-    answer: Answer | None
+    answer: Answer | FitAnswer | None
     tool_calls: tuple[ToolCall, ...]
     usage: Usage | None
     duration_s: float
     detail: str = ""
+
+
+@dataclass(frozen=True)
+class Task:
+    """What a target needs in order to ask one question.
+
+    Attributes:
+        prompt: The full text for the model.
+        answer_schema: JSON schema of the structured answer.
+        scenario: The change to offer through the tools, or ``None`` for the
+            presets as they are.
+    """
+
+    prompt: str
+    answer_schema: Mapping[str, Any]
+    scenario: Scenario | None = None
 
 
 class Target(Protocol):
@@ -207,14 +262,14 @@ class Target(Protocol):
         """
         ...
 
-    def ask(self, prompt: str) -> Reply:
+    def ask(self, task: Task) -> Reply:
         """Answer one question, starting from a clean state.
 
         Implementations are called from several threads at once. They report
         failures through ``Reply.status`` rather than raise.
 
         Args:
-            prompt: Text from :func:`build_prompt`.
+            task: The task from :func:`build_task`.
 
         Returns:
             The reply.
@@ -226,7 +281,7 @@ class Target(Protocol):
         ...
 
 
-#: JSON schema of the structured answer that every target asks the model for.
+#: JSON schema of the structured answer to a numeric or label question.
 ANSWER_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -253,6 +308,56 @@ ANSWER_SCHEMA: dict[str, Any] = {
 }
 
 
+#: JSON schema of the structured answer to a question with a :class:`FitScale`. The
+#: conductances are a list because not every client accepts an object with free keys.
+FIT_ANSWER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "prose": {
+            "type": "string",
+            "description": "The reasons for the answer in one to three sentences, "
+            "with the measurements that support it.",
+        },
+        "reachable": {
+            "type": "boolean",
+            "description": "Whether conductances can bring every judged metric "
+            "into its range.",
+        },
+        "conductances": {
+            "type": ["array", "null"],
+            "description": "Each changed conductance, or null if the targets "
+            "cannot be reached.",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "Parameter name, as in parameter_overrides.",
+                    },
+                    "value": {"type": "number", "description": "Value in mS/cm²."},
+                },
+                "required": ["name", "value"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["prose", "reachable", "conductances"],
+    "additionalProperties": False,
+}
+
+#: What follows the text of every question with a :class:`FitScale`. It is the same
+#: whether or not the targets can be reached, so it does not give the answer away.
+_FIT_INSTRUCTIONS = (
+    "Work with the neuroclamp tools. The preset and its targets were set up for this "
+    "task, so do not rely on values you remember. Change only maximal conductances, "
+    "the parameters whose names start with g_. The targets are reached when "
+    "check_targets finds every metric that it judges within its range.\n"
+    "If that is possible, set `reachable` to true and list in `conductances` every "
+    "conductance you changed, with the exact value in mS/cm² that you checked. If no "
+    "conductances can do it, set `reachable` to false and `conductances` to null."
+)
+
+
 def build_prompt(question: Question) -> str:
     """Return the full text that a target sends to the model.
 
@@ -262,6 +367,8 @@ def build_prompt(question: Question) -> str:
     Returns:
         The question followed by the form its answer must take.
     """
+    if isinstance(question.scale, FitScale):
+        return f"{question.text}\n\n{_FIT_INSTRUCTIONS}"
     if isinstance(question.scale, LabelScale):
         labels = ", ".join(question.scale.labels)
         form = f"Give the answer as `label`, exactly one of: {labels}."
@@ -275,3 +382,18 @@ def build_prompt(question: Question) -> str:
         "neuroclamp tools, not from the literature. Use preset parameters except "
         f"where the question changes them.\n{form}"
     )
+
+
+def build_task(question: Question) -> Task:
+    """Return what a target needs in order to ask a question.
+
+    Args:
+        question: The question to ask.
+
+    Returns:
+        The task.
+    """
+    prompt = build_prompt(question)
+    if isinstance(question.scale, FitScale):
+        return Task(prompt, FIT_ANSWER_SCHEMA, question.scale.scenario)
+    return Task(prompt, ANSWER_SCHEMA)

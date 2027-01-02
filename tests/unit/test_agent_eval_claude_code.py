@@ -10,12 +10,28 @@ from typing import Any
 
 import pytest
 
+from neuroclamp.constants import CORTICAL_PYRAMIDAL
 from tests.agent_evals import _claude_code
 from tests.agent_evals._claude_code import ClaudeCodeTarget, parse_stream
-from tests.agent_evals._model import Answer, Status, ToolCall, Usage
+from tests.agent_evals._model import (
+    ANSWER_SCHEMA,
+    FIT_ANSWER_SCHEMA,
+    Answer,
+    FitAnswer,
+    Status,
+    Task,
+    ToolCall,
+    Usage,
+)
+from tests.agent_evals._scenario import Scenario
 
 _TOOLS = ["StructuredOutput", "mcp__neuroclamp__ap_metrics"]
 _OUTPUT = {"prose": "It is 2.3.", "value": 2, "units": "ms", "label": None}
+
+
+def _task(prompt: str) -> Task:
+    """Return a task without a scenario."""
+    return Task(prompt, ANSWER_SCHEMA)
 
 
 def _init(status: str = "connected", tools: list[str] | None = None) -> dict[str, Any]:
@@ -182,7 +198,7 @@ def test_ask_runs_in_an_empty_directory_with_only_the_server(tmp_path: Path) -> 
         emit({_result()!r})
         """,
     )
-    reply = ClaudeCodeTarget("model-1", command=command).ask("How much?")
+    reply = ClaudeCodeTarget("model-1", command=command).ask(_task("How much?"))
     assert reply.status is Status.ANSWERED
     assert reply.duration_s > 0
 
@@ -195,6 +211,34 @@ def test_ask_runs_in_an_empty_directory_with_only_the_server(tmp_path: Path) -> 
     assert files == []
     repository = Path(__file__).parents[2]
     assert not Path(directory).is_relative_to(repository)
+
+
+def test_ask_offers_the_scenario_and_its_answer_form(tmp_path: Path) -> None:
+    """A task with a scenario starts a server that is given this scenario."""
+    record = tmp_path / "record.json"
+    output = {
+        "prose": "Less Ih.",
+        "reachable": True,
+        "conductances": [{"name": "g_h", "value": 1}],
+    }
+    command = _fake_claude(
+        tmp_path,
+        f"""
+        json.dump(sys.argv[1:], open({str(record)!r}, "w"))
+        emit({_init()!r})
+        emit({_result(structured_output=output)!r})
+        """,
+    )
+    scenario = Scenario(CORTICAL_PYRAMIDAL, {"g_h": 6.0}, {"sag_ratio": (0.2, 0.05)})
+    task = Task("Fit it.", FIT_ANSWER_SCHEMA, scenario)
+    reply = ClaudeCodeTarget("m", command=command).ask(task)
+    assert reply.answer == FitAnswer("Less Ih.", True, {"g_h": 1.0})
+
+    arguments = json.loads(record.read_text())
+    options = dict(zip(arguments, arguments[1:]))
+    assert json.loads(options["--json-schema"]) == FIT_ANSWER_SCHEMA
+    server = json.loads(options["--mcp-config"])["mcpServers"]["neuroclamp"]
+    assert Scenario.from_json(server["args"][-1]) == scenario
 
 
 def _is_running(pid: int) -> bool:
@@ -221,7 +265,7 @@ def test_ask_stops_the_whole_process_group_on_timeout(tmp_path: Path) -> None:
         """,
     )
     start = time.monotonic()
-    reply = ClaudeCodeTarget("m", timeout_s=2.0, command=command).ask("?")
+    reply = ClaudeCodeTarget("m", timeout_s=2.0, command=command).ask(_task("?"))
     assert time.monotonic() - start < 15.0
     assert reply.status is Status.BUDGET_EXHAUSTED
     assert "2 s" in reply.detail
@@ -252,7 +296,7 @@ def test_ask_blames_the_agent_only_for_its_own_timeouts(
     """Waiting for the API is not the agent's fault, and a result is kept."""
     body = "\n".join([*(f"emit({event!r})" for event in events), "time.sleep(30)"])
     target = ClaudeCodeTarget("m", timeout_s=1.0, command=_fake_claude(tmp_path, body))
-    assert target.ask("?").status is status
+    assert target.ask(_task("?")).status is status
 
 
 def test_ask_can_be_canceled(tmp_path: Path) -> None:
@@ -261,10 +305,10 @@ def test_ask_can_be_canceled(tmp_path: Path) -> None:
     target = ClaudeCodeTarget("m", command=command)
     threading.Timer(1.0, target.cancel).start()
     start = time.monotonic()
-    reply = target.ask("?")
+    reply = target.ask(_task("?"))
     assert time.monotonic() - start < 15.0
     assert (reply.status, reply.detail) == (Status.INFRASTRUCTURE_ERROR, "canceled")
-    assert target.ask("?").detail == "canceled"
+    assert target.ask(_task("?")).detail == "canceled"
 
 
 @pytest.mark.parametrize(
@@ -282,7 +326,7 @@ def test_ask_reports_malformed_output_instead_of_raising(
 ) -> None:
     """Output of an unexpected form does not end the whole eval run."""
     target = ClaudeCodeTarget("m", command=_fake_claude(tmp_path, body))
-    assert target.ask("?").status is Status.INFRASTRUCTURE_ERROR
+    assert target.ask(_task("?")).status is Status.INFRASTRUCTURE_ERROR
 
 
 def test_ask_ignores_undecodable_error_output(tmp_path: Path) -> None:
@@ -293,12 +337,12 @@ def test_ask_ignores_undecodable_error_output(tmp_path: Path) -> None:
         emit({_result()!r})
         """
     target = ClaudeCodeTarget("m", command=_fake_claude(tmp_path, body))
-    assert target.ask("?").status is Status.ANSWERED
+    assert target.ask(_task("?")).status is Status.ANSWERED
 
 
 def test_ask_reports_a_missing_command(tmp_path: Path) -> None:
     """A command that is not there is an infrastructure error."""
-    reply = ClaudeCodeTarget("m", command=str(tmp_path / "missing")).ask("?")
+    reply = ClaudeCodeTarget("m", command=str(tmp_path / "missing")).ask(_task("?"))
     assert reply.status is Status.INFRASTRUCTURE_ERROR
     assert "cannot run" in reply.detail
 
@@ -312,7 +356,7 @@ def test_ask_does_not_pass_on_settings_from_the_environment(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/config")
     record = tmp_path / "environment.json"
     body = f"json.dump([dict(os.environ), sys.argv], open({str(record)!r}, 'w'))"
-    ClaudeCodeTarget("m", command=_fake_claude(tmp_path, body)).ask("?")
+    ClaudeCodeTarget("m", command=_fake_claude(tmp_path, body)).ask(_task("?"))
     environment, arguments = json.loads(record.read_text())
     assert "CLAUDE_CODE_EFFORT_LEVEL" not in environment
     assert "MAX_THINKING_TOKENS" not in environment
@@ -338,7 +382,7 @@ def test_parse_stream_removes_email_addresses() -> None:
 def test_ask_reports_a_client_that_fails_to_start(tmp_path: Path) -> None:
     """The error output of a failed start reaches the report."""
     command = _fake_claude(tmp_path, 'sys.exit("unknown option")')
-    reply = ClaudeCodeTarget("m", command=command).ask("?")
+    reply = ClaudeCodeTarget("m", command=command).ask(_task("?"))
     assert reply.status is Status.INFRASTRUCTURE_ERROR
     assert "unknown option" in reply.detail
 
