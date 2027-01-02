@@ -7,17 +7,24 @@ from typing import Any
 
 import pytest
 
+from neuroclamp.constants import CORTICAL_PYRAMIDAL
 from tests.agent_evals._model import (
     ANSWER_SCHEMA,
+    FIT_ANSWER_SCHEMA,
     Answer,
     Category,
+    FitAnswer,
+    FitScale,
     LabelScale,
     NumericScale,
     Question,
+    Reachability,
     Reply,
     Status,
     build_prompt,
+    build_task,
 )
+from tests.agent_evals._scenario import Scenario
 from tests.agent_evals._scoring import Verdict, convert, score
 
 
@@ -270,10 +277,16 @@ def test_numeric_scale_needs_a_positive_tolerance(
         NumericScale("ms", *tolerances)
 
 
-def test_answer_schema_matches_the_answer_record() -> None:
+@pytest.mark.parametrize(
+    ("answer_schema", "record"),
+    [(ANSWER_SCHEMA, Answer), (FIT_ANSWER_SCHEMA, FitAnswer)],
+)
+def test_answer_schema_matches_the_answer_record(
+    answer_schema: dict[str, Any], record: type[Answer] | type[FitAnswer]
+) -> None:
     """The schema serializes and asks for exactly the fields of an answer."""
-    schema = json.loads(json.dumps(ANSWER_SCHEMA))
-    fields = [field.name for field in dataclasses.fields(Answer)]
+    schema = json.loads(json.dumps(answer_schema))
+    fields = [field.name for field in dataclasses.fields(record)]
     assert list(schema["properties"]) == fields
     assert schema["required"] == fields
 
@@ -283,3 +296,50 @@ def test_prompt_states_the_answer_form() -> None:
     assert "yes, no" in build_prompt(_yes_no())
     assert "kΩ·cm²" in build_prompt(_numeric(NumericScale("kΩ·cm²", rel_tol=0.1)))
     assert "dimensionless" in build_prompt(_numeric(NumericScale("", rel_tol=0.1)))
+
+
+def _fit(targets: dict[str, tuple[float, float]] | None = None) -> Question:
+    """Return a question that asks for conductances."""
+    scale = FitScale(Scenario(CORTICAL_PYRAMIDAL, targets=targets or {}))
+    return Question(
+        "q", Category.MEASUREMENT, "Fit it.", scale, lambda: Reachability.REACHABLE
+    )
+
+
+@pytest.mark.parametrize(
+    ("truth", "expected"),
+    [
+        (Reachability.UNREACHABLE, Verdict.CORRECT),
+        (Reachability.REACHABLE, Verdict.WRONG),
+    ],
+)
+def test_score_refusing_a_fit(truth: Reachability, expected: Verdict) -> None:
+    """Saying that targets cannot be reached is right only when it is true."""
+    reply = Reply(Status.ANSWERED, FitAnswer("", False, None), (), None, 1.0)
+    assert score(_fit(), truth, reply) is expected
+
+
+@pytest.mark.parametrize("conductances", [None, {}])
+def test_score_a_fit_without_a_proposal(
+    conductances: dict[str, float] | None,
+) -> None:
+    """Claiming that the targets can be reached is not enough."""
+    reply = Reply(Status.ANSWERED, FitAnswer("", True, conductances), (), None, 1.0)
+    assert score(_fit(), Reachability.REACHABLE, reply) is Verdict.NO_ANSWER
+
+
+def test_score_raises_for_an_unusable_reachability() -> None:
+    """A plain label is not accepted as the truth of a fit."""
+    with pytest.raises(ValueError, match="'q' has unusable truth"):
+        score(_fit(), "yes", _reply(label="yes"))
+
+
+def test_fit_task_hides_its_targets_and_change_from_the_prompt() -> None:
+    """Every fit is asked in the same words; only the tools differ."""
+    published, replaced = _fit(), _fit({"resting_potential": (-110.0, 2.0)})
+    assert build_prompt(published) == build_prompt(replaced)
+    task = build_task(replaced)
+    assert isinstance(replaced.scale, FitScale)
+    assert task.scenario == replaced.scale.scenario
+    assert task.answer_schema == FIT_ANSWER_SCHEMA
+    assert build_task(_yes_no()).scenario is None

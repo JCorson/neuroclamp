@@ -7,7 +7,16 @@ import re
 import unicodedata
 from enum import StrEnum
 
-from ._model import LabelScale, Question, Reply, Status
+from ._model import (
+    Answer,
+    FitAnswer,
+    FitScale,
+    LabelScale,
+    Question,
+    Reachability,
+    Reply,
+    Status,
+)
 
 
 class Verdict(StrEnum):
@@ -178,14 +187,38 @@ def check_truth(question: Question, truth: float | str) -> None:
 
     Raises:
         ValueError: If ``truth`` is not a finite number for a numeric
-            question, or not one of the labels of a label question.
+            question, not one of the labels of a label question, or not a
+            :class:`Reachability` for a fit.
     """
-    if isinstance(question.scale, LabelScale):
+    if isinstance(question.scale, FitScale):
+        usable = isinstance(truth, Reachability)
+    elif isinstance(question.scale, LabelScale):
         usable = truth in question.scale.labels
     else:
         usable = isinstance(truth, (int, float)) and math.isfinite(truth)
     if not usable:
         raise ValueError(f"question {question.id!r} has unusable truth {truth!r}")
+
+
+def _score_fit(scale: FitScale, truth: float | str, answer: FitAnswer) -> Verdict:
+    """Score proposed conductances, or the claim that there are none.
+
+    Args:
+        scale: The question's scale.
+        truth: Whether the targets can be reached.
+        answer: The agent's answer.
+
+    Returns:
+        The verdict. A proposal is correct if the neuron with these conductances is
+        within every range when measured again, whatever the agent reported.
+    """
+    if not answer.reachable:
+        correct = truth == Reachability.UNREACHABLE
+    elif not answer.conductances:
+        return Verdict.NO_ANSWER
+    else:
+        correct = scale.scenario.reached_by(answer.conductances)
+    return Verdict.CORRECT if correct else Verdict.WRONG
 
 
 def score(question: Question, truth: float | str, reply: Reply) -> Verdict:
@@ -209,6 +242,13 @@ def score(question: Question, truth: float | str, reply: Reply) -> Verdict:
         return Verdict.NOT_SCORED
     answer = reply.answer
     if reply.status is not Status.ANSWERED or answer is None:
+        return Verdict.NO_ANSWER
+
+    if isinstance(question.scale, FitScale):
+        if not isinstance(answer, FitAnswer):
+            return Verdict.NO_ANSWER
+        return _score_fit(question.scale, truth, answer)
+    if not isinstance(answer, Answer):
         return Verdict.NO_ANSWER
 
     if isinstance(question.scale, LabelScale):

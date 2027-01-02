@@ -13,10 +13,14 @@ from neuroclamp.analysis import to_jsonable
 
 from ._model import (
     ANSWER_SCHEMA,
+    FIT_ANSWER_SCHEMA,
     SIMULATION_TOOLS,
     Category,
+    FitAnswer,
+    FitScale,
     NumericScale,
     Question,
+    Reachability,
     Reply,
     Status,
     build_prompt,
@@ -34,8 +38,9 @@ class ItemResult:
         prompt: The text that was sent.
         repeat: Index of this attempt when questions are asked several times.
         truth: The correct answer computed for this run.
-        unit: Unit of ``truth``, or ``None`` for a label.
-        tolerance: Accepted distance from ``truth``, or ``None`` for a label.
+        unit: Unit of ``truth``, or ``None`` if it is not a number.
+        tolerance: Accepted distance from ``truth``, or ``None`` if it is not a
+            number.
         reply: The target's reply.
         verdict: The score.
     """
@@ -251,7 +256,10 @@ def question_set_id(questions: Iterable[Question]) -> str:
         if question.id in entries:
             raise ValueError(f"two questions have the ID {question.id!r}")
         scale = asdict(question.scale)
-        entries[question.id] = [question.category, build_prompt(question), scale]
+        entry: list[object] = [question.category, build_prompt(question), scale]
+        if isinstance(question.scale, FitScale):
+            entry.append(FIT_ANSWER_SCHEMA)
+        entries[question.id] = entry
     content = json.dumps([ANSWER_SCHEMA, entries], sort_keys=True)
     return hashlib.sha256(content.encode()).hexdigest()[:12]
 
@@ -325,13 +333,18 @@ def _format_answer(item: ItemResult) -> str:
         item: The item.
 
     Returns:
-        The label or value, or the status if the agent did not answer.
+        The label, value or conductances, or the status if the agent did not answer.
     """
     answer = item.reply.answer
     if item.reply.status is not Status.ANSWERED:
         return str(item.reply.status)
     if answer is None:
         return "empty"
+    if isinstance(answer, FitAnswer):
+        if not answer.reachable:
+            return str(Reachability.UNREACHABLE)
+        proposed = (answer.conductances or {}).items()
+        return ", ".join(f"{k} = {v:.4g}" for k, v in proposed) or "empty"
     if item.unit is None:
         return answer.label or "empty"
     if answer.value is None:
