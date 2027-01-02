@@ -2045,7 +2045,7 @@ def test_nav12_slow_na_inactivation_half_voltage() -> None:
 
 
 def test_nav12_slow_na_inactivation_resting_availability() -> None:
-    """Cortical pyramidal rests near -72 mV — sNa12 must remain near-fully open."""
+    """Cortical pyramidal rests near -73 mV — sNa12 must remain near-fully open."""
     # Checked at -70 mV, just above rest (deeper than STN's -60 mV cycle), so
     # subthreshold sNa12 availability should be even higher than the STN
     # gate's rest value.  Loss of >10 % rest availability would noticeably

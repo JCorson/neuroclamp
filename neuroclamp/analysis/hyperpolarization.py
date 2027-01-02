@@ -15,13 +15,12 @@ carry outward current.
 Rebound spikes arise from several distinct biophysical mechanisms depending on the
 neuron model:
 
-- **ICaT de-inactivation** (thalamic relay, TRN, STN, Purkinje): sustained
+- **ICaT de-inactivation** (thalamic relay, TRN, STN, Purkinje, CA1): sustained
   hyperpolarization removes T-type Ca²⁺ channel inactivation; on release the
   low-threshold ICaT activates and drives a post-inhibitory burst.
-- **Ih-driven overshoot** (dopaminergic, cortical pyramidal): Ih activated during
-  the step continues to conduct after release, transiently depolarizing the
-  membrane above threshold in high-excitability cells.  In the cortical pyramidal
-  cell, INaP carries the last part of the way to threshold.
+- **Ih-driven overshoot** (dopaminergic): Ih activated during the step continues to
+  conduct after release, transiently depolarizing the membrane above threshold in
+  high-excitability cells.
 - **HH anode-break excitation** (squid giant axon): deep
   hyperpolarization fully de-inactivates the Na⁺ h-gate and deactivates the K⁺
   n-gate; on release m activates before h re-inactivates, triggering an action

@@ -2,8 +2,8 @@
 
 Verifies that the three auxiliary channel behaviors — voltage sag (Ih),
 subthreshold amplification (INaP), and spike-frequency adaptation (IM) —
-are present, that sag and rest match recorded cells, and that the cell does
-not fire spontaneously.
+are present, that sag, rest and rheobase match recorded cells, and that the cell
+does not fire spontaneously or on release from hyperpolarization.
 
 Also pins the regular-spiking AP shape (half-width, peak, threshold, AHP)
 against literature-cited tolerance bands from McCormick et al. (1985) and
@@ -13,6 +13,8 @@ slower M-S Kv broadens the AP into the 1.0–2.5 ms half-width band that the
 Pospischil Traub-Miles n^4 form alone could not reach).
 """
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -21,6 +23,7 @@ from neuroclamp.clamp_simulations import simulate_current_clamp
 from neuroclamp.constants import CORTICAL_PYRAMIDAL, SIM_SAMPLING_FREQ
 from neuroclamp.neuron import Neuron
 from neuroclamp.presets import make_cortical_pyramidal
+from neuroclamp.starting_point import starting_state
 from neuroclamp_agent import TargetReport, check_targets
 from tests._stimuli import current_step
 from tests.integration._ap_shape import assert_ap_shape
@@ -142,6 +145,48 @@ def test_sag_and_rest_match_recorded_cells() -> None:
     assert status["resting_potential"] == "pass"
 
 
+def test_rheobase_matches_recorded_cells() -> None:
+    """The rheobase is in the range of Kroon et al. (2019).
+
+    ``check_targets`` gives rheobase no verdict, because it depends on the cell's
+    area, so the value is compared with the range here.  INaP and IM set it: too
+    much INaP with too little IM makes the cell fire at too small a current.
+    """
+    report = check_targets(CORTICAL_PYRAMIDAL)
+    assert isinstance(report, TargetReport)
+    (rheobase,) = [r for r in report.results if r.metric == "rheobase"]
+    assert rheobase.value is not None
+    assert rheobase.low < rheobase.value < rheobase.high
+
+
+def test_release_from_hyperpolarization_overshoots_without_a_spike(
+    cp_neuron: Neuron,
+) -> None:
+    """After a strong negative step, Ih carries the cell past rest, below threshold.
+
+    Ih that activated during the step is slow to close, so the membrane overshoots
+    its resting potential.  Without Ih it does not.
+    """
+    no_ih = dataclasses.replace(
+        cp_neuron,
+        channels=tuple(c for c in cp_neuron.channels if c.name != "h"),
+    )
+    assert len(no_ih.channels) == len(cp_neuron.channels) - 1
+
+    overshoot = {}
+    for label, neuron in (("Ih", cp_neuron), ("no Ih", no_ih)):
+        stimulus = current_step(-5.0, pre_ms=50.0, stimulus_ms=300.0, post_ms=300.0)
+        result = simulate_current_clamp(
+            neuron, stimulus, initial_state=starting_state(neuron)
+        )
+        voltage = result["voltage"]
+        assert _count_action_potentials(voltage) == 0
+        overshoot[label] = voltage[_ms_to_samples(350.0) :].max() - voltage[0]
+
+    assert overshoot["Ih"] > 5.0
+    assert overshoot["no Ih"] < 1.0
+
+
 # ---------------------------------------------------------------------------
 # INaP: subthreshold amplification
 # ---------------------------------------------------------------------------
@@ -157,10 +202,10 @@ def test_subthreshold_amplification(cp_neuron: Neuron) -> None:
     confirming the channel is active and contributing to amplification.
     """
     protocol = current_step(
-        # The rheobase of this preset is ~0.35 µA/cm²; 0.2 µA/cm² stays
+        # The rheobase of this preset is ~0.93 µA/cm²; 0.5 µA/cm² stays
         # comfortably subthreshold while still activating INaP enough to
         # test the inward-current assertion.
-        0.2,
+        0.5,
         pre_ms=50.0,
         stimulus_ms=100.0,
         post_ms=50.0,
@@ -271,16 +316,18 @@ def test_suprathreshold_fires_action_potentials(cp_neuron: Neuron) -> None:
 # multi-assertion test.
 # ---------------------------------------------------------------------------
 
-# Suprathreshold step shared by the AP-shape battery: 5 µA/cm² for 2000 ms.
-# This stimulus reliably produces tens of APs across the step, giving a
+# Suprathreshold step shared by the AP-shape battery: 7 µA/cm² for 2000 ms.
+# This stimulus reliably produces over 100 APs across the step, giving a
 # stable mean for half-width / peak / threshold / AHP without being so
 # strong that it pins voltage at the Na⁺ reversal.  The 2000 ms duration is
 # long enough for slow Na inactivation (sNa) and IM (slow K) to accumulate,
 # lowering the mean AP peak voltage from the unadapted early-train value
 # (~+45 mV) into the McCormick et al. (1985) RS-pyramidal range
 # (+20 to +45 mV).
+# The means depend on the firing rate: at weaker steps the peak is higher and
+# the AHP deeper (+45.6 and −72.4 mV at 5 µA/cm²).
 _AP_SHAPE_STEP_DURATION_MS = 2000.0
-_AP_SHAPE_STEP_CURRENT = 5.0
+_AP_SHAPE_STEP_CURRENT = 7.0
 _RS_REFERENCE = "McCormick et al. 1985 / Connors & Gutnick 1990"
 
 
@@ -303,7 +350,7 @@ def test_cp_ap_threshold_in_rs_range(cp_ap_shape_result) -> None:
 
     McCormick et al. (1985) report single-spike threshold around −55 to
     −40 mV for L5 regular-spiking pyramidal cells in slice.  The metric
-    here is the *mean* threshold across an 800 ms suprathreshold train
+    here is the *mean* threshold across a 2000 ms suprathreshold train
     (~120 spikes); the train-mean is intrinsically more positive than
     the single-spike threshold because slow K (IM) and — since #327 —
     slow Na inactivation (sNa, Fleidervish & Gutnick 1996) accumulate
@@ -356,7 +403,7 @@ def test_cp_ap_ahp_depth_in_rs_range(cp_ap_shape_result) -> None:
 def test_cp_single_ap_repolarizes_cleanly(cp_neuron: Neuron) -> None:
     """A single AP peaks during the step and repolarizes within 5 ms.
 
-    Drives a single AP with the UI ACTION_POTENTIAL protocol (2.5 µA/cm² ×
+    Drives a single AP with the UI ACTION_POTENTIAL protocol (3 µA/cm² ×
     15 ms) and asserts that the AP peaks before the step ends and that within
     5 ms after the peak the voltage has
     dropped below −52 mV.  Regular-spiking neocortical pyramidal APs are
@@ -378,7 +425,7 @@ def test_cp_single_ap_repolarizes_cleanly(cp_neuron: Neuron) -> None:
     current = np.zeros(total_samples)
     pre_n = _ms_to_samples(pre_ms)
     stim_n = _ms_to_samples(stim_ms)
-    current[pre_n : pre_n + stim_n] = 2.5
+    current[pre_n : pre_n + stim_n] = 3.0
     result = simulate_current_clamp(cp_neuron, current_external=current)
     t = np.asarray(result["time"])
     v = np.asarray(result["voltage"])
