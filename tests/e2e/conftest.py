@@ -161,6 +161,7 @@ def simulate_and_apply(tree: StateTree) -> _SimResult:
         protocols=tree.protocol._labeled_sweeps(protocol),
         stored_traces=list(tree.sim._stored_traces),
         show_hover=tree.sim.show_hover,
+        session=tree.sim.router.session.client_token,
     )
     tree.sim._do_apply_simulation(result, tree.analysis)
     return result

@@ -111,6 +111,14 @@ def test_index_page_renders_without_error():
     index()
 
 
+def test_index_page_runs_the_page_load_handler():
+    """Each connection of the main page goes through handle_page_load."""
+    from neuroclamp_ui.neuroclamp_ui import app
+    from neuroclamp_ui.state import SimulationState
+
+    assert app.get_load_events("/") == [SimulationState.handle_page_load]
+
+
 def test_sweep_manager_renders_without_error():
     """Instantiating sweep_manager must not raise a TypeError."""
     from neuroclamp_ui.components.sweep_manager import sweep_manager

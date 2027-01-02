@@ -34,7 +34,7 @@ dependencies = [
 ui = [
     "platformdirs>=4",
     "plotly>=6.9.0",
-    "reflex[pydantic]>=0.12.0",
+    "reflex[pydantic]>=0.12.1",
 ]
 # The MCP server for agent-driven experiments (neuroclamp_agent.mcp_server). The
 # tool functions themselves need only the core dependencies. A new major version

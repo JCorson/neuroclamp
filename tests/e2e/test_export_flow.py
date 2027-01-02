@@ -14,7 +14,7 @@ from neuroclamp.constants import (
     STN,
 )
 from neuroclamp.presets import NEURON_PRESETS
-from neuroclamp_ui.api import exports
+from neuroclamp_ui.api import exports, traces
 from neuroclamp_ui.state import SimulationState
 from tests.e2e.conftest import BackgroundSelf, StateTree, patch_get_state
 
@@ -186,6 +186,7 @@ async def test_continuous_run_starts_from_the_held_rest(state_tree: StateTree) -
             BackgroundSelf(state_tree.sim)
         ):
             state_tree.sim.continuous_mode = False
+            traces._STORE[state_tree.sim.sim_token].fetched.set()
 
     (sweep,) = state_tree.sim._current_sweeps
     before = np.asarray(sweep.time) < state_tree.protocol.pre_stimulus_duration

@@ -18,7 +18,7 @@ def _clear_store():
 
 def test_route_serves_csv_attachment() -> None:
     """GET returns 200 with the payload, CSV media type and attachment header."""
-    put("tok", "neuroclamp_x.csv", b"a,b\n1,2\n")
+    put("tok", "neuroclamp_x.csv", b"a,b\n1,2\n", session="s")
     resp = TestClient(starlette_app).get("/api/export/tok")
     assert resp.status_code == 200
     assert resp.content == b"a,b\n1,2\n"
@@ -30,7 +30,7 @@ def test_route_serves_csv_attachment() -> None:
 
 def test_repeated_get_succeeds() -> None:
     """A retried or duplicated request for the same token still succeeds."""
-    put("tok", "f.csv", b"x")
+    put("tok", "f.csv", b"x", session="s")
     client = TestClient(starlette_app)
     assert client.get("/api/export/tok").status_code == 200
     assert client.get("/api/export/tok").status_code == 200
@@ -40,7 +40,7 @@ def test_repeated_get_succeeds() -> None:
 def test_put_rejects_unsafe_filename(name: str) -> None:
     """Filenames that could inject header content are refused."""
     with pytest.raises(ValueError):
-        put("tok", name, b"x")
+        put("tok", name, b"x", session="s")
     assert "tok" not in exports._STORE
 
 
@@ -49,15 +49,25 @@ def test_unknown_token_404() -> None:
     assert TestClient(starlette_app).get("/api/export/nope").status_code == 404
 
 
-def test_fifo_eviction() -> None:
-    """Inserting more than _MAX_TOKENS entries evicts the oldest."""
-    tokens = [f"t{i}" for i in range(exports._MAX_TOKENS + 1)]
+def test_session_keeps_its_newest_exports() -> None:
+    """A session's oldest export goes when it holds more than _MAX_PER_SESSION."""
+    tokens = [f"t{i}" for i in range(exports._MAX_PER_SESSION + 1)]
     for tok in tokens:
-        put(tok, "f.csv", b"x")
-    assert len(exports._STORE) == exports._MAX_TOKENS
+        put(tok, "f.csv", b"x", session="s")
+    assert len(exports._STORE) == exports._MAX_PER_SESSION
     assert tokens[0] not in exports._STORE
     assert tokens[-1] in exports._STORE
     assert TestClient(starlette_app).get(f"/api/export/{tokens[0]}").status_code == 404
+
+
+def test_simultaneous_exports_of_many_sessions_all_download() -> None:
+    """Exports of other sessions do not evict one that is still to be fetched."""
+    sessions = [f"s{i}" for i in range(3 * exports._MAX_PER_SESSION)]
+    for session in sessions:
+        put(f"tok-{session}", "f.csv", b"x", session=session)
+    client = TestClient(starlette_app)
+    statuses = [client.get(f"/api/export/tok-{s}").status_code for s in sessions]
+    assert statuses == [200] * len(sessions)
 
 
 def test_download_js_targets_export_route() -> None:

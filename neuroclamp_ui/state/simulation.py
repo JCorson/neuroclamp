@@ -86,6 +86,16 @@ logger = logging.getLogger(__name__)
 #: Debounce window (seconds) for slider-driven membrane test requests.
 _MT_DEBOUNCE_S: float = 0.3
 
+#: How long (seconds) the continuous loop waits for the browser to request a
+#: figure before it checks whether the page is still connected.  A page that
+#: closes ends its loop after this long, and a connection that drops and
+#: returns within it does not.
+_FETCH_TIMEOUT_S: float = 5.0
+
+#: JS expression that identifies the document in the browser: the time it was
+#: created.  A reload changes it; a dropped connection that returns does not.
+_PAGE_ID_JS: str = "performance.timeOrigin"
+
 
 _TIMING_PARAMS: list[tuple[str, str]] = [
     ("pre_stimulus_duration", "pre_stimulus_duration_ms"),
@@ -246,6 +256,10 @@ class SimulationState(rx.State):
     # ------------------------------------------------------------------ #
     continuous_mode: bool = False  # user has toggled continuous on
     continuous_loop_running: bool = False  # background task is executing
+    # Identifies the loop that owns the two flags above.  A loop whose id is no
+    # longer here has been replaced, and exits without touching them.
+    _cont_run_id: str = ""
+    _page_id: float = 0.0  # The page shown (see _PAGE_ID_JS); 0 before it is known
 
     # Terminal neuron state carried between continuous loop iterations.
     # Prefixed with _ by convention; still full Reflex state vars.
@@ -326,8 +340,44 @@ class SimulationState(rx.State):
         self._cont_has_state = False
         self.selected_sweep = -1
 
+    async def handle_page_load(self) -> AsyncGenerator[Any, None]:
+        """Initialize a new session, and ask the browser which page it shows.
+
+        Reflex runs a page's ``on_load`` each time its websocket connects, so
+        also when a dropped connection returns.  Only the browser can tell that
+        from a reload.  A new session has nothing to keep, so it does not wait
+        for the answer, which on a slow connection could come after the user's
+        first clicks and undo them.
+
+        Yields:
+            The events of :meth:`initialize_defaults` for a new session, then
+            one that passes the page's id to :meth:`identify_page`.
+        """
+        if not self._page_id:
+            async for event in self.initialize_defaults():
+                yield event
+        yield rx.call_script(_PAGE_ID_JS, callback=SimulationState.identify_page)
+
+    def identify_page(self, page_id: float) -> Any:
+        """Record which page the session shows, and initialize it if reloaded.
+
+        A page that only reconnected keeps its neuron, protocol and continuous
+        run.
+
+        Args:
+            page_id: The browser's value of :data:`_PAGE_ID_JS`.
+
+        Returns:
+            :meth:`initialize_defaults` for a reloaded page, else ``None``.
+        """
+        known, self._page_id = self._page_id, page_id
+        # Without a known page, handle_page_load has initialized the session.
+        if known in (0.0, page_id):
+            return None
+        return SimulationState.initialize_defaults
+
     async def initialize_defaults(self) -> AsyncGenerator[Any, None]:
-        """Apply the default neuron and protocol presets on app startup or reset.
+        """Apply the default neuron and protocol presets to a newly loaded page.
 
         Reflex class-level defaults set ``active_neuron_type`` and the scalar
         neuron fields independently, so the displayed preset can be out of sync
@@ -339,8 +389,16 @@ class SimulationState(rx.State):
         defaults, then yields :meth:`run_membrane_test` to populate the passive
         properties panel.
 
+        Continuous mode ends: a reloaded page keeps its session, and would
+        otherwise come back with the loop of the old page still running on the
+        default presets.
+
         Idempotent: safe to call repeatedly.
         """
+        self.continuous_mode = False
+        self.continuous_loop_running = False
+        self._cont_run_id = ""
+
         neuron_st = await self.get_state(NeuronState)
         neuron_st._apply_neuron_preset(presets.DEFAULT_NEURON_PRESET)
 
@@ -372,7 +430,9 @@ class SimulationState(rx.State):
         proto_st = await self.get_state(ProtocolState)
         protocol_preset = proto_st.active_protocol_preset
 
+        page_id = self._page_id
         self.reset()
+        self._page_id = page_id  # The browser still shows the same page.
         neuron_st.reset()
         proto_st.reset()
         vis_st = await self.get_state(VisibilityState)
@@ -621,6 +681,7 @@ class SimulationState(rx.State):
         traces.put_traces(
             token,
             build_stored_traces(self._stored_traces[n_before:], start=n_before),
+            session=self.router.session.client_token,
         )
         return rx.call_script(self._stored_traces_js(token))
 
@@ -737,15 +798,29 @@ class SimulationState(rx.State):
     # ------------------------------------------------------------------ #
     def toggle_continuous_mode(self) -> None:
         """Enable or disable continuous simulation mode."""
-        if self.continuous_loop_running:
+        if self.continuous_mode:
             # Signal the running loop to stop
             self.continuous_mode = False
         else:
             self.continuous_mode = True
+            # A loop that is still ending must not turn the mode off again.
+            self._cont_run_id = ""
             # Returning an event from a sync handler chains it: Reflex will
             # dispatch run_continuous immediately after toggle_continuous_mode
             # completes, without requiring this handler to be async.
             return SimulationState.run_continuous  # type: ignore[return-value]
+
+    def _continuous_active_for(self, run_id: str) -> bool:
+        """Return whether the continuous loop *run_id* should keep running.
+
+        Args:
+            run_id: The id the loop stored in ``_cont_run_id`` when it started.
+
+        Returns:
+            True while continuous mode is on and no other loop, page load or
+            reset has replaced this one.
+        """
+        return self.continuous_mode and self._cont_run_id == run_id
 
     @rx.event(background=True)
     async def export_csv(self) -> AsyncGenerator[Any, None]:
@@ -762,6 +837,7 @@ class SimulationState(rx.State):
             metadata = list(self._export_metadata)
             neuron_name = self._export_neuron_name or self._label_neuron_type
             protocol_name = self._export_protocol_name or "traces"
+            session = self.router.session.client_token
         if not sweeps:
             logger.warning("CSV export requested but there is no simulation result")
             return
@@ -774,7 +850,7 @@ class SimulationState(rx.State):
         payload = text.encode("utf-8")
         filename = export_filename(neuron_name, protocol_name, now)
         token = uuid.uuid4().hex
-        exports.put(token, filename, payload)
+        exports.put(token, filename, payload, session=session)
         logger.info("CSV export ready: %s (%.1f MB)", filename, len(payload) / 1e6)
 
         async with self:
@@ -791,10 +867,28 @@ class SimulationState(rx.State):
         variables, Ca²⁺) from the previous iteration, giving true continuity.
         Parameter changes made while the loop runs take effect at the start
         of the next iteration.
+
+        The next iteration starts once the browser has requested the figure of
+        this one, so no figure is made that the browser does not ask for.
+        When no request comes within :data:`_FETCH_TIMEOUT_S`, the loop ends if
+        the page is gone and otherwise carries on with a new figure.
+
+        A session has one active loop: a newer loop, a page load or a reset
+        takes ``_cont_run_id`` away from this one, which then exits and leaves
+        the shared state to its successor.
         """
+        run_id = uuid.uuid4().hex
         async with self:
+            if not self.continuous_mode:
+                # Stopped before it started.  Without another loop to do it,
+                # this one clears the flag a replaced loop left set.
+                if not self._cont_run_id:
+                    self.continuous_loop_running = False
+                return
+            self._cont_run_id = run_id
             self.continuous_loop_running = True
             self.error_message = ""
+            session = self.router.session.client_token
 
         async with self:
             proto_st = await self.get_state(ProtocolState)
@@ -809,7 +903,7 @@ class SimulationState(rx.State):
                 _iter_start = time.monotonic()
                 # Snapshot all state needed for this iteration.
                 async with self:
-                    if not self.continuous_mode:
+                    if not self._continuous_active_for(run_id):
                         break
 
                     proto_st = await self.get_state(ProtocolState)
@@ -873,8 +967,8 @@ class SimulationState(rx.State):
                 except ValueError as exc:
                     logger.exception("Continuous simulation error: %s", exc)
                     async with self:
-                        self.error_message = str(exc)
-                        self.continuous_mode = False
+                        if self._continuous_active_for(run_id):
+                            self.error_message = str(exc)
                     break
 
                 end_state = neuroclamp.final_state(result, neuron)
@@ -891,10 +985,10 @@ class SimulationState(rx.State):
                     show_hover=show_hover_snap,
                 )
                 _cont_token = uuid.uuid4().hex
-                traces.put(_cont_token, _cont_fig)
+                traces.put(_cont_token, _cont_fig, session=session)
 
                 async with self:
-                    if not self.continuous_mode:
+                    if not self._continuous_active_for(run_id):
                         break
                     self._current_sweeps = [sweep]
                     self._record_export_context(
@@ -923,23 +1017,30 @@ class SimulationState(rx.State):
                         _iter_elapsed_ms,
                     )
 
-                # Yield to allow UI events (parameter changes) to be processed.
-                await asyncio.sleep(0)
+                if await traces.wait_fetched(_cont_token, _FETCH_TIMEOUT_S):
+                    continue
+                if not await rx.get_token_manager().is_token_connected(session):
+                    logger.info("Continuous simulation: the page is gone")
+                    break
 
         finally:
             async with self:
-                self.continuous_mode = False
-                self.continuous_loop_running = False
                 logger.info(
                     "Continuous simulation stopped after %d iteration(s)", _iteration
                 )
                 log_st = await self.get_state(LogState)
                 log_st._refresh_logs()
                 vis_st = await self.get_state(VisibilityState)
-            js = self._apply_visibility_js(vis_st)
-            if js:
-                yield rx.call_script(js)
-            yield rx.call_script(_LOG_SCROLL_JS)
+                owns_state = self._cont_run_id == run_id
+                if owns_state:
+                    self.continuous_mode = False
+                    self.continuous_loop_running = False
+                    self._cont_run_id = ""
+            if owns_state:
+                js = self._apply_visibility_js(vis_st)
+                if js:
+                    yield rx.call_script(js)
+                yield rx.call_script(_LOG_SCROLL_JS)
 
     @rx.event(background=True)
     async def run_simulation(self) -> AsyncGenerator[Any, None]:
@@ -974,6 +1075,7 @@ class SimulationState(rx.State):
             neuron_preset = neuron_st.active_neuron_type
             protocol_preset = proto_st.active_protocol_preset
             export_params = _protocol_export_params(proto_st)
+            session = self.router.session.client_token
 
         logger.info("Simulation started: mode=%s, protocol=%s", mode, ptype)
 
@@ -989,6 +1091,7 @@ class SimulationState(rx.State):
                 protocols,
                 stored_traces_snap,
                 show_hover_snap,
+                session,
             )
         except ValueError as exc:
             logger.exception("Simulation error: %s", exc)

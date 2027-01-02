@@ -7,8 +7,9 @@ it computes, the bar shows a *Running…* indicator; when it finishes, the trace
 and analysis update.
 
 **Continuous** loops the simulation for a live, oscilloscope-like view (useful
-while dragging a slider). Click **Stop** to end it. **Reset** returns every
-parameter to the defaults for the current neuron and protocol.
+while dragging a slider). Click **Stop** to end it; reloading or closing the page
+ends it too. **Reset** returns every parameter to the defaults for the current
+neuron and protocol.
 
 ## The trace plot
 

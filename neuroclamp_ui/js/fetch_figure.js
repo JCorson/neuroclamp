@@ -13,7 +13,11 @@
 //
 // Wrapped in setTimeout(..., 0) so it runs after Reflex's state flush has
 // updated the DOM (display:none -> display:block on the mount div).
+//
+// Several fetches can overlap on a slow connection and finish out of order, so
+// each takes a number, and a figure older than the one drawn is dropped.
 setTimeout(async function () {
+  var seq = (window._psFigureSeq = (window._psFigureSeq || 0) + 1);
   try {
     var resp = await fetch("/*API_URL*/" + "/api/figure/" + "/*TOKEN*/");
     if (!resp.ok) {
@@ -71,6 +75,9 @@ setTimeout(async function () {
       console.error("[neuroclamp] window.Plotly not loaded after 30 s");
       return;
     }
+
+    if (seq < (window._psFigureDrawn || 0)) return;
+    window._psFigureDrawn = seq;
 
     // Dark-mode layout overrides.  The server builds the figure with
     // plotly_white; on a dark surface we override transparent backgrounds,
