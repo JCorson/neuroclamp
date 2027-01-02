@@ -12,6 +12,26 @@ listed under **Changed** or **Removed**.
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+This release compares neuron presets with published recordings, and corrects the
+two presets that have them.
+
+- **Presets closer to recorded cells:** the Fast-Spiking Interneuron and Cortical
+  Pyramidal Neuron presets now match published recordings in resting potential and
+  spike shape, and in time constant or sag.
+- **Checking and fitting presets:** `neuroclamp audit` reports how the presets
+  compare with the recordings, and two new agent tools check and fit changed
+  parameters.
+- **A more reliable app:** fixes for blank plots, failed CSV exports and continuous
+  mode.
+- **Upgrading from 0.3:**
+  - Both retuned presets need more current to fire. Adjust scripts that use
+    fixed currents with them.
+  - Import the protocol-type constants from `neuroclamp.constants`.
+
+  Entries marked **Breaking:** below give the details.
+
 ### Added
 
 - **Agent tools:** `check_targets` compares a neuron preset, with or without
@@ -892,7 +912,8 @@ conductance-based (Hodgkin-Huxley) neuron models. It ships as a Python library
 - A library documentation site covering the presets, protocols, and analysis,
   with a generated API reference.
 
-[Unreleased]: https://github.com/JCorson/neuroclamp/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/JCorson/neuroclamp/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/JCorson/neuroclamp/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/JCorson/neuroclamp/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/JCorson/neuroclamp/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/JCorson/neuroclamp/releases/tag/v0.1.0

@@ -1,6 +1,6 @@
 [project]
 name = "neuroclamp"
-version = "0.3.0"
+version = "0.4.0"
 description = "Patch clamp experiment simulator implementing the Hodgkin-Huxley model for neuronal electrophysiology"
 readme = "README.md"
 license = "GPL-3.0-or-later"
