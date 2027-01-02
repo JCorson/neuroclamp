@@ -4,7 +4,7 @@ import dataclasses
 import json
 import math
 from pathlib import Path
-from typing import get_args, get_type_hints
+from typing import Any, get_args, get_type_hints
 
 import pytest
 
@@ -27,6 +27,7 @@ from tests.agent_evals._model import (
 )
 from tests.agent_evals._report import (
     EvalReport,
+    ItemResult,
     RunMetadata,
     effort,
     format_markdown,
@@ -35,6 +36,8 @@ from tests.agent_evals._report import (
     write_report,
 )
 from tests.agent_evals._scenario import Scenario
+from tests.agent_evals._scoring import Verdict
+from tests.agent_evals._tuning import OptimizerRun
 
 _NUMERIC = Question(
     "tau",
@@ -224,3 +227,48 @@ def test_report_shows_a_fit_and_its_scenario_changes_the_fingerprint(
     assert "| fit | correct | unreachable | unreachable |" in format_markdown(report)
     item = json.loads(write_report(report, tmp_path).read_text())["items"][0]
     assert item["reply"]["answer"]["reachable"] is False
+
+
+def _fit_item(
+    question_id: str, truth: Reachability, reachable: bool, sweeps: int, **changes: Any
+) -> ItemResult:
+    """Return the scored item of a fit, without measuring a proposal."""
+    answer = FitAnswer("", reachable, {"g_h": 0.07} if reachable else None)
+    calls = (
+        ToolCall("check_targets", {}, ok=True, sweeps=17),
+        ToolCall("fit_parameters", {}, ok=True, sweeps=sweeps - 17),
+    )
+    item = ItemResult(
+        question_id=question_id,
+        category=Category.TUNING,
+        prompt="",
+        repeat=0,
+        truth=truth,
+        unit=None,
+        tolerance=None,
+        reply=Reply(Status.ANSWERED, answer, calls, None, 1.0),
+        verdict=Verdict.CORRECT,
+        optimizer=OptimizerRun(True, 20, 300),
+    )
+    return dataclasses.replace(item, **changes)
+
+
+def test_markdown_compares_fits_with_the_optimizer() -> None:
+    """Only solved attempts enter the medians; wrong claims are counted apart."""
+    yes, no = Reachability.REACHABLE, Reachability.UNREACHABLE
+    wrong: dict[str, Any] = {"verdict": Verdict.WRONG}
+    items = (
+        _fit_item("ih", yes, True, 60),
+        _fit_item("ih", yes, True, 100),
+        _fit_item("ih", yes, False, 20, **wrong),
+        _fit_item("kv", yes, True, 90, optimizer=OptimizerRun(False, 200, 500)),
+        _fit_item("rest", no, True, 40, optimizer=None, **wrong),
+        _fit_item("rest", no, False, 40, optimizer=None),
+    )
+    text = format_markdown(dataclasses.replace(_report(), items=items))
+    assert "unreachable targets: 1/2" in text
+    assert "called unreachable: 1/4" in text
+    assert "preset: 90; optimizer alone, on the same attempts: 300" in text
+    assert "| ih | 2/3 | 80 | 300 |" in text
+    assert "| kv | 1/1 | 90 | 500 (not reached) |" in text
+    assert "| rest |" not in text.split("| Question |")[0]

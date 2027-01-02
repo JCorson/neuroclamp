@@ -30,6 +30,7 @@ class Category(StrEnum):
     PHENOTYPE = "phenotype"
     COMPARISON = "comparison"
     PROTOCOL_CHOICE = "protocol_choice"
+    TUNING = "tuning"
 
 
 @dataclass(frozen=True)

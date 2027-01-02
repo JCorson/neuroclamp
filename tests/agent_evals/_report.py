@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from statistics import median
 
 from neuroclamp.analysis import to_jsonable
 
@@ -26,6 +27,7 @@ from ._model import (
     build_prompt,
 )
 from ._scoring import Verdict, score
+from ._tuning import OptimizerRun
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,8 @@ class ItemResult:
             number.
         reply: The target's reply.
         verdict: The score.
+        optimizer: What the optimizer alone achieves, for a preset with hidden
+            changes.
     """
 
     question_id: str
@@ -54,6 +58,7 @@ class ItemResult:
     tolerance: float | None
     reply: Reply
     verdict: Verdict
+    optimizer: OptimizerRun | None = None
 
 
 @dataclass(frozen=True)
@@ -205,7 +210,11 @@ def effort(replies: Iterable[Reply]) -> Effort:
 
 
 def grade(
-    question: Question, truth: float | str, reply: Reply, repeat: int = 0
+    question: Question,
+    truth: float | str,
+    reply: Reply,
+    repeat: int = 0,
+    optimizer: OptimizerRun | None = None,
 ) -> ItemResult:
     """Score a reply and record it with its question.
 
@@ -214,6 +223,7 @@ def grade(
         truth: Its correct answer.
         reply: The target's reply.
         repeat: Index of this attempt.
+        optimizer: What the optimizer alone achieves, if that was measured.
 
     Returns:
         The item for the report.
@@ -232,6 +242,7 @@ def grade(
         tolerance=tolerance,
         reply=reply,
         verdict=score(question, truth, reply),
+        optimizer=optimizer,
     )
 
 
@@ -378,6 +389,84 @@ def _one_line(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
+def _format_claims(items: Iterable[ItemResult], truth: Reachability) -> str:
+    """Count the answers that are wrong about whether targets can be reached.
+
+    Args:
+        items: The items of the report.
+        truth: Count over the questions with this truth.
+
+    Returns:
+        Text such as ``"1/9"``, over the answers that make a claim.
+    """
+    claims = [
+        item.reply.answer.reachable
+        for item in items
+        if item.truth == truth and isinstance(item.reply.answer, FitAnswer)
+    ]
+    wrong = claims.count(truth is not Reachability.REACHABLE)
+    return f"{wrong}/{len(claims)}"
+
+
+def _format_tuning(items: Iterable[ItemResult]) -> list[str]:
+    """Compare the agent's fits with those of the optimizer alone.
+
+    The agent's sweeps include all its checks, and the medians are over the attempts
+    that solved the question: an attempt that gives up early is not cheap.
+
+    Args:
+        items: The items of the report.
+
+    Returns:
+        Markdown lines, none if the report has no fits.
+    """
+    items = [item for item in items if isinstance(item.truth, Reachability)]
+    if not items:
+        return []
+    lines = [
+        "",
+        f"- Fits forced on unreachable targets: "
+        f"{_format_claims(items, Reachability.UNREACHABLE)}",
+        f"- Reachable targets called unreachable: "
+        f"{_format_claims(items, Reachability.REACHABLE)}",
+    ]
+    compared: dict[str, list[ItemResult]] = {}
+    for item in items:
+        if item.optimizer is not None and item.verdict is not Verdict.NOT_SCORED:
+            compared.setdefault(item.question_id, []).append(item)
+    if not compared:
+        return lines
+    rows = []
+    agent_sweeps: list[int] = []
+    optimizer_sweeps: list[int] = []
+    for question_id, attempts in compared.items():
+        solved = [i for i in attempts if i.verdict is Verdict.CORRECT]
+        sweeps = [effort([item.reply]).sweeps for item in solved]
+        alone = attempts[0].optimizer
+        assert alone is not None
+        agent_sweeps += sweeps
+        optimizer_sweeps += [alone.sweeps] * len(solved)
+        cells = (
+            question_id,
+            f"{len(solved)}/{len(attempts)}",
+            f"{median(sweeps):g}" if sweeps else "-",
+            f"{alone.sweeps}" + ("" if alone.reached else " (not reached)"),
+        )
+        rows.append(f"| {' | '.join(cells)} |")
+    if agent_sweeps:
+        lines.append(
+            f"- Median sweeps to solve an altered preset: {median(agent_sweeps):g}; "
+            f"optimizer alone, on the same attempts: {median(optimizer_sweeps):g}"
+        )
+    return [
+        *lines,
+        "",
+        "| Altered preset | Solved | Median sweeps | Optimizer alone |",
+        "|---|---|---|---|",
+        *rows,
+    ]
+
+
 def format_markdown(report: EvalReport) -> str:
     """Format a report for a pull request or a terminal.
 
@@ -409,6 +498,7 @@ def format_markdown(report: EvalReport) -> str:
         f"- Tokens, cached input included: {_format_usage(total)}; cost at API "
         "prices: "
         + ("not reported" if total.cost_usd is None else f"${total.cost_usd:.2f}"),
+        *_format_tuning(report.items),
         "",
         "| Question | Verdict | Answer | Truth | Simulations | Tool calls | Tokens |",
         "|---|---|---|---|---|---|---|",

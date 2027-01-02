@@ -16,6 +16,10 @@ from ._questions import QUESTIONS
 from ._report import format_markdown, write_report
 from ._runner import run_evals
 from ._scoring import Verdict
+from ._tuning import TUNING_QUESTIONS
+
+#: The sets have separate fingerprints, so each keeps its own baseline.
+_QUESTION_SETS = {"experiments": QUESTIONS, "tuning": TUNING_QUESTIONS}
 
 
 def main() -> int:
@@ -33,11 +37,16 @@ def main() -> int:
     )
     parser.add_argument("--model", default="claude-sonnet-5-6", help="full model ID")
     parser.add_argument(
+        "--set",
+        choices=_QUESTION_SETS,
+        default="experiments",
+        help="measure and compare presets, or tune them",
+    )
+    parser.add_argument(
         "--questions",
         nargs="+",
         metavar="ID",
-        choices=[question.id for question in QUESTIONS],
-        help="questions to ask instead of all of them",
+        help="questions of the set to ask instead of all of them",
     )
     parser.add_argument("--repeats", type=int, default=1, help="times to ask each")
     parser.add_argument("--jobs", type=int, default=4, help="questions asked at once")
@@ -52,10 +61,18 @@ def main() -> int:
     )
     options = parser.parse_args()
 
+    question_set = _QUESTION_SETS[options.set]
+    known = [question.id for question in question_set]
+    if unknown := set(options.questions or ()) - set(known):
+        parser.error(
+            f"no question {', '.join(sorted(unknown))} in the {options.set} set; "
+            f"choose from {', '.join(known)}"
+        )
+
     target = ClaudeCodeTarget(model=options.model)
     if reason := target.unavailable_reason():
         parser.error(reason)
-    questions = [q for q in QUESTIONS if q.id in (options.questions or [q.id])]
+    questions = [q for q in question_set if q.id in (options.questions or [q.id])]
     report = run_evals(target, questions, options.repeats, options.jobs)
     path = write_report(report, options.output)
     print(f"{format_markdown(report)}\nWritten to {path}")
