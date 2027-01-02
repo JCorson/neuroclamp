@@ -16,6 +16,7 @@ from tests.agent_evals._model import (
 from tests.agent_evals._questions import QUESTIONS
 from tests.agent_evals._report import question_set_id
 from tests.agent_evals._scoring import convert
+from tests.agent_evals._tuning import TUNING_QUESTIONS
 
 
 def _id(question: Question) -> str:
@@ -24,11 +25,14 @@ def _id(question: Question) -> str:
 
 
 def test_question_set_covers_every_category() -> None:
-    """There are at least 20 distinct questions, several in each category."""
+    """There are at least 20 distinct questions, several in each category.
+
+    Tuning has its own set.
+    """
     assert question_set_id(QUESTIONS)
     assert len(QUESTIONS) >= 20
     counts = Counter(question.category for question in QUESTIONS)
-    assert min(counts[category] for category in Category) >= 4
+    assert min(counts[category] for category in set(Category) - {Category.TUNING}) >= 4
 
 
 @pytest.mark.parametrize("question", QUESTIONS, ids=_id)
@@ -52,3 +56,13 @@ def test_scale_is_usable(question: Question) -> None:
     else:
         assert isinstance(question.scale, LabelScale)
         assert len(set(question.scale.labels)) == len(question.scale.labels) >= 2
+
+
+def test_tuning_prompts_differ_only_in_the_preset() -> None:
+    """The words cannot tell a reachable target from an unreachable one."""
+    assert question_set_id(TUNING_QUESTIONS)
+    truths: dict[str, set[float | str]] = {}
+    for question in TUNING_QUESTIONS:
+        truths.setdefault(build_prompt(question), set()).add(question.truth())
+    assert len(truths) == 2
+    assert all(len(answers) == 2 for answers in truths.values())
