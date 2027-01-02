@@ -390,6 +390,62 @@ def test_threshold_of_a_steadily_accelerating_upstroke_is_the_dvdt_crossing():
     assert default.threshold_time == default.upstroke_start_time
 
 
+def test_threshold_is_at_the_upstroke_after_charging_that_speeds_up_slightly():
+    """Charging whose dV/dt rises by about 1% over 6 mV is still charging.
+
+    The voltage charges from -65 to -45 mV at 30 mV/ms and slightly faster, then
+    rises at 150 mV/ms.
+    """
+    charging = -65.0 + np.cumsum(np.full(27, 30.0 * _DT) * 1.0015 ** np.arange(27))
+    upstroke = np.arange(charging[-1], 30.0, 150.0 * _DT)[1:]
+    fall = np.linspace(upstroke[-1], -65.0, 20)[1:]
+    v = np.concatenate(
+        [np.full(200, -65.0), charging, upstroke, fall, np.full(100, -65.0)]
+    )
+    t = np.arange(len(v)) * _DT
+
+    spike = analyze_aps(t, v).spikes[0]
+
+    assert spike.threshold_voltage == pytest.approx(charging[-1], abs=1.0)
+    assert spike.upstroke_start_time == pytest.approx(5.0, abs=0.05)
+
+
+def test_threshold_when_the_upstroke_is_steepest_at_its_first_sample():
+    """The onset is the corner when dV/dt jumps there and then only declines.
+
+    At 1 MHz, dozens of charging samples lie within 1 mV of the corner, so dV/dt
+    averaged around it stays close to the charging rate.
+    """
+    dt = 0.001
+    steps = np.concatenate([np.full(667, 30.0), np.linspace(80.0, 60.0, 1100)]) * dt
+    rise = -65.0 + np.concatenate([[0.0], np.cumsum(steps)])
+    fall = np.linspace(rise[-1], -65.0, 1000)[1:]
+    v = np.concatenate([np.full(100, -65.0), rise, fall, np.full(100, -65.0)])
+
+    spike = analyze_aps(np.arange(len(v)) * dt, v).spikes[0]
+
+    assert spike.threshold_voltage == pytest.approx(rise[667], abs=0.1)
+
+
+def test_threshold_of_a_steadily_accelerating_upstroke_tolerates_noise():
+    """Noise does not move the onset of an upstroke that follows no charging.
+
+    dV/dt is 2 mV/ms per mV above -60 mV, so it reaches 20 mV/ms at -50 mV.
+    """
+    rise = -60.0 + 0.5 * np.exp(2.0 * np.arange(0.0, 2.6, _DT))
+    fall = np.linspace(rise[-1], -65.0, 40)[1:]
+    v = np.concatenate([rise, fall, np.full(100, -65.0)])
+    t = np.arange(len(v)) * _DT
+
+    errors = []
+    for seed in range(20):
+        noise = np.random.default_rng(seed).normal(0.0, 0.05, len(v))
+        errors.append(analyze_aps(t, v + noise).spikes[0].threshold_voltage + 50.0)
+
+    assert np.abs(np.median(errors)) < 1.0
+    assert np.abs(errors).max() < 2.5
+
+
 def test_flat_trace_with_a_zero_dvdt_threshold_has_a_measurable_spike():
     """A crossing where the voltage is flat before it falls is still measured."""
     t = np.arange(4) * _DT

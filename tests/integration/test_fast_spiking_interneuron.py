@@ -349,7 +349,9 @@ def test_fs_every_spike_is_detected_at_very_high_rates(
     assert analyze_aps_from_result(result).spike_count == crossings
 
 
-@pytest.mark.parametrize("current", [15.0, 20.0, 30.0, 40.0, 60.0, 80.0])
+@pytest.mark.parametrize(
+    "current", [15.0, 20.0, 30.0, 40.0, 60.0, 80.0, 100.0, 105.0, 120.0]
+)
 def test_fs_threshold_is_not_taken_from_the_ahp_rebound(
     fs_neuron: Neuron, current: float
 ) -> None:
@@ -357,7 +359,8 @@ def test_fs_threshold_is_not_taken_from_the_ahp_rebound(
 
     The injected current speeds the rebound from the AHP (about -80 mV) past
     the dV/dt threshold before the upstroke begins near -42 mV. From about
-    27 uA/cm2 dV/dt stays above it from the rebound to the peak.
+    27 uA/cm2 dV/dt stays above it from the rebound to the peak, and from about
+    105 uA/cm2 it no longer dips before the upstroke but only levels off.
     """
     stimulus = current_step(current, pre_ms=10.0, stimulus_ms=50.0, post_ms=20.0)
     result = simulate_current_clamp(
@@ -366,7 +369,8 @@ def test_fs_threshold_is_not_taken_from_the_ahp_rebound(
 
     later = analyze_aps_from_result(result).spikes[1:]
     assert len(later) > 5
-    assert all(-46.0 < spike.threshold_voltage < -38.0 for spike in later)
+    assert all(-46.0 < spike.threshold_voltage < -36.0 for spike in later)
+    assert all(spike.rise_time < 0.6 for spike in later)
 
 
 def test_fs_threshold_changes_smoothly_with_current(fs_neuron: Neuron) -> None:
@@ -383,7 +387,7 @@ def test_fs_threshold_changes_smoothly_with_current(fs_neuron: Neuron) -> None:
         stimulus_duration=50.0,
         post_stimulus_duration=20.0,
         min_stimulus=15.0,
-        max_stimulus=100.0,
+        max_stimulus=120.0,
         stimulus_step=2.5,
     )
     results = simulate_current_clamp(
@@ -398,31 +402,34 @@ def test_fs_threshold_changes_smoothly_with_current(fs_neuron: Neuron) -> None:
     for position in (0, -1):
         thresholds = [train[position].threshold_voltage for train in trains]
         rise_times = [train[position].rise_time for train in trains]
-        assert all(-46.0 < threshold < -37.0 for threshold in thresholds)
+        assert all(-46.0 < threshold < -36.0 for threshold in thresholds)
         assert np.abs(np.diff(thresholds)).max() < 3.0
         assert np.abs(np.diff(rise_times)).max() < 0.1
 
 
-def test_fs_threshold_tolerates_slight_recording_noise(fs_neuron: Neuron) -> None:
-    """Noise of 0.05 mV moves the median threshold by less than 1 mV at 20 uA/cm2.
+@pytest.mark.parametrize("current", [20.0, 30.0, 50.0, 80.0])
+def test_fs_threshold_tolerates_slight_recording_noise(
+    fs_neuron: Neuron, current: float
+) -> None:
+    """Noise of 0.05 mV moves the median threshold by less than 1 mV.
 
-    From about 30 uA/cm2 the same noise moves it by several mV: dV/dt between the
-    AHP and the upstroke then stays just above the dV/dt threshold, so noise
-    decides where the upstroke appears to begin.
+    No single threshold moves into the rebound from the AHP either.
     """
-    stimulus = current_step(20.0, pre_ms=10.0, stimulus_ms=50.0, post_ms=20.0)
+    stimulus = current_step(current, pre_ms=10.0, stimulus_ms=50.0, post_ms=20.0)
     result = simulate_current_clamp(
         fs_neuron, stimulus, initial_state=starting_state(fs_neuron)
     )
-    noise = np.random.default_rng(0).normal(0.0, 0.05, len(result["voltage"]))
-
     clean = analyze_aps_from_result(result)
-    noisy = analyze_aps(result["time"], result["voltage"] + noise)
+    clean_median = np.median([s.threshold_voltage for s in clean.spikes])
 
-    assert noisy.spike_count == clean.spike_count
-    assert np.median([s.threshold_voltage for s in noisy.spikes]) == pytest.approx(
-        np.median([s.threshold_voltage for s in clean.spikes]), abs=1.0
-    )
+    for seed in range(10):
+        noise = np.random.default_rng(seed).normal(0.0, 0.05, len(result["voltage"]))
+        noisy = analyze_aps(result["time"], result["voltage"] + noise)
+        thresholds = [s.threshold_voltage for s in noisy.spikes]
+
+        assert noisy.spike_count == clean.spike_count
+        assert np.median(thresholds) == pytest.approx(clean_median, abs=1.0)
+        assert min(thresholds) > -55.0
 
 
 def test_fs_threshold_is_not_taken_from_the_step_edge(fs_neuron: Neuron) -> None:
