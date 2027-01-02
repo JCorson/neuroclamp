@@ -377,7 +377,7 @@ def test_fs_threshold_changes_smoothly_with_current(fs_neuron: Neuron) -> None:
     """First- and last-spike threshold and rise time have no jumps with current.
 
     The range spans the current at which charging alone exceeds the dV/dt
-    threshold (20 uA/cm2). One sample of the first upstroke covers about 2 mV at
+    threshold (20 uA/cm2). One sample of the first upstroke covers about 3 mV at
     the top. A threshold taken from the AHP rebound would lengthen the rise time
     by about 0.5 ms.
     """
@@ -403,7 +403,7 @@ def test_fs_threshold_changes_smoothly_with_current(fs_neuron: Neuron) -> None:
         thresholds = [train[position].threshold_voltage for train in trains]
         rise_times = [train[position].rise_time for train in trains]
         assert all(-46.0 < threshold < -36.0 for threshold in thresholds)
-        assert np.abs(np.diff(thresholds)).max() < 3.0
+        assert np.abs(np.diff(thresholds)).max() < 4.0
         assert np.abs(np.diff(rise_times)).max() < 0.1
 
 

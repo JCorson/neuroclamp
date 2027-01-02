@@ -67,9 +67,10 @@ class SpikeMetrics:
         threshold_time: Time of spike onset (ms).
         upstroke_start_time: Time at which dV/dt first rises to the detection
             threshold on the way to this spike (ms).  Earlier than
-            ``threshold_time`` when a step edge or the rebound from an AHP
-            comes before the onset, and otherwise equal to it.  Analyses use it
-            to tell whether a spike began before, during or after a stimulus.
+            ``threshold_time`` when a step edge, the rebound from an AHP or
+            noise reaches that level before the onset, and otherwise equal to
+            it.  Analyses use it to tell whether a spike began before, during or
+            after a stimulus.
         peak_voltage: Maximum membrane voltage during the spike (mV).
         peak_time: Time of peak voltage (ms).
         rise_time: Duration from spike onset to peak (ms).
@@ -276,10 +277,10 @@ def analyze_aps(
     before the upstroke.  Where it does not, because the current is extremely
     strong or starts when the voltage is already close to threshold, the reported
     threshold is near the first crossing and can be too negative.  In the
-    fast-spiking interneuron preset this starts near 140 uA/cm2, and near
-    105 uA/cm2 in a trace sampled at 10 kHz.  A strong current
-    that switches off just before or during an upstroke can move the threshold
-    by 10 mV or more in either direction.
+    fast-spiking interneuron preset this starts near 140 uA/cm2 at 40 kHz, and
+    at weaker currents at lower sampling rates (near 105 uA/cm2 at 10 kHz).  A
+    strong current that switches off just before or during an upstroke can move
+    the threshold by 10 mV or more in either direction.
 
     Strong noise, injected or in a recorded voltage, can carry the voltage back
     and forth through ``min_spike_height`` within one spike, which then counts
