@@ -56,9 +56,9 @@ listed under **Changed** or **Removed**.
   larger, so scripts that use fixed currents with this preset give different
   results. Its firing rate adapts less, and it keeps firing at 12 µA/cm², the
   strongest step of its F-I Curve protocol, instead of going into depolarization
-  block. It no longer fires a rebound spike after hyperpolarizing steps. Its
-  Subthreshold Response protocol now uses 0.5 µA/cm² instead of 0.3, and its Action
-  Potential protocol 3 instead of 2.
+  block. It no longer fires a rebound spike after the steps of its Hyperpolarization
+  Steps protocol. Its Subthreshold Response protocol now uses 0.5 µA/cm² instead of
+  0.3, and its Action Potential protocol 3 instead of 2.
 
   | At 37 °C | Before | Now |
   | --- | --- | --- |

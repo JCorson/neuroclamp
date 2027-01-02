@@ -15,7 +15,7 @@ carry outward current.
 Rebound spikes arise from several distinct biophysical mechanisms depending on the
 neuron model:
 
-- **ICaT de-inactivation** (thalamic relay, TRN, STN, Purkinje): sustained
+- **ICaT de-inactivation** (thalamic relay, TRN, STN, Purkinje, CA1): sustained
   hyperpolarization removes T-type Ca²⁺ channel inactivation; on release the
   low-threshold ICaT activates and drives a post-inhibitory burst.
 - **Ih-driven overshoot** (dopaminergic): Ih activated during the step continues to

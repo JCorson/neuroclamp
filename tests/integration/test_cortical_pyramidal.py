@@ -149,8 +149,8 @@ def test_rheobase_matches_recorded_cells() -> None:
     """The rheobase is in the range of Kroon et al. (2019).
 
     ``check_targets`` gives rheobase no verdict, because it depends on the cell's
-    area, so the value is compared with the range here.  INaP sets it: too much
-    makes the cell fire at too small a current.
+    area, so the value is compared with the range here.  INaP and IM set it: too
+    much INaP with too little IM makes the cell fire at too small a current.
     """
     report = check_targets(CORTICAL_PYRAMIDAL)
     assert isinstance(report, TargetReport)
@@ -350,7 +350,7 @@ def test_cp_ap_threshold_in_rs_range(cp_ap_shape_result) -> None:
 
     McCormick et al. (1985) report single-spike threshold around −55 to
     −40 mV for L5 regular-spiking pyramidal cells in slice.  The metric
-    here is the *mean* threshold across an 800 ms suprathreshold train
+    here is the *mean* threshold across a 2000 ms suprathreshold train
     (~120 spikes); the train-mean is intrinsically more positive than
     the single-spike threshold because slow K (IM) and — since #327 —
     slow Na inactivation (sNa, Fleidervish & Gutnick 1996) accumulate

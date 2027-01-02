@@ -45,8 +45,8 @@ PROTOCOL_ADJUSTMENTS: dict[str, dict[str, Any]] = {
     },
     # The rheobase is about 0.93 µA/cm², so every step above 0 fires, and to its
     # end: about 9 Hz at 1.5 µA/cm² and 100 Hz at 12 µA/cm².  Depolarization block
-    # starts at about 15 µA/cm², above this range.  300 ms is long enough for
-    # IM-driven adaptation to be visible within each sweep.
+    # starts at about 15 µA/cm² for steps this long, above this range.  300 ms is
+    # long enough for IM-driven adaptation to be visible within each sweep.
     FI_CURVE: {
         "max_stimulus": 12.0,
         "stimulus_step": 1.5,
@@ -112,17 +112,18 @@ def make_cortical_pyramidal() -> Neuron:
         in layer 5 cells of mouse prefrontal cortex (Kroon et al. 2019).
 
         INaP and IM set the rheobase, and their conductances are chosen for it.
-        At 31 °C it is 138 pA with 500 ms steps and 187 pA with a 5 s ramp, the
-        method of Kroon et al., who report 184 ± 68 pA (SD).  Both conductances
+        At 31 °C it is 138 pA with 500 ms steps and about 190 pA with a 5 s ramp,
+        the method of Kroon et al., who report 184 ± 68 pA (SD).  Both conductances
         are plausible for cortical cells, but neither is a layer 5 measurement:
-        over the cell's area g_NaP is 8.5 nS, against 7.8 ± 1.1 nS in CA1
+        over the cell's area g_NaP is 8.5 nS, against 7.8 ± 1.1 nS (SEM) in CA1
         neurons (French et al. 1990), and g_M is within the 0.075–0.2 mS/cm²
-        that Pospischil et al. fitted to regular-spiking cells with other IM
-        kinetics.
+        (mean 0.13) that Pospischil et al. fitted to excitatory regular-spiking
+        cells of rat somatosensory cortex, with other IM kinetics.
 
     Rebound:
-        After a strong hyperpolarizing step, Ih carries the membrane past rest
-        (by 11 mV after 300 ms at −5 µA/cm²) without a spike.  Layer 5 cells of
+        After a hyperpolarizing step, Ih carries the membrane past rest (by 11 mV
+        after 300 ms at −5 µA/cm²), but not to a spike at 37 °C unless the step
+        is longer or stronger (see Known limitations).  Layer 5 cells of
         rat prefrontal cortex likewise show no large rebound depolarization
         unless their BK channels are kept from activating (Kurowski et al.
         2018).  The size of the overshoot is not fitted to recordings.
@@ -146,6 +147,8 @@ def make_cortical_pyramidal() -> Neuron:
         ``find_zero_current_voltage`` returns depends on its search range.
 
     Known limitations:
+        - Long or very strong hyperpolarizing steps still evoke a rebound spike:
+          at 31 °C, 1 s at −5 µA/cm² does, and at 37 °C, 1 s at −7 µA/cm².
         - Sag grows with the length of the step, to 35% after 1 s at 31 °C.
           Kroon et al. do not give the length of their steps, but average the
           last 200 ms of them.  Measured that way, sag at 31 °C is 21% for a
